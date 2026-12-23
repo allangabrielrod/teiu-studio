@@ -5,7 +5,10 @@ import { applyEvent, startRun, type Run } from "../features/results/run";
 
 export const ROW_LIMIT = 1000;
 
-export type Screen = { name: "workspace" } | { name: "form"; id: string | null };
+export type ToolName =
+  | "workspace" | "saved" | "history" | "plan" | "profiler"
+  | "diagram" | "transfer" | "backup" | "mcp" | "settings";
+export type Screen = { name: ToolName } | { name: "form"; id: string | null };
 export interface Tab { id: number; label: string; sql: string }
 
 const stored = (key: string, fallback: string) => localStorage.getItem(key) ?? fallback;

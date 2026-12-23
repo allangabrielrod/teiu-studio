@@ -2,6 +2,7 @@ import { languages, type Language } from "../i18n";
 import { mascot, themes } from "../theme";
 import { DatabaseSelect } from "./DatabaseSelect";
 import { Icon } from "./icons";
+import { screens } from "./screens";
 import { useActive, useApp, useT } from "./store";
 
 const environments = { development: "Development", staging: "Staging", production: "Production" };
@@ -33,25 +34,27 @@ export function TopBar() {
 }
 
 const tools = [
-  ["terminal", "SQL workspace"], ["bookmark", "Saved queries"], ["history", "History"], ["plan", "Query planner"],
-  ["profiler", "Profiler"], ["diagram", "ER diagram"], ["transfer", "Import and export"], ["backup", "Backup and restore"],
-  ["plug", "AI access (MCP)"], ["settings", "Settings and themes"],
+  ["terminal", "workspace", "SQL workspace"], ["bookmark", "saved", "Saved queries"], ["history", "history", "History"],
+  ["plan", "plan", "Query planner"], ["profiler", "profiler", "Profiler"], ["diagram", "diagram", "ER diagram"],
+  ["transfer", "transfer", "Import and export"], ["backup", "backup", "Backup and restore"],
+  ["plug", "mcp", "AI access (MCP)"], ["settings", "settings", "Settings and themes"],
 ] as const;
 
 export function Rail() {
   const t = useT();
   const show = useApp((s) => s.show);
+  const current = useApp((s) => s.screen.name);
   return (
     <nav className="rail" aria-label="Tools">
-      {tools.map(([icon, label], i) => (
+      {tools.map(([icon, name, label]) => (
         <button
-          key={icon}
+          key={name}
           aria-label={t(label)}
-          title={i === 0 ? t(label) : `${t(label)} — ${t("Not available yet")}`}
-          aria-current={i === 0 ? "page" : undefined}
-          disabled={i !== 0}
-          onClick={() => show({ name: "workspace" })}
-          style={icon === "settings" ? { marginTop: "auto" } : undefined}
+          title={screens[name] ? t(label) : `${t(label)} — ${t("Not available yet")}`}
+          aria-current={current === name ? "page" : undefined}
+          disabled={!screens[name]}
+          onClick={() => show({ name })}
+          style={name === "settings" ? { marginTop: "auto" } : undefined}
         >
           <Icon name={icon} />
         </button>
