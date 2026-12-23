@@ -8,12 +8,38 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- Command search with `⌘/Ctrl K` or the field in the top bar: connections, tables, saved
+  queries and commands.
+- The object browser remembers what was open, and each connection the last database picked,
+  falling back to its default one if that cannot be opened.
+- Saved queries: save a tab with the Save button or `⌘/Ctrl S`, and find it in a screen with
+  folders, search, favorites and a preview. A query that may contain a password is not saved.
 - Desktop app for PostgreSQL built with Tauri 2, Rust and React.
 - Saved connections, with passwords in the system password store.
 - Object browser and database selector.
 - SQL editor with completion, run and cancel.
 - Result grid showing up to 1,000 rows per result.
 - Confirmation of destructive statements and read-only production sessions.
+- Format query button and `⌘/Ctrl Shift F`, for the selection or the whole editor.
+- Query history: a screen with search and connection filter, and a History tab next to the
+  results. Kept on this computer (last 1,000 runs), with passwords removed.
 - Fifteen themes; English (US), Portuguese (Brazil), Spanish and Simplified Chinese.
 - CI, contributor and architecture docs, and the MIT license.
+- Settings screen with theme previews, language, shortcuts and about, opened from the rail or
+  with `⌘/Ctrl ,`.
+- Query planner: `EXPLAIN ANALYZE` of one statement as a step tree with times and, in simple
+  cases, an index suggestion. It asks and blocks as Run does.
+- Column suggestions show the data type, and Tab inserts the highlighted one.
+- A failed connection says what to check, under the server's error.
+- `⌘/Ctrl T` opens a new query tab.
+- The editor keeps each tab's selection and undo history when you switch screens.
+- Table editor: open a table from the tree, filter it, and add, edit or delete rows, reviewing
+  the SQL before it runs in one transaction.
+- Table structure: columns with their keys, indexes, and **Add column**, which shows the SQL before
+  it runs.
+- ER diagram of a schema, from the rail or a table's Diagram view: tables with their keys and
+  foreign key lines, dragging, zoom, **Auto arrange** and **Export PNG**.
+- Export of query results and tables as CSV, JSON or SQL inserts.
+- Import of CSV and JSON files into a table, and of SQL files, in one transaction, by file
+  dialog or drag and drop.
 - SSH tunnel for connections, signing in with a private key, with host key verification.

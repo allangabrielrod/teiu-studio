@@ -21,6 +21,9 @@ Progress of teiu studio. `[x]` done, `[ ]` to do.
 
 ## To verify
 
+- [ ] `⌘K` / `Ctrl K` and focus in the native window
+- [ ] The export save dialog, and exporting and cancelling from the native window
+- [ ] The import file dialog, file drop, and cancelling from the native window
 - [ ] Native window on macOS, including the position of the window buttons
 - [ ] TLS connections (`Require` and `Verify full`) against a server with TLS
 - [ ] SSH tunnel on Windows and Linux
@@ -28,16 +31,22 @@ Progress of teiu studio. `[x]` done, `[ ]` to do.
 
 ## Phase 2 — Remaining screens (PostgreSQL)
 
-- [ ] Saved queries
-- [ ] Query history
-- [ ] Table editor and table structure
-- [ ] Query plan and profiler
-- [ ] ER diagram
-- [ ] Import and export
+- [x] Saved queries
+- [x] Query history
+- [x] Table editor
+- [x] Table structure
+- [x] Query planner
+- [ ] Profiler
+- [x] ER diagram
+- [x] Export to CSV, JSON and SQL inserts
+- [x] Import from CSV, JSON and SQL files
 - [ ] Backup and restore
-- [ ] Search (`⌘K` / `Ctrl K`)
-- [ ] Settings screen
-- [ ] Format query
+- [x] Search (`⌘K` / `Ctrl K`)
+- [x] Settings screen: themes, language, shortcuts and about
+- [ ] Editor, safety and backup preferences (controls shown disabled in Settings)
+- [x] Format query
+- [x] Workspace gaps: column types in suggestions, connection hint, new tab shortcut
+- [x] Object browser remembers open nodes and the last database of each connection
 - [x] SSH tunnel for connections
 
 ## Phase 3 — More engines
@@ -64,7 +73,6 @@ Progress of teiu studio. `[x]` done, `[ ]` to do.
 ## Ideas and debts
 
 - [ ] SSH tunnel: `ssh-agent`, password sign-in, host certificates and a file picker for the key
-- [ ] Remember the last database picked for each connection
 - [ ] App icon that follows the theme
 - [ ] Windows and Linux icon that fills the tile
 - [ ] Split the frontend bundle

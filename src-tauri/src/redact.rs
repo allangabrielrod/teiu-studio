@@ -1,0 +1,164 @@
+//! Removes passwords from SQL before it is written to disk.
+//! It errs on the side of hiding: a statement that merely names a password column
+//! loses its literals too. It cannot recognize a secret in a statement that never
+//! says "password".
+
+use sqlparser::dialect::PostgreSqlDialect;
+use sqlparser::tokenizer::{Token, Tokenizer, Whitespace};
+
+/// Left unquoted on purpose: a masked statement is a syntax error if run again,
+/// so it can never set a password to the placeholder.
+const MASK: &str = "<redacted>";
+
+fn mentions_secret(text: &str) -> bool {
+    let text = text.to_ascii_lowercase();
+    // The last test is a connection URI, which may carry `user:password@`.
+    text.contains("password")
+        || text.contains("passwd")
+        || (text.contains("://") && text.contains('@'))
+}
+
+fn is_literal(token: &Token) -> bool {
+    matches!(token, Token::DollarQuotedString(_)) || token.to_string().ends_with('\'')
+}
+
+fn is_comment(token: &Token) -> bool {
+    matches!(
+        token,
+        Token::Whitespace(Whitespace::SingleLineComment { .. } | Whitespace::MultiLineComment(_))
+    )
+}
+
+/// `sql` as it may be stored: in each statement that mentions a password, every
+/// string literal is masked and comments are dropped.
+pub fn redact(sql: &str) -> String {
+    if !mentions_secret(sql) {
+        return sql.to_owned();
+    }
+    let dialect = PostgreSqlDialect {};
+    let Ok(tokens) = Tokenizer::new(&dialect, sql)
+        .with_unescape(false)
+        .tokenize()
+    else {
+        return MASK.to_owned();
+    };
+    tokens
+        .split_inclusive(|token| *token == Token::SemiColon)
+        .map(|statement| {
+            let text: String = statement.iter().map(ToString::to_string).collect();
+            if !mentions_secret(&text) {
+                return text;
+            }
+            statement
+                .iter()
+                .map(|token| {
+                    if is_literal(token) {
+                        MASK.to_owned()
+                    } else if is_comment(token) {
+                        "\n".to_owned()
+                    } else {
+                        token.to_string()
+                    }
+                })
+                .collect()
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keeps_a_script_without_passwords_as_typed() {
+        // Arrange
+        let sql = "SELECT 'it''s' -- note\nFROM t;";
+
+        // Act
+        let stored = redact(sql);
+
+        // Assert
+        assert_eq!(stored, sql);
+    }
+
+    #[test]
+    fn masks_the_password_of_a_role() {
+        // Act
+        let stored = redact("CREATE ROLE ana LOGIN PASSWORD 'hunter2';");
+
+        // Assert
+        assert_eq!(stored, "CREATE ROLE ana LOGIN PASSWORD <redacted>;");
+    }
+
+    #[test]
+    fn masks_a_dollar_quoted_password() {
+        // Act
+        let stored = redact("ALTER USER ana WITH ENCRYPTED PASSWORD $x$hunter2$x$");
+
+        // Assert
+        assert_eq!(stored, "ALTER USER ana WITH ENCRYPTED PASSWORD <redacted>");
+    }
+
+    #[test]
+    fn masks_an_escape_string_password() {
+        // Act
+        let stored = redact(r"ALTER ROLE ana PASSWORD E'hun\'ter2'");
+
+        // Assert
+        assert!(!stored.contains("ter2"), "{stored}");
+    }
+
+    #[test]
+    fn masks_a_password_inside_a_function_body() {
+        // Act
+        let stored = redact("DO $$ BEGIN ALTER ROLE ana PASSWORD 'hunter2'; END $$");
+
+        // Assert
+        assert_eq!(stored, "DO <redacted>");
+    }
+
+    #[test]
+    fn masks_a_password_in_a_connection_string() {
+        // Act
+        let stored = redact("SELECT dblink_connect('host=db password=hunter2')");
+
+        // Assert
+        assert_eq!(stored, "SELECT dblink_connect(<redacted>)");
+    }
+
+    #[test]
+    fn masks_a_password_in_a_connection_uri() {
+        // Act
+        let stored = redact("CREATE SUBSCRIPTION s CONNECTION 'postgres://u:hunter2@db/x'");
+
+        // Assert
+        assert!(!stored.contains("hunter2"), "{stored}");
+    }
+
+    #[test]
+    fn drops_comments_that_mention_a_password() {
+        // Act
+        let stored = redact("-- password: hunter2\nSELECT 1");
+
+        // Assert
+        assert!(!stored.contains("hunter2"), "{stored}");
+    }
+
+    #[test]
+    fn leaves_other_statements_of_the_script_alone() {
+        // Act
+        let stored = redact("SELECT 'keep';ALTER ROLE ana PASSWORD 'hunter2'");
+
+        // Assert
+        assert_eq!(stored, "SELECT 'keep';ALTER ROLE ana PASSWORD <redacted>");
+    }
+
+    #[test]
+    fn hides_everything_when_a_password_script_cannot_be_read() {
+        // Act
+        let stored = redact("ALTER ROLE ana PASSWORD 'hunter2");
+
+        // Assert
+        assert_eq!(stored, "<redacted>");
+    }
+}

@@ -12,8 +12,10 @@ use russh::{Channel, ChannelOpenFailure};
 use rustls::server::Acceptor;
 use teiu_studio_lib::drivers::postgres::PgSession;
 use teiu_studio_lib::drivers::{
-    DbError, Environment, ErrorKind, NodeRef, Profile, QueryEvent, Session, Ssh, SslMode,
+    Change, ColumnDefinition, ColumnValue, DbError, Environment, ErrorKind, NodeRef, Profile,
+    QueryEvent, ReadItem, Session, Ssh, SslMode, TableRef,
 };
+use teiu_studio_lib::import::{ImportData, split};
 use teiu_studio_lib::ssh::{self, SshAccess};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -498,4 +500,268 @@ async fn verify_full_checks_the_database_host_name_through_the_tunnel() {
 
     // Assert
     assert_eq!(names.recv().await.as_deref(), Some(DATABASE_HOST));
+}
+
+/// A schema of its own holding `items`, on a session through the tunnel. The
+/// sample database is shared, so the test drops it.
+struct Items {
+    session: PgSession,
+    table: TableRef,
+    _bastion: Bastion,
+}
+
+impl Items {
+    async fn new() -> Self {
+        let bastion = bastion().await;
+        let session = bastion.connect_trusted().await;
+        let schema = format!("ssh_{}", uuid::Uuid::new_v4().simple());
+        let sql = format!(
+            "CREATE SCHEMA {schema}; CREATE TABLE {schema}.items (id int PRIMARY KEY); \
+             INSERT INTO {schema}.items VALUES (1)"
+        );
+        first_cell(&session, &sql).await.unwrap();
+        let table = TableRef {
+            database: "shop_dev".into(),
+            schema,
+            name: "items".into(),
+        };
+        Self {
+            session,
+            table,
+            _bastion: bastion,
+        }
+    }
+
+    async fn count(&self) -> Option<String> {
+        let sql = format!("SELECT count(*) FROM {}.items", self.table.schema);
+        first_cell(&self.session, &sql).await.unwrap()
+    }
+
+    async fn drop(self) {
+        let sql = format!("DROP SCHEMA {} CASCADE", self.table.schema);
+        first_cell(&self.session, &sql).await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn reads_table_rows_through_the_tunnel() {
+    // Arrange
+    let items = Items::new().await;
+
+    // Act
+    let data = items.session.table_rows(&items.table, "", 10).await;
+
+    // Assert
+    items.drop().await;
+    assert_eq!(data.unwrap().rows, vec![vec![Some("1".to_owned())]]);
+}
+
+#[tokio::test]
+async fn applies_table_edits_through_the_tunnel() {
+    // Arrange
+    let items = Items::new().await;
+    let insert = Change::Insert {
+        values: vec![ColumnValue {
+            column: "id".into(),
+            value: Some("2".into()),
+        }],
+    };
+
+    // Act
+    let result = items.session.apply_changes(&items.table, &[insert]).await;
+
+    // Assert
+    let count = items.count().await;
+    items.drop().await;
+    result.unwrap();
+    assert_eq!(count, Some("2".into()));
+}
+
+#[tokio::test]
+async fn reads_the_table_structure_through_the_tunnel() {
+    // Arrange
+    let items = Items::new().await;
+
+    // Act
+    let structure = items.session.table_structure(&items.table).await;
+
+    // Assert
+    items.drop().await;
+    assert_eq!(structure.unwrap().columns[0].name, "id");
+}
+
+#[tokio::test]
+async fn adds_a_column_through_the_tunnel() {
+    // Arrange
+    let items = Items::new().await;
+    let column = ColumnDefinition {
+        name: "note".into(),
+        data_type: "text".into(),
+        nullable: true,
+        default: None,
+    };
+
+    // Act
+    let result = items.session.add_column(&items.table, &column).await;
+
+    // Assert
+    items.drop().await;
+    result.unwrap();
+}
+
+#[tokio::test]
+async fn draws_the_diagram_through_the_tunnel() {
+    // Arrange
+    let items = Items::new().await;
+
+    // Act
+    let diagram = items
+        .session
+        .schema_diagram("shop_dev", &items.table.schema)
+        .await;
+
+    // Assert
+    items.drop().await;
+    assert_eq!(diagram.unwrap().tables[0].name, "items");
+}
+
+#[tokio::test]
+async fn loads_completion_through_the_tunnel() {
+    // Arrange
+    let bastion = bastion().await;
+    let session = bastion.connect_trusted().await;
+
+    // Act
+    let tables = session.completion().await;
+
+    // Assert
+    assert!(tables.unwrap().iter().any(|t| t.table == "orders"));
+}
+
+#[tokio::test]
+async fn explains_a_query_through_the_tunnel() {
+    // Arrange
+    let bastion = bastion().await;
+    let session = bastion.connect_trusted().await;
+
+    // Act
+    let plan = session.explain("SELECT 1").await;
+
+    // Assert
+    assert!(plan.is_ok(), "{plan:?}");
+}
+
+#[tokio::test]
+async fn reads_a_table_for_export_through_the_tunnel() {
+    // Arrange
+    let items = Items::new().await;
+    let mut rows = Vec::new();
+    let mut sink = |item| {
+        if let ReadItem::Row(row) = item {
+            rows.push(row);
+        }
+        Ok(())
+    };
+
+    // Act
+    let result = items
+        .session
+        .read_table(
+            &items.table.schema,
+            "items",
+            &mut sink,
+            watch::channel(false).1,
+        )
+        .await;
+
+    // Assert
+    items.drop().await;
+    result.unwrap();
+    assert_eq!(rows, vec![vec![Some("1".to_owned())]]);
+}
+
+#[tokio::test]
+async fn imports_through_the_tunnel() {
+    // Arrange
+    let items = Items::new().await;
+    let sql = format!("INSERT INTO {}.items VALUES (2)", items.table.schema);
+    let data = ImportData::Script(split(&sql));
+
+    // Act
+    let result = items.session.import(&data, watch::channel(false).1).await;
+
+    // Assert
+    let count = items.count().await;
+    items.drop().await;
+    result.unwrap();
+    assert_eq!(count, Some("2".into()));
+}
+
+/// Whether the server is still running a statement that names `marker`, giving
+/// a cancel request time to arrive.
+async fn still_running(session: &PgSession, marker: &str) -> bool {
+    let sql = format!(
+        "SELECT count(*) FROM pg_stat_activity WHERE state = 'active' \
+         AND pid <> pg_backend_pid() AND query LIKE '%{marker}%'"
+    );
+    for _ in 0..30 {
+        if first_cell(session, &sql).await.unwrap() == Some("0".into()) {
+            return false;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    true
+}
+
+#[tokio::test]
+async fn cancelling_an_export_stops_the_query_behind_the_tunnel() {
+    // Arrange
+    let bastion = bastion().await;
+    let session = Arc::new(bastion.connect_trusted().await);
+    let view = format!("ssh_slow_{}", uuid::Uuid::new_v4().simple());
+    let create = format!("CREATE VIEW {view} AS SELECT 1 AS n FROM pg_sleep(30)");
+    first_cell(&session, &create).await.unwrap();
+    let (cancel, cancelled) = watch::channel(false);
+    let running = tokio::spawn({
+        let (session, view) = (session.clone(), view.clone());
+        async move {
+            session
+                .read_table("public", &view, &mut |_| Ok(()), cancelled)
+                .await
+        }
+    });
+    tokio::time::sleep(Duration::from_millis(500)).await;
+
+    // Act
+    cancel.send(true).unwrap();
+    let _ = tokio::time::timeout(Duration::from_secs(5), running).await;
+
+    // Assert
+    let running = still_running(&session, &view).await;
+    first_cell(&session, &format!("DROP VIEW {view}"))
+        .await
+        .unwrap();
+    assert!(!running, "the server is still running the export");
+}
+
+#[tokio::test]
+async fn cancelling_an_import_stops_the_query_behind_the_tunnel() {
+    // Arrange
+    let bastion = bastion().await;
+    let session = Arc::new(bastion.connect_trusted().await);
+    let marker = format!("ssh_{}", uuid::Uuid::new_v4().simple());
+    let data = ImportData::Script(split(&format!("SELECT pg_sleep(30) AS {marker}")));
+    let (cancel, cancelled) = watch::channel(false);
+    let running = tokio::spawn({
+        let session = session.clone();
+        async move { session.import(&data, cancelled).await }
+    });
+    tokio::time::sleep(Duration::from_millis(500)).await;
+
+    // Act
+    cancel.send(true).unwrap();
+    let _ = tokio::time::timeout(Duration::from_secs(5), running).await;
+
+    // Assert
+    assert!(!still_running(&session, &marker).await);
 }

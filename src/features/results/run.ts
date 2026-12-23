@@ -10,6 +10,8 @@ export interface Run {
   rows: Cell[][];
   affected: number;
   truncated: boolean;
+  /** Some value was too long to be kept whole. */
+  clipped: boolean;
   startedAt: number;
   elapsedMs: number;
   error: DbError | null;
@@ -19,7 +21,7 @@ export interface Run {
 export function startRun(seq: number, connectionId: string, sql: string, startedAt: number): Run {
   return {
     seq, connectionId, sql, startedAt,
-    status: "running", columns: null, rows: [], affected: 0, truncated: false, elapsedMs: 0, error: null, risks: [],
+    status: "running", columns: null, rows: [], affected: 0, truncated: false, clipped: false, elapsedMs: 0, error: null, risks: [],
   };
 }
 
@@ -27,10 +29,15 @@ export function startRun(seq: number, connectionId: string, sql: string, started
 export function applyEvent(run: Run, event: QueryEvent): Run {
   switch (event.type) {
     case "columns":
-      return { ...run, columns: event.names, rows: [], truncated: false };
+      return { ...run, columns: event.names, rows: [], truncated: false, clipped: false };
     case "rows":
       return { ...run, rows: run.rows.concat(event.rows) };
     case "statementEnd":
-      return { ...run, affected: event.affected, truncated: run.truncated || event.truncated };
+      return {
+        ...run,
+        affected: event.affected,
+        truncated: run.truncated || event.truncated,
+        clipped: run.clipped || event.clipped,
+      };
   }
 }

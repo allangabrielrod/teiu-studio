@@ -2,6 +2,7 @@ import { languages, type Language } from "../i18n";
 import { mascot, themes } from "../theme";
 import { DatabaseSelect } from "./DatabaseSelect";
 import { Icon } from "./icons";
+import { modKey } from "./platform";
 import { screens } from "./screens";
 import { useActive, useApp, useT } from "./store";
 
@@ -11,6 +12,7 @@ export function TopBar() {
   const t = useT();
   const theme = useApp((s) => s.theme);
   const active = useActive();
+  const setSearching = useApp((s) => s.setSearching);
   return (
     <div className="top">
       <img src={mascot(theme)} alt="" style={{ height: 30, imageRendering: "pixelated" }} />
@@ -25,7 +27,7 @@ export function TopBar() {
           {active.readOnly && <span className="chip">{t("Read-only connection")}</span>}
         </>
       )}
-      <button className="sp find" disabled title={t("Not available yet")} style={{ width: 300, height: 30, border: "1px solid var(--border)", borderRadius: 8, background: "var(--bg)", display: "flex", alignItems: "center", gap: 8, padding: "0 10px", color: "var(--muted)" }}>
+      <button className="sp find" title={`${t("Command search")} (${modKey}K)`} onClick={() => setSearching(true)} style={{ width: 300, height: 30, border: "1px solid var(--border)", borderRadius: 8, background: "var(--bg)", display: "flex", alignItems: "center", gap: 8, padding: "0 10px", color: "var(--muted)" }}>
         <Icon name="search" size={14} />
         {t("Search tables, queries, commands")}
       </button>
@@ -43,7 +45,7 @@ const tools = [
 export function Rail() {
   const t = useT();
   const show = useApp((s) => s.show);
-  const current = useApp((s) => s.screen.name);
+  const current = useApp((s) => (s.screen.name === "table" ? "workspace" : s.screen.name));
   return (
     <nav className="rail" aria-label="Tools">
       {tools.map(([icon, name, label]) => (

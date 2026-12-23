@@ -1,9 +1,15 @@
 //! Contract every database engine implements. Only PostgreSQL exists today.
 
 pub mod postgres;
+mod postgres_diagram;
+mod postgres_edit;
+mod postgres_structure;
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
+use tokio::sync::watch;
+
+use crate::import::{ImportData, Imported};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -120,9 +126,24 @@ pub type Result<T> = std::result::Result<T, DbError>;
     rename_all_fields = "camelCase"
 )]
 pub enum QueryEvent {
-    Columns { names: Vec<String> },
-    Rows { rows: Vec<Vec<Option<String>>> },
-    StatementEnd { affected: u64, truncated: bool },
+    Columns {
+        names: Vec<String>,
+    },
+    Rows {
+        rows: Vec<Vec<Option<String>>>,
+    },
+    StatementEnd {
+        affected: u64,
+        truncated: bool,
+        /// Some value was too long to send whole.
+        clipped: bool,
+    },
+}
+
+/// What reading a whole table produces: its column names, then every row.
+pub enum ReadItem {
+    Columns(Vec<String>),
+    Row(Vec<Option<String>>),
 }
 
 /// Where a node sits in the object tree.
@@ -149,19 +170,182 @@ pub struct Node {
 pub struct TableColumns {
     pub schema: String,
     pub table: String,
+    /// A view or materialized view, not a table.
+    pub view: bool,
+    pub columns: Vec<ColumnType>,
+}
+
+/// A column offered as a suggestion.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ColumnType {
+    pub name: String,
+    pub data_type: String,
+}
+
+/// A table of the database the session is on.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TableRef {
+    pub database: String,
+    pub schema: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Column {
+    pub name: String,
+    pub data_type: String,
+    pub nullable: bool,
+    /// The server computes it, so it cannot be written.
+    pub generated: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TableData {
+    pub columns: Vec<Column>,
+    /// Empty when the table has none; its rows then cannot be edited.
+    pub primary_key: Vec<String>,
+    pub rows: Vec<Vec<Option<String>>>,
+    /// Row and column of the values that were too long to send whole.
+    pub clipped: Vec<(usize, usize)>,
+    pub truncated: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ColumnValue {
+    pub column: String,
+    pub value: Option<String>,
+}
+
+/// One pending edit of a row. `key` holds the primary key as it was read.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum Change {
+    Insert {
+        values: Vec<ColumnValue>,
+    },
+    Update {
+        key: Vec<ColumnValue>,
+        values: Vec<ColumnValue>,
+    },
+    Delete {
+        key: Vec<ColumnValue>,
+    },
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StructureColumn {
+    pub name: String,
+    pub data_type: String,
+    pub nullable: bool,
+    /// The default expression as the server writes it, or `identity`.
+    pub default: Option<String>,
+    pub primary: bool,
+    /// Unique by itself, through a constraint or index on this column alone.
+    pub unique: bool,
+    /// The `table.column` each foreign key of this column points at.
+    pub references: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Index {
+    pub name: String,
+    /// Column names, or the expressions indexed.
     pub columns: Vec<String>,
+    pub unique: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TableStructure {
+    pub columns: Vec<StructureColumn>,
+    pub indexes: Vec<Index>,
+}
+
+/// A column to add to a table.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ColumnDefinition {
+    pub name: String,
+    pub data_type: String,
+    pub nullable: bool,
+    /// A value, not an expression.
+    pub default: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiagramColumn {
+    pub name: String,
+    pub data_type: String,
+    pub primary: bool,
+    /// Part of a foreign key, even one pointing at another schema.
+    pub foreign: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DiagramTable {
+    pub name: String,
+    pub columns: Vec<DiagramColumn>,
+}
+
+/// A foreign key from `table` to `target`, both in the diagram's schema.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiagramRelation {
+    pub table: String,
+    pub columns: Vec<String>,
+    pub target: String,
+    pub target_columns: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SchemaDiagram {
+    pub tables: Vec<DiagramTable>,
+    pub relations: Vec<DiagramRelation>,
 }
 
 pub type EventSink<'a> = &'a mut (dyn FnMut(QueryEvent) + Send);
+/// Fails to stop the read, for example when the rows cannot be written.
+pub type RowSink<'a> = &'a mut (dyn FnMut(ReadItem) -> Result<()> + Send);
 
 #[async_trait]
 pub trait Session: Send + Sync {
     async fn children(&self, node: &NodeRef) -> Result<Vec<Node>>;
     /// Runs a script, sending at most `limit` rows of each result set.
     async fn execute(&self, sql: &str, limit: usize, sink: EventSink<'_>) -> Result<()>;
+    /// Runs one statement under `EXPLAIN ANALYZE` and returns the plan as JSON.
+    /// It executes the statement, and must refuse a script with more than one.
+    async fn explain(&self, sql: &str) -> Result<serde_json::Value>;
     async fn cancel(&self) -> Result<()>;
     async fn set_writable(&self, writable: bool) -> Result<()>;
     /// The planner's row estimate for a table, if it has one.
     async fn estimate_rows(&self, table: &str) -> Result<Option<i64>>;
     async fn completion(&self) -> Result<Vec<TableColumns>>;
+    /// Reads at most `limit` rows matching `filter`, a `WHERE` condition.
+    async fn table_rows(&self, table: &TableRef, filter: &str, limit: usize) -> Result<TableData>;
+    /// The statements `apply_changes` runs for the same changes.
+    fn change_statements(&self, table: &TableRef, changes: &[Change]) -> Result<Vec<String>>;
+    /// Applies every change in one transaction, or none of them.
+    async fn apply_changes(&self, table: &TableRef, changes: &[Change]) -> Result<()>;
+    async fn table_structure(&self, table: &TableRef) -> Result<TableStructure>;
+    /// The tables of a schema and the foreign keys between them.
+    async fn schema_diagram(&self, database: &str, schema: &str) -> Result<SchemaDiagram>;
+    /// The statement `add_column` runs for the same column.
+    fn add_column_statement(&self, table: &TableRef, column: &ColumnDefinition) -> Result<String>;
+    async fn add_column(&self, table: &TableRef, column: &ColumnDefinition) -> Result<()>;
+    /// Reads all of a table or view, whole values included, in a read-only
+    /// transaction of its own. Stops when `cancel` becomes true.
+    async fn read_table(
+        &self,
+        schema: &str,
+        table: &str,
+        sink: RowSink<'_>,
+        cancel: watch::Receiver<bool>,
+    ) -> Result<()>;
+    /// Imports rows or runs a script in one transaction of a session of its
+    /// own. Nothing is kept if it fails or `cancel` becomes true first.
+    async fn import(&self, data: &ImportData, cancel: watch::Receiver<bool>) -> Result<Imported>;
 }

@@ -1,5 +1,6 @@
 /** The only module that talks to the Rust side. Types mirror src-tauri/src. */
 import { Channel, invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 
 export type SslMode = "off" | "prefer" | "require" | "verify-full";
 export type Environment = "development" | "staging" | "production";
@@ -49,7 +50,42 @@ export type Cell = string | null;
 export type QueryEvent =
   | { type: "columns"; names: string[] }
   | { type: "rows"; rows: Cell[][] }
-  | { type: "statementEnd"; affected: number; truncated: boolean };
+  | { type: "statementEnd"; affected: number; truncated: boolean; clipped: boolean };
+
+export type ExportFormat = "csv" | "json" | "sql";
+
+export interface ExportOptions {
+  format: ExportFormat;
+  columnNames: boolean;
+  /** CSV only: keeps spreadsheets from reading a value as a formula. */
+  guardFormulas: boolean;
+}
+
+export type ExportSource =
+  | { kind: "results"; name: string; columns: string[]; rows: Cell[][] }
+  | { kind: "table"; schema: string; table: string };
+
+export interface Exported {
+  path: string;
+  rows: number;
+}
+
+/** A file chosen or dropped to be imported. Its path stays on the Rust side. */
+export interface PickedFile {
+  token: string;
+  name: string;
+  format: "csv" | "json" | "sql";
+}
+
+/** The table that the rows of a CSV or JSON file go into. */
+export interface ImportTarget {
+  schema: string;
+  table: string;
+}
+
+export type ImportOutcome =
+  | { status: "done"; rows: number; statements: number }
+  | { status: "needsConfirmation"; risks: Risk[]; more: number; sql: string };
 
 export interface Risk {
   kind: "deleteAll" | "updateAll" | "drop" | "truncate" | "unknown";
@@ -58,6 +94,10 @@ export interface Risk {
 }
 
 export type RunOutcome = { status: "done" } | { status: "needsConfirmation"; risks: Risk[] };
+
+export type ExplainOutcome =
+  | { status: "done"; plan: unknown }
+  | { status: "needsConfirmation"; risks: Risk[] };
 
 export interface NodeRef {
   kind: string;
@@ -77,7 +117,127 @@ export interface TreeNode {
 export interface TableColumns {
   schema: string;
   table: string;
+  /** A view or materialized view, not a table. */
+  view: boolean;
+  columns: { name: string; dataType: string }[];
+}
+
+export interface HistoryEntry {
+  id: string;
+  connectionId: string;
+  /** The name at the time of the run; the connection may be gone. */
+  connectionName: string;
+  sql: string;
+  /** Milliseconds since the Unix epoch. */
+  startedAt: number;
+  durationMs: number;
+}
+
+export interface SavedQuery {
+  /** Empty for a query not saved yet. */
+  id: string;
+  name: string;
+  /** Empty when the query is in no folder. */
+  folder: string;
+  connectionId: string;
+  /** The name when it was saved; the connection may be gone. */
+  connectionName: string;
+  sql: string;
+  favorite: boolean;
+  /** Milliseconds since the Unix epoch. */
+  lastRunAt: number | null;
+}
+
+export interface Library {
+  queries: SavedQuery[];
+  folders: string[];
+}
+
+export interface TableRef {
+  database: string;
+  schema: string;
+  name: string;
+}
+
+export interface Column {
+  name: string;
+  dataType: string;
+  nullable: boolean;
+  generated: boolean;
+}
+
+export interface TableData {
+  columns: Column[];
+  primaryKey: string[];
+  rows: Cell[][];
+  /** Row and column of the values that arrived cut. */
+  clipped: [number, number][];
+  truncated: boolean;
+}
+
+export interface ColumnValue {
+  column: string;
+  value: Cell;
+}
+
+export type Change =
+  | { kind: "insert"; values: ColumnValue[] }
+  | { kind: "update"; key: ColumnValue[]; values: ColumnValue[] }
+  | { kind: "delete"; key: ColumnValue[] };
+
+export interface StructureColumn {
+  name: string;
+  dataType: string;
+  nullable: boolean;
+  /** The default expression as the server writes it, or `identity`. */
+  default: string | null;
+  primary: boolean;
+  unique: boolean;
+  /** The `table.column` each foreign key of this column points at. */
+  references: string[];
+}
+
+export interface Index {
+  name: string;
   columns: string[];
+  unique: boolean;
+}
+
+export interface TableStructure {
+  columns: StructureColumn[];
+  indexes: Index[];
+}
+
+export interface ColumnDefinition {
+  name: string;
+  dataType: string;
+  nullable: boolean;
+  /** A value, not an expression. */
+  default: string | null;
+}
+
+export interface DiagramColumn {
+  name: string;
+  dataType: string;
+  primary: boolean;
+  foreign: boolean;
+}
+
+export interface DiagramTable {
+  name: string;
+  columns: DiagramColumn[];
+}
+
+export interface DiagramRelation {
+  table: string;
+  columns: string[];
+  target: string;
+  targetColumns: string[];
+}
+
+export interface SchemaDiagram {
+  tables: DiagramTable[];
+  relations: DiagramRelation[];
 }
 
 export function toDbError(error: unknown): DbError {
@@ -104,6 +264,54 @@ export const api = {
     events.onmessage = onEvent;
     return invoke<RunOutcome>("run_query", { id, sql, limit, confirmed, events });
   },
+  /** Runs `EXPLAIN ANALYZE`, which executes the statement. */
+  explainQuery: (id: string, sql: string, confirmed: boolean) =>
+    invoke<ExplainOutcome>("explain_query", { id, sql, confirmed }),
+  /** Resolves with `null` when the save dialog is dismissed. `onStart` runs once it has closed. */
+  exportData(id: string, source: ExportSource, options: ExportOptions, onStart: () => void) {
+    const started = new Channel<boolean>();
+    started.onmessage = onStart;
+    return invoke<Exported | null>("export_data", { id, source, options, started });
+  },
+  cancelExport: () => invoke<void>("cancel_export"),
+  /** Resolves with `null` when the dialog is dismissed. */
+  chooseImportFile: () => invoke<PickedFile | null>("choose_import_file"),
+  /** A script with destructive statements runs only once confirmed. */
+  importFile: (id: string, token: string, target: ImportTarget | null, confirmed: boolean) =>
+    invoke<ImportOutcome>("import_file", { id, token, target, confirmed }),
+  cancelImport: () => invoke<void>("cancel_import"),
+  /** Reports files dropped on the window. Returns the function that stops it. */
+  onFileDrop(onFile: (file: PickedFile) => void, onError: (error: DbError) => void) {
+    const listeners = Promise.all([
+      listen<PickedFile>("import-file", (event) => onFile(event.payload)),
+      listen<DbError>("import-file-error", (event) => onError(event.payload)),
+    ]);
+    return () => void listeners.then((stop) => stop.forEach((unlisten) => unlisten()));
+  },
   cancelQuery: (id: string) => invoke<void>("cancel_query", { id }),
   setWritable: (id: string, writable: boolean) => invoke<void>("set_writable", { id, writable }),
+  /** Newest first. */
+  listHistory: () => invoke<HistoryEntry[]>("list_history"),
+  clearHistory: () => invoke<void>("clear_history"),
+  listSaved: () => invoke<Library>("list_saved"),
+  /** Adds the query, or replaces the one with the same id. */
+  saveQuery: (query: SavedQuery) => invoke<SavedQuery>("save_query", { query }),
+  createFolder: (name: string) => invoke<void>("create_folder", { name }),
+  markSavedRun: (id: string) => invoke<void>("mark_saved_run", { id }),
+  tableRows: (id: string, table: TableRef, filter: string, limit: number) =>
+    invoke<TableData>("table_rows", { id, table, filter, limit }),
+  previewChanges: (id: string, table: TableRef, changes: Change[]) =>
+    invoke<string[]>("preview_changes", { id, table, changes }),
+  applyChanges: (id: string, table: TableRef, changes: Change[]) =>
+    invoke<void>("apply_changes", { id, table, changes }),
+  tableStructure: (id: string, table: TableRef) => invoke<TableStructure>("table_structure", { id, table }),
+  schemaDiagram: (id: string, database: string, schema: string) =>
+    invoke<SchemaDiagram>("schema_diagram", { id, database, schema }),
+  /** Resolves with the path written, or `null` when the save dialog is dismissed. */
+  exportDiagram: (name: string, png: Uint8Array) =>
+    invoke<string | null>("export_diagram", { name, png: Array.from(png) }),
+  previewAddColumn: (id: string, table: TableRef, column: ColumnDefinition) =>
+    invoke<string>("preview_add_column", { id, table, column }),
+  addColumn: (id: string, table: TableRef, column: ColumnDefinition) =>
+    invoke<void>("add_column", { id, table, column }),
 };

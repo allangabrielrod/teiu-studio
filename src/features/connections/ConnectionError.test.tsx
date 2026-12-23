@@ -49,4 +49,12 @@ describe("ConnectionError", () => {
     // Assert
     expect(html).not.toContain("Trust this host key");
   });
+
+  it("shows the hint of a failed connection", () => {
+    // Act
+    const html = render({ kind: "connection", hint: "Check the password." });
+
+    // Assert
+    expect(html).toContain("Check the password.");
+  });
 });

@@ -20,6 +20,7 @@ export function ConnectionError({ title, error, tunneled, onTrust }: Props) {
       {error.kind === "ssh" && <div>{t("The SSH tunnel failed.")}</div>}
       {database && <div>{t("The database connection failed, through the SSH tunnel.")}</div>}
       <div className="mono" style={{ marginTop: 6 }}>{t(error.message)}</div>
+      {error.hint && <div style={{ marginTop: 6 }}>{t(error.hint)}</div>}
       {error.kind === "ssh" && error.detail && <div className="mono" style={{ marginTop: 6 }}>{error.detail}</div>}
       {hostKey && (
         <>

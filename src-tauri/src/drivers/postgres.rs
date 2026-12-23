@@ -1,6 +1,8 @@
 use std::collections::HashMap;
+use std::io::ErrorKind as IoErrorKind;
 use std::pin::pin;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -10,7 +12,7 @@ use rustls::crypto::{aws_lc_rs, verify_tls12_signature, verify_tls13_signature};
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::{ClientConfig, DigitallySignedStruct, SignatureScheme};
 use rustls_platform_verifier::BuilderVerifierExt;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, watch};
 use tokio_postgres::config::SslMode as PgSslMode;
 use tokio_postgres::error::{ErrorPosition, SqlState};
 use tokio_postgres::tls::MakeTlsConnect;
@@ -18,13 +20,17 @@ use tokio_postgres::{CancelToken, Client, Config, SimpleQueryMessage};
 use tokio_postgres_rustls::MakeRustlsConnect;
 
 use super::{
-    DbError, ErrorKind, EventSink, Node, NodeRef, Profile, QueryEvent, Result, Session, SslMode,
-    TableColumns,
+    Change, Column, ColumnDefinition, ColumnType, ColumnValue, DbError, ErrorKind, EventSink,
+    Index, Node, NodeRef, Profile, QueryEvent, ReadItem, Result, RowSink, SchemaDiagram, Session,
+    SslMode, StructureColumn, TableColumns, TableData, TableRef, TableStructure,
 };
+use super::{postgres_diagram, postgres_edit, postgres_structure};
+use crate::import::{self, ImportData, Imported};
 use crate::ssh::{SshAccess, Tunnel};
 
 const ROWS_PER_EVENT: usize = 200;
 const MAX_CELL_CHARS: usize = 10_000;
+const ROWS_PER_INSERT: usize = 500;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Encrypts without checking the server certificate. This is what libpq does for
@@ -129,11 +135,65 @@ fn db_error(error: tokio_postgres::Error, sql: &str) -> DbError {
     }
 }
 
-fn clip(value: &str) -> String {
-    match value.char_indices().nth(MAX_CELL_CHARS) {
-        Some((end, _)) => format!("{}…", &value[..end]),
-        None => value.to_owned(),
+/// What to check after a failed connection. The texts are fixed, so nothing the user typed,
+/// a password or a connection string, can end up in them.
+fn connection_hint(error: &tokio_postgres::Error) -> &'static str {
+    let mut io = None;
+    let mut message = error.to_string();
+    let mut source = std::error::Error::source(error);
+    while let Some(cause) = source {
+        if let Some(cause) = cause.downcast_ref::<std::io::Error>() {
+            io = Some(cause.kind());
+        }
+        message = format!("{message}: {cause}");
+        source = cause.source();
     }
+    hint_for(error.code(), io, &message)
+}
+
+fn hint_for(code: Option<&SqlState>, io: Option<IoErrorKind>, message: &str) -> &'static str {
+    match code {
+        Some(&SqlState::INVALID_PASSWORD) => "Check the user and the password.",
+        Some(&SqlState::INVALID_AUTHORIZATION_SPECIFICATION) => {
+            "Check the user, the SSL mode, and that the server accepts connections from this computer."
+        }
+        Some(&SqlState::INVALID_CATALOG_NAME) => "Check the database name.",
+        Some(&SqlState::TOO_MANY_CONNECTIONS) => {
+            "The server has too many connections. Close some and try again."
+        }
+        Some(&SqlState::CANNOT_CONNECT_NOW) => {
+            "The server is starting up or shutting down. Try again in a moment."
+        }
+        _ if message.contains("password missing") => "Enter the password in the connection.",
+        _ if message.contains("TLS") => {
+            "Check the SSL mode, and the server certificate if you use Verify full."
+        }
+        _ if message.contains("failed to lookup address") => "Check the host name.",
+        _ if io == Some(IoErrorKind::ConnectionRefused) => {
+            "Check that the server is running and listening on this host and port."
+        }
+        _ if io == Some(IoErrorKind::TimedOut) => {
+            "Check the host, the port, and that no firewall is blocking the connection."
+        }
+        _ => "Check the host, the port and the SSL mode.",
+    }
+}
+
+/// The value to send to the interface, and whether it was cut.
+fn clip(value: &str) -> (String, bool) {
+    match value.char_indices().nth(MAX_CELL_CHARS) {
+        Some((end, _)) => (format!("{}…", &value[..end]), true),
+        None => (value.to_owned(), false),
+    }
+}
+
+fn quote_identifier(name: &str) -> String {
+    format!("\"{}\"", name.replace('"', "\"\""))
+}
+
+/// `"schema"."table"`, safe to put in a statement.
+pub fn qualified_name(schema: &str, table: &str) -> String {
+    format!("{}.{}", quote_identifier(schema), quote_identifier(table))
 }
 
 pub struct PgSession {
@@ -145,6 +205,8 @@ pub struct PgSession {
     /// The editor's session. It keeps transactions and settings between runs.
     query: Mutex<Client>,
     cancel: CancelToken,
+    /// Whether writing is enabled, for the sessions the table editor opens.
+    writable: AtomicBool,
     /// One catalog session per database, so browsing never waits on the editor.
     meta: Mutex<HashMap<String, Arc<Client>>>,
 }
@@ -174,6 +236,7 @@ impl PgSession {
             set_read_only(&client, true).await?;
         }
         let cancel = client.cancel_token();
+        let writable = AtomicBool::new(!profile.opens_read_only());
         Ok(Self {
             profile,
             password,
@@ -181,6 +244,7 @@ impl PgSession {
             tunnel,
             query: Mutex::new(client),
             cancel,
+            writable,
             meta: Default::default(),
         })
     }
@@ -191,11 +255,32 @@ impl PgSession {
         if let Some(client) = clients.get(database).filter(|c| !c.is_closed()) {
             return Ok(client.clone());
         }
-        let tunnel = self.tunnel.as_ref();
-        let client = open(&self.profile, &self.password, database, &self.tls, tunnel).await?;
-        let client = Arc::new(client);
+        let client = Arc::new(self.open_session(database).await?);
         clients.insert(database.to_owned(), client.clone());
         Ok(client)
+    }
+
+    /// Another session of the same connection, through its tunnel if it has one.
+    async fn open_session(&self, database: &str) -> Result<Client> {
+        let tunnel = self.tunnel.as_ref();
+        open(&self.profile, &self.password, database, &self.tls, tunnel).await
+    }
+
+    /// Asks the server to stop what the session behind `token` is running. The
+    /// request takes the same road as the session, tunnel included.
+    async fn cancel_session(&self, token: &CancelToken) -> Result<()> {
+        let Some(tunnel) = &self.tunnel else {
+            return token
+                .cancel_query(self.tls.clone())
+                .await
+                .map_err(|e| db_error(e, ""));
+        };
+        let stream = tunnel.stream(&self.profile.host, self.profile.port).await?;
+        let tls = tls_for(&self.tls, &self.profile.host)?;
+        token
+            .cancel_query_raw(stream, tls)
+            .await
+            .map_err(|e| db_error(e, ""))
     }
 
     /// Runs a catalog query that returns one text column.
@@ -211,6 +296,253 @@ impl PgSession {
             .map_err(|e| db_error(e, sql))?;
         Ok(rows.iter().map(|row| row.get(0)).collect())
     }
+
+    /// Refuses to write unless the profile allows it and writing was enabled.
+    fn check_writable(&self) -> Result<()> {
+        if !self.writable.load(Ordering::SeqCst) {
+            return Err(DbError::new(
+                ErrorKind::ReadOnly,
+                "This connection is read-only",
+            ));
+        }
+        Ok(())
+    }
+
+    /// A new session for one table editor operation, so it never joins a
+    /// transaction the editor has open. Dropping it rolls back what it left.
+    async fn open_for(&self, table: &TableRef) -> Result<Client> {
+        if table.database != self.profile.database {
+            return Err(DbError::other("This table belongs to another database"));
+        }
+        self.open_session(&table.database).await
+    }
+}
+
+/// The table's columns, and the names of its primary key in key order.
+async fn describe(client: &Client, table: &TableRef) -> Result<(Vec<Column>, Vec<String>)> {
+    let sql = format!(
+        "SELECT a.attname::text, format_type(a.atttypid, a.atttypmod), NOT a.attnotnull, \
+                a.attgenerated <> '' OR a.attidentity = 'a', \
+                (SELECT k.ord FROM pg_index i, \
+                        unnest(i.indkey::int2[]) WITH ORDINALITY AS k(attnum, ord) \
+                 WHERE i.indrelid = a.attrelid AND i.indisprimary AND k.attnum = a.attnum \
+                 AND k.ord <= i.indnkeyatts) \
+         FROM pg_attribute a WHERE a.attrelid = {IN_TABLE} AND a.attnum > 0 \
+         AND NOT a.attisdropped ORDER BY a.attnum"
+    );
+    let rows = client
+        .query(&sql, &[&table.schema, &table.name])
+        .await
+        .map_err(|e| db_error(e, &sql))?;
+    if rows.is_empty() {
+        return Err(DbError::other("Table not found"));
+    }
+    let mut key = Vec::new();
+    let columns = rows
+        .iter()
+        .map(|row| {
+            let name: String = row.get(0);
+            if let Some(position) = row.get::<_, Option<i64>>(4) {
+                key.push((position, name.clone()));
+            }
+            Column {
+                name,
+                data_type: row.get(1),
+                nullable: row.get(2),
+                generated: row.get(3),
+            }
+        })
+        .collect();
+    key.sort();
+    Ok((columns, key.into_iter().map(|(_, name)| name).collect()))
+}
+
+/// Refuses changes unless each row is identified by exactly the primary key.
+fn check_keys(primary_key: &[String], changes: &[Change]) -> Result<()> {
+    if primary_key.is_empty() {
+        return Err(DbError::other("This table has no primary key"));
+    }
+    let mut expected: Vec<&str> = primary_key.iter().map(String::as_str).collect();
+    expected.sort_unstable();
+    let whole = |key: &[ColumnValue]| {
+        let mut columns: Vec<&str> = key.iter().map(|v| v.column.as_str()).collect();
+        columns.sort_unstable();
+        columns == expected
+    };
+    let ok = changes.iter().all(|change| match change {
+        Change::Insert { .. } => true,
+        Change::Update { key, .. } | Change::Delete { key } => whole(key),
+    });
+    if !ok {
+        return Err(DbError::other(
+            "The primary key of this table changed. Reload it and try again.",
+        ));
+    }
+    Ok(())
+}
+
+async fn run_in_transaction(client: &Client, statements: &[String]) -> Result<()> {
+    for sql in statements {
+        // The extended protocol runs a single statement and counts its rows.
+        let affected = client
+            .execute(sql.as_str(), &[])
+            .await
+            .map_err(|e| db_error(e, sql))?;
+        if affected != 1 {
+            let mut error = DbError::other(
+                "A statement did not change exactly one row, so nothing was applied.",
+            );
+            error.detail = Some(sql.clone());
+            return Err(error);
+        }
+    }
+    Ok(())
+}
+
+/// One command of an import. The extended protocol refuses a second one.
+async fn run_one(client: &Client, sql: &str) -> Result<u64> {
+    client
+        .execute_typed(sql, &[])
+        .await
+        .map_err(|e| db_error(e, sql))
+}
+
+async fn import_in(client: &Client, data: &ImportData) -> Result<Imported> {
+    let mut done = Imported {
+        rows: 0,
+        statements: 0,
+    };
+    match data {
+        ImportData::Rows {
+            schema,
+            table,
+            rows,
+        } => {
+            for (number, chunk) in rows.rows.chunks(ROWS_PER_INSERT).enumerate() {
+                let sql = postgres_edit::insert(schema, table, &rows.columns, chunk)?;
+                done.rows += run_one(client, &sql).await.map_err(|mut error| {
+                    let first = number * ROWS_PER_INSERT + 1;
+                    let range = format!("Rows {first} to {} of the file", first + chunk.len() - 1);
+                    error.line = None;
+                    error.detail = Some(match error.detail {
+                        Some(detail) => format!("{range}. {detail}"),
+                        None => range,
+                    });
+                    error
+                })?;
+                done.statements += 1;
+            }
+        }
+        ImportData::Script(statements) => {
+            for statement in statements {
+                let affected = run_one(client, &statement.sql).await.map_err(|mut error| {
+                    error.line = Some(statement.line + error.line.unwrap_or(1) - 1);
+                    error
+                })?;
+                if import::inserts(statement) {
+                    done.rows += affected;
+                }
+                done.statements += 1;
+            }
+        }
+    }
+    Ok(done)
+}
+
+/// Returns once `cancel` becomes true.
+async fn asked_to_stop(cancel: &mut watch::Receiver<bool>) {
+    // Nobody left to ask is not a request to stop.
+    if cancel.wait_for(|cancelled| *cancelled).await.is_err() {
+        std::future::pending::<()>().await;
+    }
+}
+
+async fn commit(client: &Client) -> Result<()> {
+    client.batch_execute("COMMIT").await.map_err(|e| {
+        let mut error = db_error(e, "COMMIT");
+        if error.kind == ErrorKind::Connection {
+            error.hint =
+                Some("Reload the table to check whether the changes were applied.".to_owned());
+        }
+        error
+    })
+}
+
+/// The columns and indexes of a table, from the catalog.
+async fn structure(client: &Client, table: &TableRef) -> Result<TableStructure> {
+    let args: [&(dyn tokio_postgres::types::ToSql + Sync); 2] = [&table.schema, &table.name];
+
+    let exists = format!("SELECT {IN_TABLE} IS NOT NULL");
+    let found = client
+        .query_one(&exists, &args)
+        .await
+        .map_err(|e| db_error(e, &exists))?;
+    if !found.get::<_, bool>(0) {
+        return Err(DbError::other("Table not found"));
+    }
+
+    // A constraint cloned for a partition of the referenced table is left out.
+    let columns = format!(
+        "SELECT a.attname::text, format_type(a.atttypid, a.atttypmod), NOT a.attnotnull, \
+                CASE WHEN a.attidentity <> '' THEN 'identity' \
+                     ELSE pg_get_expr(d.adbin, d.adrelid) END, \
+                EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid = a.attrelid AND i.indisprimary \
+                        AND a.attnum = ANY((i.indkey::int2[])[0:i.indnkeyatts - 1])), \
+                EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid = a.attrelid AND i.indisunique \
+                        AND NOT i.indisprimary AND i.indisvalid AND i.indpred IS NULL \
+                        AND i.indnkeyatts = 1 AND i.indkey[0] = a.attnum), \
+                ARRAY(SELECT CASE WHEN n.nspname = $1 THEN '' ELSE n.nspname || '.' END \
+                             || c.relname || '.' || f.attname \
+                      FROM pg_constraint k \
+                      CROSS JOIN LATERAL unnest(k.conkey, k.confkey) AS p(own, other) \
+                      JOIN pg_class c ON c.oid = k.confrelid \
+                      JOIN pg_namespace n ON n.oid = c.relnamespace \
+                      JOIN pg_attribute f ON f.attrelid = k.confrelid AND f.attnum = p.other \
+                      WHERE k.conrelid = a.attrelid AND k.contype = 'f' AND p.own = a.attnum \
+                      AND NOT EXISTS (SELECT 1 FROM pg_constraint up \
+                                      WHERE up.oid = k.conparentid AND up.conrelid = k.conrelid) \
+                      ORDER BY 1) \
+         FROM pg_attribute a \
+         LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum \
+         WHERE a.attrelid = {IN_TABLE} AND a.attnum > 0 AND NOT a.attisdropped ORDER BY a.attnum"
+    );
+    let columns = client
+        .query(&columns, &args)
+        .await
+        .map_err(|e| db_error(e, &columns))?
+        .iter()
+        .map(|row| StructureColumn {
+            name: row.get(0),
+            data_type: row.get(1),
+            nullable: row.get(2),
+            default: row.get(3),
+            primary: row.get(4),
+            unique: row.get(5),
+            references: row.get(6),
+        })
+        .collect();
+
+    let indexes = format!(
+        "SELECT c.relname::text, \
+                ARRAY(SELECT pg_get_indexdef(i.indexrelid, k, true) \
+                      FROM generate_series(1, i.indnkeyatts::int) AS k ORDER BY k), \
+                i.indisunique \
+         FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid \
+         WHERE i.indrelid = {IN_TABLE} ORDER BY NOT i.indisprimary, 1"
+    );
+    let indexes = client
+        .query(&indexes, &args)
+        .await
+        .map_err(|e| db_error(e, &indexes))?
+        .iter()
+        .map(|row| Index {
+            name: row.get(0),
+            columns: row.get(1),
+            unique: row.get(2),
+        })
+        .collect();
+
+    Ok(TableStructure { columns, indexes })
 }
 
 async fn open(
@@ -237,8 +569,10 @@ async fn open(
         config.password(password);
     }
     let failed = |e| {
+        let hint = connection_hint(&e);
         let mut error = db_error(e, "");
         error.kind = ErrorKind::Connection;
+        error.hint.get_or_insert_with(|| hint.to_owned());
         error
     };
     // The connection tasks end when their client is dropped.
@@ -494,7 +828,7 @@ impl Session for PgSession {
                 .map_err(|e| db_error(e, sql))?
         );
         let mut rows = Vec::new();
-        let (mut count, mut truncated) = (0, false);
+        let (mut count, mut truncated, mut clipped) = (0, false, false);
         let flush = |rows: &mut Vec<_>, sink: &mut dyn FnMut(QueryEvent)| {
             if !rows.is_empty() {
                 sink(QueryEvent::Rows {
@@ -513,7 +847,7 @@ impl Session for PgSession {
             };
             match message {
                 SimpleQueryMessage::RowDescription(columns) => {
-                    (count, truncated) = (0, false);
+                    (count, truncated, clipped) = (0, false, false);
                     sink(QueryEvent::Columns {
                         names: columns.iter().map(|c| c.name().to_owned()).collect(),
                     });
@@ -525,7 +859,11 @@ impl Session for PgSession {
                     let mut cells = Vec::with_capacity(row.len());
                     for index in 0..row.len() {
                         let value = row.try_get(index).map_err(|e| db_error(e, sql))?;
-                        cells.push(value.map(clip));
+                        cells.push(value.map(|v| {
+                            let (value, cut) = clip(v);
+                            clipped |= cut;
+                            value
+                        }));
                     }
                     rows.push(cells);
                     count += 1;
@@ -538,6 +876,7 @@ impl Session for PgSession {
                     sink(QueryEvent::StatementEnd {
                         affected,
                         truncated,
+                        clipped,
                     });
                 }
                 _ => {}
@@ -545,20 +884,40 @@ impl Session for PgSession {
         }
     }
 
-    async fn cancel(&self) -> Result<()> {
-        let Some(tunnel) = &self.tunnel else {
-            return self
-                .cancel
-                .cancel_query(self.tls.clone())
-                .await
-                .map_err(|e| db_error(e, ""));
-        };
-        let stream = tunnel.stream(&self.profile.host, self.profile.port).await?;
-        let tls = tls_for(&self.tls, &self.profile.host)?;
-        self.cancel
-            .cancel_query_raw(stream, tls)
+    async fn explain(&self, sql: &str) -> Result<serde_json::Value> {
+        let client = self
+            .query
+            .try_lock()
+            .map_err(|_| DbError::new(ErrorKind::Busy, "A query is already running"))?;
+        if client.is_closed() {
+            return Err(DbError::new(
+                ErrorKind::Connection,
+                "The connection was lost",
+            ));
+        }
+        // Kept on one line, so error positions still point into the script.
+        let explain = format!("EXPLAIN (ANALYZE, VERBOSE, FORMAT JSON) {sql}");
+        // Never the simple protocol here: it would run a second statement after
+        // the explained one. A prepared statement holds one command only.
+        let statement = client
+            .prepare(&explain)
             .await
-            .map_err(|e| db_error(e, ""))
+            .map_err(|e| db_error(e, &explain))?;
+        if !statement.params().is_empty() {
+            return Err(DbError::new(
+                ErrorKind::Sql,
+                "Replace the $1 placeholders with values to explain the query.",
+            ));
+        }
+        let row = client
+            .query_one(&statement, &[])
+            .await
+            .map_err(|e| db_error(e, &explain))?;
+        row.try_get(0).map_err(|e| db_error(e, &explain))
+    }
+
+    async fn cancel(&self) -> Result<()> {
+        self.cancel_session(&self.cancel).await
     }
 
     async fn set_writable(&self, writable: bool) -> Result<()> {
@@ -572,7 +931,9 @@ impl Session for PgSession {
             .query
             .try_lock()
             .map_err(|_| DbError::new(ErrorKind::Busy, "A query is already running"))?;
-        set_read_only(&client, !writable).await
+        set_read_only(&client, !writable).await?;
+        self.writable.store(writable, Ordering::SeqCst);
+        Ok(())
     }
 
     async fn estimate_rows(&self, table: &str) -> Result<Option<i64>> {
@@ -588,20 +949,497 @@ impl Session for PgSession {
 
     async fn completion(&self) -> Result<Vec<TableColumns>> {
         let client = self.meta(None).await?;
-        let sql = "SELECT n.nspname::text, c.relname::text, array_agg(a.attname::text ORDER BY a.attnum) \
+        let sql = "SELECT n.nspname::text, c.relname::text, array_agg(a.attname::text ORDER BY a.attnum), \
+                   array_agg(format_type(a.atttypid, a.atttypmod) ORDER BY a.attnum), c.relkind IN ('v', 'm') \
                    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
                    JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped \
                    WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f') \
                    AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema' \
-                   GROUP BY 1, 2 ORDER BY 1, 2";
+                   GROUP BY 1, 2, c.relkind ORDER BY 1, 2";
         let rows = client.query(sql, &[]).await.map_err(|e| db_error(e, sql))?;
         Ok(rows
             .iter()
             .map(|r| TableColumns {
                 schema: r.get(0),
                 table: r.get(1),
-                columns: r.get(2),
+                view: r.get(4),
+                columns: r
+                    .get::<_, Vec<String>>(2)
+                    .into_iter()
+                    .zip(r.get::<_, Vec<String>>(3))
+                    .map(|(name, data_type)| ColumnType { name, data_type })
+                    .collect(),
             })
             .collect())
+    }
+
+    async fn table_rows(&self, table: &TableRef, filter: &str, limit: usize) -> Result<TableData> {
+        let client = self.open_for(table).await?;
+        // The filter is typed SQL: it is read as one statement that cannot write.
+        let begin = "SET statement_timeout = '30s'; BEGIN READ ONLY";
+        client
+            .batch_execute(begin)
+            .await
+            .map_err(|e| db_error(e, begin))?;
+        let (columns, primary_key) = describe(&client, table).await?;
+        let from = postgres_edit::qualified(table)?;
+        let selected = columns
+            .iter()
+            .map(|c| Ok(format!("{}::text", postgres_edit::identifier(&c.name)?)))
+            .collect::<Result<Vec<_>>>()?;
+        let mut sql = format!("SELECT {} FROM {from}", selected.join(", "));
+        if !filter.trim().is_empty() {
+            // On its own lines, so a trailing comment cannot swallow the rest.
+            sql = format!("{sql} WHERE (\n{filter}\n)");
+        }
+        if !primary_key.is_empty() {
+            // Qualified, to sort by the column and not by its text.
+            let order = primary_key
+                .iter()
+                .map(|c| Ok(format!("{from}.{}", postgres_edit::identifier(c)?)))
+                .collect::<Result<Vec<_>>>()?;
+            sql = format!("{sql} ORDER BY {}", order.join(", "));
+        }
+        sql = format!("{sql} LIMIT {}", limit + 1);
+        let found = client
+            .query(&sql, &[])
+            .await
+            .map_err(|e| db_error(e, &sql))?;
+
+        let mut clipped = Vec::new();
+        let rows = found
+            .iter()
+            .take(limit)
+            .enumerate()
+            .map(|(r, row)| {
+                (0..columns.len())
+                    .map(|c| {
+                        row.get::<_, Option<&str>>(c).map(|value| {
+                            let (value, cut) = clip(value);
+                            if cut {
+                                clipped.push((r, c));
+                            }
+                            value
+                        })
+                    })
+                    .collect()
+            })
+            .collect();
+        Ok(TableData {
+            columns,
+            primary_key,
+            rows,
+            clipped,
+            truncated: found.len() > limit,
+        })
+    }
+
+    fn change_statements(&self, table: &TableRef, changes: &[Change]) -> Result<Vec<String>> {
+        postgres_edit::statements(table, changes)
+    }
+
+    async fn apply_changes(&self, table: &TableRef, changes: &[Change]) -> Result<()> {
+        self.check_writable()?;
+        let statements = postgres_edit::statements(table, changes)?;
+        let client = self.open_for(table).await?;
+        // Fail instead of waiting forever on a row another transaction holds.
+        let begin = "SET lock_timeout = '10s'; BEGIN";
+        client
+            .batch_execute(begin)
+            .await
+            .map_err(|e| db_error(e, begin))?;
+        let (_, primary_key) = describe(&client, table).await?;
+        check_keys(&primary_key, changes)?;
+        run_in_transaction(&client, &statements).await?;
+        commit(&client).await
+    }
+
+    async fn table_structure(&self, table: &TableRef) -> Result<TableStructure> {
+        structure(&*self.meta(Some(&table.database)).await?, table).await
+    }
+
+    async fn schema_diagram(&self, database: &str, schema: &str) -> Result<SchemaDiagram> {
+        let client = self.meta(Some(database)).await?;
+        postgres_diagram::read(&client, schema)
+            .await
+            .map_err(|(error, sql)| db_error(error, sql))
+    }
+
+    fn add_column_statement(&self, table: &TableRef, column: &ColumnDefinition) -> Result<String> {
+        postgres_structure::add_column(table, column)
+    }
+
+    async fn add_column(&self, table: &TableRef, column: &ColumnDefinition) -> Result<()> {
+        self.check_writable()?;
+        let sql = postgres_structure::add_column(table, column)?;
+        let client = self.open_for(table).await?;
+        // Fail instead of queueing every other query behind the table lock.
+        let begin = "SET lock_timeout = '10s'; BEGIN";
+        client
+            .batch_execute(begin)
+            .await
+            .map_err(|e| db_error(e, begin))?;
+        // The extended protocol runs a single statement.
+        client
+            .execute(sql.as_str(), &[])
+            .await
+            .map_err(|e| db_error(e, &sql))?;
+        commit(&client).await
+    }
+
+    async fn read_table(
+        &self,
+        schema: &str,
+        table: &str,
+        sink: RowSink<'_>,
+        mut cancel: watch::Receiver<bool>,
+    ) -> Result<()> {
+        // A session of its own: the editor's one may be busy or in a transaction.
+        let client = self.open_session(&self.profile.database).await?;
+        let token = client.cancel_token();
+        let sql = format!("SELECT * FROM {}", qualified_name(schema, table));
+        let read = async {
+            // A view may call functions: the server must refuse any write.
+            client
+                .batch_execute("BEGIN READ ONLY")
+                .await
+                .map_err(|e| db_error(e, &sql))?;
+            let mut stream = pin!(
+                client
+                    .simple_query_raw(&sql)
+                    .await
+                    .map_err(|e| db_error(e, &sql))?
+            );
+            while let Some(message) = stream.try_next().await.map_err(|e| db_error(e, &sql))? {
+                match message {
+                    SimpleQueryMessage::RowDescription(columns) => sink(ReadItem::Columns(
+                        columns.iter().map(|c| c.name().to_owned()).collect(),
+                    ))?,
+                    SimpleQueryMessage::Row(row) => {
+                        let mut cells = Vec::with_capacity(row.len());
+                        for index in 0..row.len() {
+                            let value = row.try_get(index).map_err(|e| db_error(e, &sql))?;
+                            cells.push(value.map(str::to_owned));
+                        }
+                        sink(ReadItem::Row(cells))?;
+                    }
+                    _ => {}
+                }
+            }
+            Ok(())
+        };
+        tokio::select! {
+            biased;
+            _ = asked_to_stop(&mut cancel) => {
+                // Without this the server would go on with the query.
+                let _ = self.cancel_session(&token).await;
+                Err(DbError::new(ErrorKind::Cancelled, "Export cancelled"))
+            }
+            result = read => result,
+        }
+    }
+
+    async fn import(
+        &self,
+        data: &ImportData,
+        mut cancel: watch::Receiver<bool>,
+    ) -> Result<Imported> {
+        if !self.writable.load(Ordering::SeqCst) {
+            return Err(DbError::new(
+                ErrorKind::ReadOnly,
+                "This connection is read-only",
+            ));
+        }
+        if let ImportData::Script(statements) = data {
+            import::refuse(statements)?;
+        }
+        // A session of its own, so a script cannot reach the editor's, and
+        // dropping it rolls back whatever was not committed.
+        let client = self.open_session(&self.profile.database).await?;
+        let token = client.cancel_token();
+        let cancelled = || DbError::new(ErrorKind::Cancelled, "Import cancelled");
+        let begin = "SET lock_timeout = '10s'; BEGIN";
+        client
+            .batch_execute(begin)
+            .await
+            .map_err(|e| db_error(e, begin))?;
+        let done = tokio::select! {
+            biased;
+            _ = asked_to_stop(&mut cancel) => {
+                let _ = self.cancel_session(&token).await;
+                return Err(cancelled());
+            }
+            result = import_in(&client, data) => result?,
+        };
+        // Past this point a cancel comes too late, and is not reported as done.
+        if *cancel.borrow() {
+            return Err(cancelled());
+        }
+        client.batch_execute("COMMIT").await.map_err(|e| {
+            let mut error = db_error(e, "COMMIT");
+            error.line = None;
+            if error.kind == ErrorKind::Connection {
+                error.hint =
+                    Some("Check the table to see whether the file was imported.".to_owned());
+            }
+            error
+        })?;
+        Ok(done)
+    }
+}
+
+/// Needs the database from dev/docker-compose.yml.
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::drivers::Environment;
+
+    fn sample() -> Profile {
+        Profile {
+            id: "test".into(),
+            name: "shop_dev".into(),
+            host: "127.0.0.1".into(),
+            port: 55432,
+            database: "shop_dev".into(),
+            user: "teiu".into(),
+            ssl: SslMode::Prefer,
+            environment: Environment::Development,
+            read_only: false,
+            ssh: None,
+        }
+    }
+
+    async fn failure(profile: Profile, password: &str) -> DbError {
+        PgSession::connect(profile, password.into())
+            .await
+            .err()
+            .expect("the connection should fail")
+    }
+
+    #[tokio::test]
+    async fn a_wrong_password_hints_at_the_credentials() {
+        // Act
+        let error = failure(sample(), "not-the-password").await;
+
+        // Assert
+        assert_eq!(
+            error.hint.as_deref(),
+            Some("Check the user and the password.")
+        );
+    }
+
+    #[tokio::test]
+    async fn an_unknown_database_hints_at_its_name() {
+        // Arrange
+        let profile = Profile {
+            database: "no_such_database".into(),
+            ..sample()
+        };
+
+        // Act
+        let error = failure(profile, "teiu").await;
+
+        // Assert
+        assert_eq!(error.hint.as_deref(), Some("Check the database name."));
+    }
+
+    #[tokio::test]
+    async fn a_closed_port_hints_at_the_server_and_port() {
+        // Arrange
+        let profile = Profile {
+            port: 1,
+            ..sample()
+        };
+
+        // Act
+        let error = failure(profile, "teiu").await;
+
+        // Assert
+        assert_eq!(
+            error.hint.as_deref(),
+            Some("Check that the server is running and listening on this host and port.")
+        );
+    }
+
+    #[tokio::test]
+    async fn an_unresolvable_host_hints_at_its_name() {
+        // Arrange
+        let profile = Profile {
+            host: "no-such-host.invalid".into(),
+            ..sample()
+        };
+
+        // Act
+        let error = failure(profile, "teiu").await;
+
+        // Assert
+        assert_eq!(error.hint.as_deref(), Some("Check the host name."));
+    }
+
+    #[tokio::test]
+    async fn a_server_without_tls_hints_at_the_ssl_mode() {
+        // Arrange
+        let profile = Profile {
+            ssl: SslMode::Require,
+            ..sample()
+        };
+
+        // Act
+        let error = failure(profile, "teiu").await;
+
+        // Assert
+        assert_eq!(
+            error.hint.as_deref(),
+            Some("Check the SSL mode, and the server certificate if you use Verify full.")
+        );
+    }
+
+    #[test]
+    fn a_timeout_hints_at_the_network() {
+        // Act
+        let hint = hint_for(None, Some(IoErrorKind::TimedOut), "connection timed out");
+
+        // Assert
+        assert_eq!(
+            hint,
+            "Check the host, the port, and that no firewall is blocking the connection."
+        );
+    }
+
+    #[tokio::test]
+    async fn a_failed_connection_never_shows_the_password() {
+        // Act
+        let error = failure(sample(), "s3cr3t-value").await;
+
+        // Assert
+        assert!(!format!("{error:?}").contains("s3cr3t-value"));
+    }
+
+    #[tokio::test]
+    async fn suggestions_carry_the_column_types() {
+        // Arrange
+        let session = PgSession::connect(sample(), "teiu".into())
+            .await
+            .expect("is the compose database up?");
+
+        // Act
+        let tables = session.completion().await.unwrap();
+
+        // Assert
+        let id = &tables.iter().find(|t| t.table == "orders").unwrap().columns[0];
+        assert_eq!((id.name.as_str(), id.data_type.as_str()), ("id", "bigint"));
+    }
+
+    /// The diagram of a schema made for the test by `ddl`, where `{s}` is its
+    /// name. The schema is gone when this returns.
+    async fn diagram_of(ddl: &str) -> SchemaDiagram {
+        let session = PgSession::connect(sample(), "teiu".into())
+            .await
+            .expect("is the compose database up?");
+        let schema = format!("teiu_er_{}", uuid::Uuid::new_v4().simple());
+        let setup = format!("CREATE SCHEMA {schema}; {}", ddl.replace("{s}", &schema));
+        session.execute(&setup, 1, &mut |_| {}).await.unwrap();
+        let diagram = session.schema_diagram("shop_dev", &schema).await;
+        let drop = format!("DROP SCHEMA {schema} CASCADE");
+        session.execute(&drop, 1, &mut |_| {}).await.unwrap();
+        diagram.unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_diagram_marks_primary_and_foreign_key_columns() {
+        // Arrange
+        let ddl = "CREATE TABLE {s}.a (id bigint PRIMARY KEY); \
+                   CREATE TABLE {s}.b (id int PRIMARY KEY, a_id bigint REFERENCES {s}.a, note text)";
+
+        // Act
+        let diagram = diagram_of(ddl).await;
+
+        // Assert
+        let marks: Vec<_> = diagram.tables[1]
+            .columns
+            .iter()
+            .map(|c| (c.name.as_str(), c.data_type.as_str(), c.primary, c.foreign))
+            .collect();
+        assert_eq!(
+            marks,
+            [
+                ("id", "integer", true, false),
+                ("a_id", "bigint", false, true),
+                ("note", "text", false, false),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_diagram_pairs_the_columns_of_a_composite_foreign_key_in_order() {
+        // Arrange
+        let ddl = "CREATE TABLE {s}.a (x int, y int, PRIMARY KEY (x, y)); \
+                   CREATE TABLE {s}.b (p int, q int, FOREIGN KEY (q, p) REFERENCES {s}.a (x, y))";
+
+        // Act
+        let diagram = diagram_of(ddl).await;
+
+        // Assert
+        let relation = &diagram.relations[0];
+        assert_eq!(
+            (&relation.columns[..], &relation.target_columns[..]),
+            (
+                &["q".to_owned(), "p".to_owned()][..],
+                &["x".to_owned(), "y".to_owned()][..]
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn a_diagram_has_no_line_to_a_table_of_another_schema() {
+        // Arrange
+        let ddl = "CREATE TABLE {s}.a (id bigint REFERENCES public.customers)";
+
+        // Act
+        let diagram = diagram_of(ddl).await;
+
+        // Assert
+        assert!(diagram.relations.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_diagram_shows_a_partitioned_table_once() {
+        // Arrange
+        let ddl = "CREATE TABLE {s}.a (id int) PARTITION BY RANGE (id); \
+                   CREATE TABLE {s}.a_1 PARTITION OF {s}.a FOR VALUES FROM (0) TO (10)";
+
+        // Act
+        let diagram = diagram_of(ddl).await;
+
+        // Assert
+        let names: Vec<_> = diagram.tables.iter().map(|t| t.name.as_str()).collect();
+        assert_eq!(names, ["a"]);
+    }
+
+    #[tokio::test]
+    async fn a_diagram_keeps_a_table_without_columns() {
+        // Act
+        let diagram = diagram_of("CREATE TABLE {s}.empty ()").await;
+
+        // Assert
+        assert_eq!(diagram.tables[0].columns.len(), 0);
+    }
+
+    #[tokio::test]
+    async fn suggestions_mark_views_apart_from_tables() {
+        // Arrange
+        let session = PgSession::connect(sample(), "teiu".into())
+            .await
+            .expect("is the compose database up?");
+
+        // Act
+        let tables = session.completion().await.unwrap();
+
+        // Assert
+        let view = |name: &str| tables.iter().find(|t| t.table == name).unwrap().view;
+        assert_eq!(
+            (view("orders"), view("paid_orders"), view("sales_by_month")),
+            (false, true, true)
+        );
     }
 }

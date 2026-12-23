@@ -90,21 +90,27 @@ async fn returns_columns_for_an_empty_result() {
 
 #[tokio::test]
 async fn stops_sending_rows_at_the_limit_without_undoing_writes() {
+    // Arrange
     let session = connect(profile()).await;
     let sql =
         "CREATE TEMP TABLE t (n int); INSERT INTO t SELECT generate_series(1, 500) RETURNING n";
+
+    // Act
     let (result, events) = run(&session, sql, 100).await;
+    let (_, kept) = run(&session, "SELECT count(*) FROM t", 10).await;
+
+    // Assert
     result.unwrap();
     assert_eq!(rows(&events).len(), 100);
     assert!(matches!(
         events.last(),
         Some(QueryEvent::StatementEnd {
             affected: 500,
-            truncated: true
+            truncated: true,
+            ..
         })
     ));
-    let (_, events) = run(&session, "SELECT count(*) FROM t", 10).await;
-    assert_eq!(rows(&events)[0][0], Some("500".into()));
+    assert_eq!(rows(&kept)[0][0], Some("500".into()));
 }
 
 #[tokio::test]
@@ -151,6 +157,7 @@ async fn production_blocks_writes_until_enabled() {
 async fn read_only_connections_cannot_be_made_writable() {
     let session = connect(Profile {
         read_only: true,
+        ssh: None,
         ..profile()
     })
     .await;
@@ -234,4 +241,103 @@ async fn walks_the_object_tree() {
             .any(|t| t.table == "orders")
     );
     assert!(session.estimate_rows("orders").await.unwrap().unwrap() > 0);
+}
+
+#[tokio::test]
+async fn explain_returns_the_measured_plan() {
+    // Arrange
+    let session = connect(profile()).await;
+
+    // Act
+    let plan = session.explain("SELECT * FROM orders;").await.unwrap();
+
+    // Assert
+    assert!(plan[0]["Plan"]["Actual Total Time"].is_number());
+}
+
+#[tokio::test]
+async fn explain_never_runs_a_second_statement() {
+    // Arrange
+    let session = connect(profile()).await;
+    run(&session, "CREATE TEMP TABLE second (n int)", 1)
+        .await
+        .0
+        .unwrap();
+
+    // Act
+    let result = session
+        .explain("SELECT 1; INSERT INTO second VALUES (1)")
+        .await;
+    let (_, events) = run(&session, "SELECT n FROM second", 1).await;
+
+    // Assert
+    assert!(result.is_err());
+    assert!(rows(&events).is_empty());
+}
+
+#[tokio::test]
+async fn explain_cannot_write_on_a_read_only_session() {
+    // Arrange
+    let session = connect(Profile {
+        read_only: true,
+        ssh: None,
+        ..profile()
+    })
+    .await;
+
+    // Act
+    let result = session
+        .explain("UPDATE orders SET total = total WHERE false")
+        .await;
+
+    // Assert
+    assert_eq!(result.unwrap_err().kind, ErrorKind::ReadOnly);
+}
+
+#[tokio::test]
+async fn explain_cannot_write_through_a_function_on_a_read_only_session() {
+    // Arrange
+    let session = connect(Profile {
+        environment: Environment::Production,
+        ..profile()
+    })
+    .await;
+    session.set_writable(true).await.unwrap();
+    let function = "CREATE FUNCTION pg_temp.touch() RETURNS void LANGUAGE sql \
+                    AS 'UPDATE public.orders SET total = total WHERE false'";
+    run(&session, function, 1).await.0.unwrap();
+    session.set_writable(false).await.unwrap();
+
+    // Act
+    let result = session.explain("SELECT pg_temp.touch()").await;
+
+    // Assert
+    assert_eq!(result.unwrap_err().kind, ErrorKind::ReadOnly);
+}
+
+#[tokio::test]
+async fn explain_refuses_placeholders_as_a_query_error() {
+    // Arrange
+    let session = connect(profile()).await;
+
+    // Act
+    let result = session.explain("SELECT * FROM orders WHERE id = $1").await;
+
+    // Assert
+    assert_eq!(result.unwrap_err().kind, ErrorKind::Sql);
+}
+
+#[tokio::test]
+async fn says_when_a_value_was_cut() {
+    // Arrange
+    let session = connect(profile()).await;
+
+    // Act
+    let (_, events) = run(&session, "SELECT repeat('x', 10001)", 10).await;
+
+    // Assert
+    assert!(matches!(
+        events.last(),
+        Some(QueryEvent::StatementEnd { clipped: true, .. })
+    ));
 }

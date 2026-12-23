@@ -187,7 +187,9 @@ A connection that fails (`Offline`) shows the server's error, a hint, **Retry** 
 **Partial.**
 
 - The tree starts at the connections. Only the current one opens by default, and what is
-  open is remembered (remembering is **Planned**).
+  open is remembered. No connection is opened at startup: its nodes come back when it is.
+- Each connection remembers the database last picked. If it cannot be opened, the saved one
+  is used.
 - Folders use the icon of their contents in `muted`, with a count; objects take `accent`,
   `string` or `text`. Primary key columns use the key icon.
 - Children load when a node opens.
@@ -225,18 +227,26 @@ Screens `Main`, `Autocomplete`, `Running`, `QueryError`, `NoRows`, `Search`.
 
 ### Editor
 
-**Partial**: Format and saving are **Planned**.
+**Done**.
 
-- Document tabs with a `+` for a new query, line numbers and SQL highlighting.
+- Document tabs with a `+` for a new query (`⌘/Ctrl T`), line numbers and SQL highlighting.
+  Each tab keeps its selection and undo history while another tab or screen is shown.
+- **Save** and `⌘/Ctrl S` keep the whole tab as a saved query with a name, folder and
+  connection (the form is not in the design). Saving the same tab again replaces the query.
 - Toolbar: **Format** and **Run**. `⌘/Ctrl Enter` runs the selection, or the whole editor.
-- Suggestions show name and type. Arrows choose, Enter or Tab inserts, Esc closes,
+- **Format** (`⌘/Ctrl Shift F`) formats the selection, or the whole editor, as one undoable
+  edit with uppercase keywords. A script that cannot be formatted without changing its meaning
+  stays unchanged.
+- Suggestions show name and type (the data type, for a column). Arrows choose, Enter or Tab inserts, Esc closes,
   `Ctrl Space` reopens.
 - The divider between editor and results can be dragged or moved with the arrow keys, and
   double-click resets it. The results pane can be maximized or hidden.
 
 ### Results
 
-**Partial**: Export, History and Profile tabs are **Planned**.
+**Partial**: the Profile tab is **Planned**.
+
+The History tab lists what was run on the current connection, as in [History](#history-history).
 
 - View tabs: Results, History, Profile. A summary shows rows and time, then **Export**.
 - A virtualized grid; `NULL` is distinct from empty text.
@@ -281,27 +291,55 @@ guards against mistakes, not against intent.
 
 ## Other screens
 
-All **Planned**.
+All **Planned**, except saved queries, History, the query planner, the table editor and structure, the ER
+diagram, command search and where a status is given.
 
 ### Saved queries (`Saved`)
 
-Folders with counts, search, **New folder** and **New query**. A table with name, connection,
-folder, last run and **Open**, with favorites marked by a star, and a preview of the selected
-query.
+**Done.**
+
+Folders with counts, search (name and SQL), **New folder** (its form asks for a name) and **New
+query**. A table with name, connection, folder, last run and **Open**, with favorites marked by
+a star that toggles them, and a read-only preview of the selected query.
+
+- **Open** shows the tab that already holds the query, or loads it into a new one, on its
+  connection if it still exists.
+- Last run is updated when a run from the query's tab succeeds, even if the text was edited.
+- Queries stay on this computer and survive deleting their connection. A query that may
+  contain a password is not saved.
+- Deleting or renaming queries and folders is not designed.
 
 ### History (`History`)
 
+**Done.**
+
 Search and a filter by connection. Each entry has the query, connection, time, duration and
-**Open**. **Clear history** asks first, keeps saved queries and cannot be undone.
+**Open**, which loads the query into a new editor tab on its connection, without running it.
+**Clear history** asks first, keeps saved queries and cannot be undone.
+
+- Every script sent to the server is recorded, including failed and cancelled runs.
+- History stays on this computer and is never logged. It keeps the last 1,000 runs; scripts
+  over 100 KB are not recorded.
+- In a statement that mentions a password, string literals are stored as `<redacted>` and
+  comments are dropped. A secret in a statement that never says "password" is not detected.
+- History survives deleting its connection.
 
 ### Query planner (`Plan`)
+
+**Done.** Opens from the rail, the editor's **Explain** button or `⌘/Ctrl E`, for the selected
+text or the whole editor. Opening runs nothing. One statement is explained at a time.
 
 **Run EXPLAIN ANALYZE** and **Back to query**. Plan steps are indented as a tree, each with
 its time, share of the total and a bar. The selected step explains itself in plain words and
 may suggest an index, with **Copy to editor** and the advice to try it on a copy of the data.
 
-`EXPLAIN ANALYZE` executes the statement, so for writes it must go through the same checks
-as Run.
+`EXPLAIN ANALYZE` executes the statement, so it goes through the same checks as Run: risky
+statements are confirmed, and read-only sessions block writes. A script with several
+statements is refused, and the statement is sent prepared, so the server runs one command at
+most. As with Run, the confirmation does not see inside functions, and the writes are kept.
+
+An index is suggested only for a sequential scan that discards at least 1,000 rows and 90% of
+what it reads, filtered by equalities joined by `AND` or by one range.
 
 ### Profiler (`Profiler`)
 
@@ -311,21 +349,69 @@ session**, and the slowest queries with calls, mean, max, rows and **Explain**.
 
 ### Table editor and structure (`Table`, `Structure`)
 
-- **Data:** a filter, **Add row**, and edits marked as new, edited (showing the old value) or
-  deleted. **Review changes** shows the exact SQL in one transaction before **Apply**.
-- **Structure:** columns with type, nullability, default and key, indexes with their columns
-  and uniqueness, and **Add column** (its form is not designed).
+- **Data** (**Done**): a filter, **Add row**, and edits marked as new, edited (showing the old
+  value) or deleted. **Review changes** shows the exact SQL in one transaction before **Apply**.
+  - A table is opened by clicking it in the tree, switching to its database first.
+  - The filter is a `WHERE` condition, run as one statement in a read-only transaction. At most
+    1,000 rows are shown, sorted by primary key.
+  - Apply runs on a session of its own. Each statement must change exactly one row; otherwise,
+    or on any error, everything is rolled back and the edits are kept.
+  - Without a primary key the table cannot be edited, rows cannot be added either. Read-only
+    connections cannot edit; production needs **Enable writing** to apply.
+  - Rows are matched by primary key only: a change made by someone else since the load is
+    overwritten.
+- **Structure** (**Done**): columns with type, nullability, default and key, indexes with their columns
+  and uniqueness, and **Add column**.
+  - A column is marked unique only when it is unique by itself; composite keys show in Indexes.
+  - The form (not in the design) takes a name, a type, a default value and nullability. The
+    default is a value, not an expression. The SQL is shown before **Apply**.
+  - The type must be one type name, without quotes or constraints. Read-only connections cannot
+    add columns; production needs **Enable writing** to apply.
 
 ### ER diagram (`Diagram`)
 
+**Done.**
+
 One schema at a time: a box per table with columns, types and PK/FK marks, lines for foreign
-keys, **Auto arrange** and **Export PNG**.
+keys, **Auto arrange** and **Export PNG**. It opens from the rail, with a schema selector, or
+as the **Diagram** view of a table, which points that table out.
+
+- Tables can be dragged; **Auto arrange** puts them back, referenced tables to the left.
+  Positions are not remembered after leaving the screen.
+- Zoom goes from 25% to 200%; larger schemas are scrolled.
+- Partitions are shown as their parent table. Views are left out. A foreign key to another
+  schema keeps its **FK** mark but has no line.
+- The PNG holds the whole schema in the current theme and arrangement, at up to twice the
+  size on screen. The save dialog chooses where it goes.
 
 ### Import and export (`Transfer`)
 
+**Done**, not yet tried in the native window.
+
 - **Import** CSV, JSON or SQL into a table, by drag and drop or **Choose file**.
+  - Choosing or dropping a file only picks it; **Import file** starts. UTF-8, up to 100 MB.
+  - It runs in one transaction on a session of its own: an error or **Cancel** keeps nothing.
+  - CSV: comma separated, the first line names the columns, an empty field is `NULL` and `""`
+    is empty text. A `'` added by the export's formula protection is imported as it is.
+  - JSON: an array of objects. A missing key takes the column's default. Nested values are
+    sent as JSON text, which array columns do not accept.
+  - SQL: the file names its own tables, so **Into table** does not apply. Destructive
+    statements are confirmed as in the editor. Transaction control (`BEGIN`, `COMMIT`,
+    `ROLLBACK`, `SAVEPOINT`…), `COPY` and psql commands are refused before anything runs, so
+    a plain `pg_dump` file must be made with `--inserts`, without `\` commands.
+  - Read-only connections cannot import; production needs **Enable writing**.
+  - Imports are not recorded in the history. Column mapping and preview are not designed.
 - **Export** query results or a table as CSV, JSON or SQL inserts, with optional column
   names.
+  - **Export** in the results bar opens this screen with the current result selected.
+  - A query result is exported from the rows kept; the query is never run again. A result
+    cut at the row limit, or holding values cut at 10,000 characters, says so first.
+  - A table or view is read whole, in a read-only transaction of its own.
+  - `NULL` in CSV is an empty field and empty text is `""`. JSON and SQL keep every value as
+    the server's text (JSON strings, SQL literals) or `null`/`NULL`.
+  - CSV values that a spreadsheet would run as a formula get a leading `'`, unless
+    **Protect spreadsheet formulas** is turned off.
+  - The file replaces an existing one only when complete.
 
 File drop uses Tauri's drag-and-drop event, not HTML5 drop.
 
@@ -340,8 +426,14 @@ File drop uses Tauri's drag-and-drop event, not HTML5 drop.
 
 ### Command search (`Search`)
 
-`⌘/Ctrl K` opens one search over connections, tables, saved queries and commands, with up to
-nine results. Arrows choose, Enter opens, Esc closes.
+**Done.** `⌘/Ctrl K` or the field in the top bar opens one search over connections, tables,
+saved queries and commands, with up to nine results. Arrows choose, Enter opens, Esc closes.
+
+- Typed text is matched against the name and the kind of each result.
+- Tables are those of the current connection's database, once it is connected. Views are not
+  listed.
+- A command is offered only when its screen exists.
+- It does not open over a dialog or a waiting overlay.
 
 ## NoSQL screens
 
@@ -355,8 +447,10 @@ All **Planned**.
 
 ## Settings
 
-Screen `Settings`. **Partial**: theme and language are in the status bar; the screen itself
-is **Planned**. Defaults in bold.
+Screen `Settings`. **Partial**: it opens from the rail and with `⌘/Ctrl ,`. Themes, Language,
+Shortcuts and About are done, and theme and language are also in the status bar. The Editor,
+Connections and safety, and Backups controls are shown disabled, and the editor preview is
+**Planned**. About lists only PostgreSQL, the engine that works. Defaults in bold.
 
 | Section | Setting | Values |
 |---|---|---|
@@ -430,12 +524,12 @@ access. Passwords and connection settings are never exposed.
 | Action | Keys (`⌘` or `Ctrl`) | Status |
 |---|---|---|
 | Run query or selection | `Enter` | Done |
-| Command search | `K` | Planned |
-| Explain query | `E` | Planned |
-| Save query | `S` | Planned |
-| Format query | `Shift F` | Planned |
-| New query tab | `T` | Planned |
-| Settings | `,` | Planned |
+| Command search | `K` | Done |
+| Explain query | `E` | Done |
+| Save query | `S` | Done |
+| Format query | `Shift F` | Done |
+| New query tab | `T` | Done |
+| Settings | `,` | Done |
 
 ## Storage and security
 
@@ -474,6 +568,6 @@ To decide before building the screen concerned:
 4. **Schedule:** Settings says backups run while teiu studio is open; the backup screen also
    shows a fixed time (02:00). A time picker is not designed.
 5. **Command search results** for engines without tables.
-6. **Missing forms:** new column, new document, edit value and expiry, add assistant and new
-   folder are only placeholders in the prototype.
+6. **Missing forms:** new document, edit value and expiry, and add assistant are only
+   placeholders in the prototype.
 7. **Fonts:** the design system asks to confirm the official wordmark font.
