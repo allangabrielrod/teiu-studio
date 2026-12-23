@@ -2,11 +2,9 @@ import { create } from "zustand";
 import { api, toDbError, type DbError, type Profile, type Risk, type SavedQuery, type TableColumns } from "../ipc";
 import { translate, type Language } from "../i18n";
 import { applyEvent, startRun, type Run } from "../features/results/run";
-import { usePreferences } from "../features/settings/preferences";
 import { useTables, type OpenTable } from "../features/table/store";
+import { usePreferences } from "../features/settings/preferences";
 import { readDatabases, useTreeMemory, writeDatabases } from "../features/tree/memory";
-
-export const ROW_LIMIT = 1000;
 
 export type ToolName =
   | "workspace" | "saved" | "history" | "plan" | "profiler"
@@ -402,8 +400,8 @@ export const useApp = create<State>()((set, get) => {
       const finish = (change: Partial<Run>) =>
         updateRun(tabId, number, (run) => ({ ...run, ...change, elapsedMs: performance.now() - run.startedAt }));
       try {
-        const { queryTimeout } = usePreferences.getState().values;
-        const outcome = await api.runQuery(id, sql, ROW_LIMIT, confirmed, queryTimeout, (event) =>
+        const { rowLimit, queryTimeout } = usePreferences.getState().values;
+        const outcome = await api.runQuery(id, sql, rowLimit, confirmed, queryTimeout, (event) =>
           updateRun(tabId, number, (run) => applyEvent(run, event)),
         );
         if (outcome.status === "needsConfirmation") finish({ status: "confirm", risks: outcome.risks });
