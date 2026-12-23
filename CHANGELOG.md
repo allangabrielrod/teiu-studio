@@ -8,6 +8,9 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- Profiler: queries per minute, mean latency, slow queries, connections, a latency chart,
+  session recording and the slowest queries, from `pg_stat_statements`.
+- Profile tab next to the results, with the timing of the last run.
 - The object browser remembers what was open, and each connection the last database picked,
   falling back to its default one if that cannot be opened.
 - Saved queries: save a tab with the Save button or `⌘/Ctrl S`, and find it in a screen with

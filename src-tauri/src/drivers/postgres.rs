@@ -21,9 +21,9 @@ use tokio_postgres_rustls::MakeRustlsConnect;
 use super::{
     Change, Column, ColumnDefinition, ColumnType, ColumnValue, DbError, ErrorKind, EventSink,
     Index, Node, NodeRef, Profile, QueryEvent, ReadItem, Result, RowSink, Session, SslMode,
-    StructureColumn, TableColumns, TableData, TableRef, TableStructure,
+    StatsSnapshot, StructureColumn, TableColumns, TableData, TableRef, TableStructure,
 };
-use super::{postgres_edit, postgres_structure};
+use super::{postgres_edit, postgres_profile, postgres_structure};
 use crate::import::{self, ImportData, Imported};
 
 const ROWS_PER_EVENT: usize = 200;
@@ -100,7 +100,7 @@ fn tls_connector(mode: SslMode) -> Result<MakeRustlsConnect> {
 }
 
 /// Turns a driver error into the app's error, locating the line in `sql`.
-fn db_error(error: tokio_postgres::Error, sql: &str) -> DbError {
+pub(super) fn db_error(error: tokio_postgres::Error, sql: &str) -> DbError {
     let Some(db) = error.as_db_error() else {
         let mut message = error.to_string();
         let mut source = std::error::Error::source(&error);
@@ -841,6 +841,10 @@ impl Session for PgSession {
             .await
             .map_err(|e| db_error(e, &explain))?;
         row.try_get(0).map_err(|e| db_error(e, &explain))
+    }
+
+    async fn statement_stats(&self) -> Result<StatsSnapshot> {
+        postgres_profile::snapshot(&*self.meta(None).await?).await
     }
 
     async fn cancel(&self) -> Result<()> {

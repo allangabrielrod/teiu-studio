@@ -383,7 +383,7 @@ export const useApp = create<State>()((set, get) => {
         updateRun(tabId, number, (run) => ({ ...run, ...change, elapsedMs: performance.now() - run.startedAt }));
       try {
         const outcome = await api.runQuery(id, sql, ROW_LIMIT, confirmed, (event) =>
-          updateRun(tabId, number, (run) => applyEvent(run, event)),
+          updateRun(tabId, number, (run) => ({ ...applyEvent(run, event), firstMs: run.firstMs ?? performance.now() - run.startedAt })),
         );
         if (outcome.status === "needsConfirmation") finish({ status: "confirm", risks: outcome.risks });
         else {

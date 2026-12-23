@@ -1,0 +1,79 @@
+/** Turns cumulative `pg_stat_statements` snapshots into figures over time. */
+import type { StatementStats } from "../../ipc";
+
+export const SLOW_MS = 40;
+export const CHART_MINUTES = 24;
+export const TOP = 20;
+
+const MINUTE = 60_000;
+
+/** What finished between two snapshots, taken `spanMs` apart. */
+export interface Sample {
+  at: number;
+  spanMs: number;
+  calls: number;
+  totalMs: number;
+}
+
+/** What each statement did since `before`. */
+export function since(before: StatementStats[], after: StatementStats[]): StatementStats[] {
+  const old = new Map(before.map((s) => [s.id, s]));
+  return after.flatMap((s) => {
+    const previous = old.get(s.id);
+    // Fewer calls than before: the statistics were reset, so all of it is new.
+    const base = previous && previous.calls <= s.calls ? previous : undefined;
+    const calls = s.calls - (base?.calls ?? 0);
+    return calls > 0
+      ? [{ ...s, calls, totalMs: s.totalMs - (base?.totalMs ?? 0), rows: s.rows - (base?.rows ?? 0) }]
+      : [];
+  });
+}
+
+export function sample(before: StatementStats[], after: StatementStats[], at: number, spanMs: number): Sample {
+  const done = since(before, after);
+  return { at, spanMs, calls: done.reduce((n, s) => n + s.calls, 0), totalMs: done.reduce((n, s) => n + s.totalMs, 0) };
+}
+
+/** Calls per minute and mean latency over the last minute; `null` before there is a sample. */
+export function lastMinute(samples: Sample[], now: number) {
+  const recent = samples.filter((s) => now - s.at < MINUTE);
+  const spanMs = recent.reduce((n, s) => n + s.spanMs, 0);
+  if (!spanMs) return null;
+  const calls = recent.reduce((n, s) => n + s.calls, 0);
+  return {
+    perMinute: Math.round((calls * MINUTE) / spanMs),
+    meanMs: calls ? recent.reduce((n, s) => n + s.totalMs, 0) / calls : null,
+  };
+}
+
+/** Mean latency of each of the last minutes, oldest first; `null` where nothing finished. */
+export function minuteMeans(samples: Sample[], now: number): (number | null)[] {
+  const calls = new Array<number>(CHART_MINUTES).fill(0);
+  const total = new Array<number>(CHART_MINUTES).fill(0);
+  for (const s of samples) {
+    const ago = Math.floor((now - s.at) / MINUTE);
+    if (ago < 0 || ago >= CHART_MINUTES) continue;
+    calls[CHART_MINUTES - 1 - ago] += s.calls;
+    total[CHART_MINUTES - 1 - ago] += s.totalMs;
+  }
+  return calls.map((n, i) => (n ? total[i] / n : null));
+}
+
+export const meanMs = (s: StatementStats) => s.totalMs / s.calls;
+
+export const slowest = (statements: StatementStats[]) =>
+  statements.filter((s) => s.calls > 0).sort((a, b) => meanMs(b) - meanMs(a)).slice(0, TOP);
+
+export const slowCount = (statements: StatementStats[]) =>
+  statements.filter((s) => s.calls > 0 && meanMs(s) > SLOW_MS).length;
+
+export const formatMs = (ms: number) => `${ms.toFixed(ms >= 10 ? 0 : ms >= 1 ? 1 : 2)} ms`;
+
+/** How the planner can take a statement: as it is, after values are filled in, or not at all. */
+export function explainable(query: string): "ready" | "needsValues" | null {
+  const text = query.replace(/^(\s|\/\*[\s\S]*?\*\/|--[^\n]*\n)+/, "");
+  // A cut statement is no longer the statement.
+  if (!/^(select|with|insert|update|delete|merge)\b/i.test(text) || text.endsWith("…")) return null;
+  // The statistics replace constants with $1, $2…, which have no value to run with.
+  return /\$\d/.test(text) ? "needsValues" : "ready";
+}

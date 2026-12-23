@@ -2,6 +2,7 @@
 
 pub mod postgres;
 mod postgres_edit;
+mod postgres_profile;
 mod postgres_structure;
 
 use async_trait::async_trait;
@@ -244,6 +245,40 @@ pub struct ColumnDefinition {
     pub default: Option<String>,
 }
 
+/// What one statement has cost since the server's statistics were reset.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StatementStats {
+    /// The server's query id. A number too large for the interface, so text.
+    pub id: String,
+    pub calls: i64,
+    pub total_ms: f64,
+    pub max_ms: f64,
+    pub rows: i64,
+    pub query: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(
+    tag = "status",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum StatsSnapshot {
+    /// The database does not have the statistics extension.
+    NotInstalled,
+    /// It has, but the server did not load the library.
+    NotLoaded,
+    Ready {
+        statements: Vec<StatementStats>,
+        /// Statements this role is not allowed to read.
+        hidden: i64,
+        /// In use on the whole server.
+        connections: i64,
+        max_connections: i64,
+    },
+}
+
 pub type EventSink<'a> = &'a mut (dyn FnMut(QueryEvent) + Send);
 /// Fails to stop the read, for example when the rows cannot be written.
 pub type RowSink<'a> = &'a mut (dyn FnMut(ReadItem) -> Result<()> + Send);
@@ -256,6 +291,8 @@ pub trait Session: Send + Sync {
     /// Runs one statement under `EXPLAIN ANALYZE` and returns the plan as JSON.
     /// It executes the statement, and must refuse a script with more than one.
     async fn explain(&self, sql: &str) -> Result<serde_json::Value>;
+    /// The statement statistics of the database the session is on.
+    async fn statement_stats(&self) -> Result<StatsSnapshot>;
     async fn cancel(&self) -> Result<()>;
     async fn set_writable(&self, writable: bool) -> Result<()>;
     /// The planner's row estimate for a table, if it has one.
