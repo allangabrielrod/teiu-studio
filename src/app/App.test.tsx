@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const profile = { id: "a", name: "a", host: "h", port: 5432, database: "d", user: "u", ssl: "off", environment: "development", readOnly: false };
 vi.mock("../ipc", () => ({
-  api: { listConnections: async () => [profile] },
+  api: { listConnections: async () => [profile], listSaved: async () => ({ queries: [], folders: [] }), listBackups: async () => ({ folder: "", backups: [] }) },
   toDbError: (e: unknown) => ({ kind: "other", message: String(e) }),
 }));
 vi.mock("./screens", () => ({ screens: {} }));
@@ -57,5 +57,42 @@ describe("new query tab shortcut", () => {
 
     // Assert
     expect(useApp.getState().tabs).toHaveLength(1);
+  });
+});
+
+describe("home screen", () => {
+  beforeEach(async () => {
+    useApp.setState({ screen: { name: "home" } });
+    host = document.body.appendChild(document.createElement("div"));
+    root = createRoot(host);
+    await act(async () => root.render(<App />));
+  });
+  afterEach(() => {
+    act(() => root.unmount());
+    host.remove();
+  });
+
+  it("is shown to users who have connections", () => {
+    // Assert
+    expect(host.textContent).toContain("Recent connections");
+  });
+
+  it("is reached again from the top bar", async () => {
+    // Arrange
+    await act(async () => useApp.setState({ screen: { name: "history" } }));
+
+    // Act
+    await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Home"]')!.click());
+
+    // Assert
+    expect(useApp.getState().screen.name).toBe("home");
+  });
+
+  it("gives way to the first run screen without connections", async () => {
+    // Act
+    await act(async () => useApp.setState({ connections: [] }));
+
+    // Assert
+    expect(host.textContent).toContain("Add your first database");
   });
 });

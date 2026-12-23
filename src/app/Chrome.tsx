@@ -13,10 +13,13 @@ export function TopBar() {
   const theme = useApp((s) => s.theme);
   const active = useActive();
   const setSearching = useApp((s) => s.setSearching);
+  const show = useApp((s) => s.show);
   return (
     <div className="top">
-      <img src={mascot(theme)} alt="" style={{ height: 30, imageRendering: "pixelated" }} />
-      <b style={{ fontSize: 19 }}>teiu studio</b>
+      <button className="home-link" title={t("Home")} aria-label={t("Home")} onClick={() => show({ name: "home" })}>
+        <img src={mascot(theme)} alt="" style={{ height: 30, imageRendering: "pixelated" }} />
+        <b style={{ fontSize: 19 }}>teiu studio</b>
+      </button>
       {active && (
         <>
           <span className="mu">/</span>

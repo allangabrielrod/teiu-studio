@@ -8,6 +8,8 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- Home screen for those who have connections, also reached from the top bar: command search,
+  recent connections, recent saved queries, and slow queries and backups that need attention.
 - Profiler: queries per minute, mean latency, slow queries, connections, a latency chart,
   session recording and the slowest queries, from `pg_stat_statements`.
 - Profile tab next to the results, with the timing of the last run.

@@ -139,7 +139,19 @@ desktop may keep showing the default. The tray icon stays monochrome.
 | Screen | Status | Contents |
 |---|---|---|
 | `Welcome` | Done | Mascot, wordmark, tagline, "Add your first database to get started", **New connection** and **Choose a theme**. |
-| `WelcomeBack` | Planned | Command search, recent connections with time of last use, "Pick up where you left off" (saved queries and history), and "Needs attention": slow queries, missing or verified backups. |
+| `WelcomeBack` | Done | Command search, recent connections with time of last use, "Pick up where you left off" (saved queries, with links to them and to History), and "Needs attention": slow queries, outdated or verified backups. |
+
+`WelcomeBack` is what the app opens on once there are connections, and the mascot and name in
+the top bar lead back to it. Showing it reads only what is on this computer: it never connects
+or reads a password.
+
+- Up to four connections, the last used first. Use means connecting, opening or running a query.
+- Up to four saved queries, the last run first. The section is hidden when there are none.
+- **Slow queries** come from what the profiler last read since the app started, so there are
+  none until it is opened.
+- **Outdated backup:** a database whose newest backup made here is older than 3 days. One never
+  backed up here is not listed. There is no schedule, so no next backup is announced.
+- "Needs attention" is hidden when there is nothing to report.
 
 ### New and edit connection
 
