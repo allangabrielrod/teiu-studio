@@ -27,6 +27,7 @@ Progress of teiu studio. `[x]` done, `[ ]` to do.
 - [ ] Native window on macOS, including the position of the window buttons
 - [ ] TLS connections (`Require` and `Verify full`) against a server with TLS
 - [ ] The app running on Windows and Linux
+- [ ] The themed icon in the macOS dock, the Windows taskbar and Linux desktops
 
 ## Phase 2 — Remaining screens (PostgreSQL)
 
@@ -43,6 +44,7 @@ Progress of teiu studio. `[x]` done, `[ ]` to do.
 - [x] Search (`⌘K` / `Ctrl K`)
 - [x] Settings screen: themes, language, shortcuts and about
 - [x] Editor preferences
+- [x] App icon that follows the theme, and full-tile icon on Windows and Linux
 - [x] Safety preferences: query timeout and idle disconnect; the guards are locked on
 - [ ] Backup preferences (controls shown disabled in Settings)
 - [x] Format query
@@ -73,6 +75,4 @@ Progress of teiu studio. `[x]` done, `[ ]` to do.
 ## Ideas and debts
 
 - [ ] SSH tunnel
-- [ ] App icon that follows the theme
-- [ ] Windows and Linux icon that fills the tile
 - [ ] Split the frontend bundle

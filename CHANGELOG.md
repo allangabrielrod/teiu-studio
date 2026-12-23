@@ -8,9 +8,14 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+<<<<<<< HEAD
 - Profiler: queries per minute, mean latency, slow queries, connections, a latency chart,
   session recording and the slowest queries, from `pg_stat_statements`.
 - Profile tab next to the results, with the timing of the last run.
+=======
+- The dock or taskbar icon takes the colors of the selected theme while the app is running, and
+  the Windows and Linux icons now fill the tile.
+>>>>>>> origin/feat/theme-icon
 - Query timeout (30 seconds by default) for Run and Explain, and disconnection of idle
   connections (after 30 minutes by default) that never drops an open transaction or unsaved
   edits. Both are set in Settings.
