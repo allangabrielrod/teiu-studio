@@ -45,3 +45,13 @@ button:disabled, input:disabled { cursor: default; }
 .grid-cell { flex: none; padding: 0 12px; line-height: 30px; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
 .grid-cell.null { color: var(--muted); font-style: italic; }
 .database { height: 30px; max-width: 220px; padding: 0 8px; font: 12.5px 'Fira Code', monospace; }
+
+/* Table editor */
+.data table { user-select: text; -webkit-user-select: text; }
+.data td[tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.cell-input { height: 24px; min-width: 120px; padding: 0 6px; }
+.row-act { margin-left: 6px; padding: 0 6px; border: 0; border-radius: 4px; background: transparent; color: var(--muted); font: 12px Arimo, Arial, sans-serif; }
+.row-act:hover, .row-act:focus-visible { color: var(--text); background: var(--surface-2); }
+.note-line { flex: none; padding: 8px 12px; border-top: 1px solid var(--border); }
+.review { flex: none; max-height: 50%; overflow: auto; border-top: 2px solid var(--accent); }
+.spin.small { width: 12px; height: 12px; border-width: 2px; }

@@ -275,7 +275,7 @@ guards against mistakes, not against intent.
 
 ## Other screens
 
-All **Planned**.
+All **Planned**, except the data view of the table editor.
 
 ### Saved queries (`Saved`)
 
@@ -305,9 +305,18 @@ session**, and the slowest queries with calls, mean, max, rows and **Explain**.
 
 ### Table editor and structure (`Table`, `Structure`)
 
-- **Data:** a filter, **Add row**, and edits marked as new, edited (showing the old value) or
-  deleted. **Review changes** shows the exact SQL in one transaction before **Apply**.
-- **Structure:** columns with type, nullability, default and key, indexes with their columns
+- **Data** (**Done**): a filter, **Add row**, and edits marked as new, edited (showing the old
+  value) or deleted. **Review changes** shows the exact SQL in one transaction before **Apply**.
+  - A table is opened by clicking it in the tree, switching to its database first.
+  - The filter is a `WHERE` condition, run as one statement in a read-only transaction. At most
+    1,000 rows are shown, sorted by primary key.
+  - Apply runs on a session of its own. Each statement must change exactly one row; otherwise,
+    or on any error, everything is rolled back and the edits are kept.
+  - Without a primary key the table cannot be edited, rows cannot be added either. Read-only
+    connections cannot edit; production needs **Enable writing** to apply.
+  - Rows are matched by primary key only: a change made by someone else since the load is
+    overwritten.
+- **Structure** (**Planned**): columns with type, nullability, default and key, indexes with their columns
   and uniqueness, and **Add column** (its form is not designed).
 
 ### ER diagram (`Diagram`)

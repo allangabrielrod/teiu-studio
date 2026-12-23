@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useApp, useT } from "../../app/store";
 import { api, toDbError, type Profile, type TreeNode } from "../../ipc";
+import { tableKey } from "../table/store";
 
 const server = { kind: "server" };
 
@@ -91,14 +92,20 @@ function Item({ connectionId, item, depth }: { connectionId: string; item: TreeN
   const t = useT();
   const [expanded, setExpanded] = useState(false);
   const toggle = () => item.expandable && setExpanded(!expanded);
+  const openTable = useApp((s) => s.openTable);
+  const { kind, database, schema, name } = item.node;
+  const table = !item.dir && kind === "table" ? { connectionId, database: database!, schema: schema!, name: name! } : null;
+  const shown = useApp(
+    (s) => !!table && s.screen.name === "table" && tableKey(s.screen.table) === tableKey(table),
+  );
   const label = item.dir ? t(item.label) : item.label;
   return (
     <>
-      <div className="node" style={{ paddingLeft: depth * 12 }}>
+      <div className={`node ${shown ? "on" : ""}`} style={{ paddingLeft: depth * 12 }}>
         <button className="tw" tabIndex={item.expandable ? 0 : -1} aria-expanded={item.expandable ? expanded : undefined} aria-label={label} onClick={toggle}>
           {item.expandable ? (expanded ? "▾" : "▸") : ""}
         </button>
-        <button className="label" onClick={toggle} title={label}>
+        <button className="label" onClick={() => (table ? void openTable(table) : toggle())} title={label}>
           <span className={`ic i-${item.icon} ${item.dir ? "dir" : ""}`} aria-hidden="true" />
           <span className="nm">{label}</span>
         </button>

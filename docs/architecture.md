@@ -19,6 +19,7 @@ The interface never talks to a database and never receives a stored password.
 | `src/features/tree` | object browser, loaded one level at a time |
 | `src/features/editor` | tabs and the CodeMirror editor |
 | `src/features/results` | run state, virtualized grid, confirmation |
+| `src/features/table` | table editor: loaded rows, pending edits and review |
 | `src/theme` | CSS variables generated from `tokens.json` |
 | `src/i18n` | translations keyed by the English text |
 
@@ -31,6 +32,9 @@ The PostgreSQL session keeps:
 
 - **one query client** for the editor, so transactions and settings last between runs;
 - **one catalog client per database**, so browsing does not wait for a running query.
+
+The table editor opens a new session for each read and each apply, so it never joins a
+transaction left open in the editor.
 
 ## Running a query
 

@@ -26,6 +26,9 @@ pub fn run() {
             commands::run_query,
             commands::cancel_query,
             commands::set_writable,
+            commands::table_rows,
+            commands::preview_changes,
+            commands::apply_changes,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

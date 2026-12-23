@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::pin::pin;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -16,9 +17,10 @@ use tokio_postgres::error::{ErrorPosition, SqlState};
 use tokio_postgres::{CancelToken, Client, Config, SimpleQueryMessage};
 use tokio_postgres_rustls::MakeRustlsConnect;
 
+use super::postgres_edit;
 use super::{
-    DbError, ErrorKind, EventSink, Node, NodeRef, Profile, QueryEvent, Result, Session, SslMode,
-    TableColumns,
+    Change, Column, ColumnValue, DbError, ErrorKind, EventSink, Node, NodeRef, Profile, QueryEvent,
+    Result, Session, SslMode, TableColumns, TableData, TableRef,
 };
 
 const ROWS_PER_EVENT: usize = 200;
@@ -139,6 +141,8 @@ pub struct PgSession {
     /// The editor's session. It keeps transactions and settings between runs.
     query: Mutex<Client>,
     cancel: CancelToken,
+    /// Whether writing is enabled, for the sessions the table editor opens.
+    writable: AtomicBool,
     /// One catalog session per database, so browsing never waits on the editor.
     meta: Mutex<HashMap<String, Arc<Client>>>,
 }
@@ -151,12 +155,14 @@ impl PgSession {
             set_read_only(&client, true).await?;
         }
         let cancel = client.cancel_token();
+        let writable = AtomicBool::new(!profile.opens_read_only());
         Ok(Self {
             profile,
             password,
             tls,
             query: Mutex::new(client),
             cancel,
+            writable,
             meta: Default::default(),
         })
     }
@@ -185,6 +191,96 @@ impl PgSession {
             .map_err(|e| db_error(e, sql))?;
         Ok(rows.iter().map(|row| row.get(0)).collect())
     }
+
+    /// A new session for one table editor operation, so it never joins a
+    /// transaction the editor has open. Dropping it rolls back what it left.
+    async fn open_for(&self, table: &TableRef) -> Result<Client> {
+        if table.database != self.profile.database {
+            return Err(DbError::other("This table belongs to another database"));
+        }
+        open(&self.profile, &self.password, &table.database, &self.tls).await
+    }
+}
+
+/// The table's columns, and the names of its primary key in key order.
+async fn describe(client: &Client, table: &TableRef) -> Result<(Vec<Column>, Vec<String>)> {
+    let sql = format!(
+        "SELECT a.attname::text, format_type(a.atttypid, a.atttypmod), NOT a.attnotnull, \
+                a.attgenerated <> '' OR a.attidentity = 'a', \
+                (SELECT k.ord FROM pg_index i, \
+                        unnest(i.indkey::int2[]) WITH ORDINALITY AS k(attnum, ord) \
+                 WHERE i.indrelid = a.attrelid AND i.indisprimary AND k.attnum = a.attnum \
+                 AND k.ord <= i.indnkeyatts) \
+         FROM pg_attribute a WHERE a.attrelid = {IN_TABLE} AND a.attnum > 0 \
+         AND NOT a.attisdropped ORDER BY a.attnum"
+    );
+    let rows = client
+        .query(&sql, &[&table.schema, &table.name])
+        .await
+        .map_err(|e| db_error(e, &sql))?;
+    if rows.is_empty() {
+        return Err(DbError::other("Table not found"));
+    }
+    let mut key = Vec::new();
+    let columns = rows
+        .iter()
+        .map(|row| {
+            let name: String = row.get(0);
+            if let Some(position) = row.get::<_, Option<i64>>(4) {
+                key.push((position, name.clone()));
+            }
+            Column {
+                name,
+                data_type: row.get(1),
+                nullable: row.get(2),
+                generated: row.get(3),
+            }
+        })
+        .collect();
+    key.sort();
+    Ok((columns, key.into_iter().map(|(_, name)| name).collect()))
+}
+
+/// Refuses changes unless each row is identified by exactly the primary key.
+fn check_keys(primary_key: &[String], changes: &[Change]) -> Result<()> {
+    if primary_key.is_empty() {
+        return Err(DbError::other("This table has no primary key"));
+    }
+    let mut expected: Vec<&str> = primary_key.iter().map(String::as_str).collect();
+    expected.sort_unstable();
+    let whole = |key: &[ColumnValue]| {
+        let mut columns: Vec<&str> = key.iter().map(|v| v.column.as_str()).collect();
+        columns.sort_unstable();
+        columns == expected
+    };
+    let ok = changes.iter().all(|change| match change {
+        Change::Insert { .. } => true,
+        Change::Update { key, .. } | Change::Delete { key } => whole(key),
+    });
+    if !ok {
+        return Err(DbError::other(
+            "The primary key of this table changed. Reload it and try again.",
+        ));
+    }
+    Ok(())
+}
+
+async fn run_in_transaction(client: &Client, statements: &[String]) -> Result<()> {
+    for sql in statements {
+        // The extended protocol runs a single statement and counts its rows.
+        let affected = client
+            .execute(sql.as_str(), &[])
+            .await
+            .map_err(|e| db_error(e, sql))?;
+        if affected != 1 {
+            let mut error = DbError::other(
+                "A statement did not change exactly one row, so nothing was applied.",
+            );
+            error.detail = Some(sql.clone());
+            return Err(error);
+        }
+    }
+    Ok(())
 }
 
 async fn open(
@@ -511,7 +607,9 @@ impl Session for PgSession {
             .query
             .try_lock()
             .map_err(|_| DbError::new(ErrorKind::Busy, "A query is already running"))?;
-        set_read_only(&client, !writable).await
+        set_read_only(&client, !writable).await?;
+        self.writable.store(writable, Ordering::SeqCst);
+        Ok(())
     }
 
     async fn estimate_rows(&self, table: &str) -> Result<Option<i64>> {
@@ -542,5 +640,97 @@ impl Session for PgSession {
                 columns: r.get(2),
             })
             .collect())
+    }
+
+    async fn table_rows(&self, table: &TableRef, filter: &str, limit: usize) -> Result<TableData> {
+        let client = self.open_for(table).await?;
+        // The filter is typed SQL: it is read as one statement that cannot write.
+        let begin = "SET statement_timeout = '30s'; BEGIN READ ONLY";
+        client
+            .batch_execute(begin)
+            .await
+            .map_err(|e| db_error(e, begin))?;
+        let (columns, primary_key) = describe(&client, table).await?;
+        let from = postgres_edit::qualified(table)?;
+        let selected = columns
+            .iter()
+            .map(|c| Ok(format!("{}::text", postgres_edit::identifier(&c.name)?)))
+            .collect::<Result<Vec<_>>>()?;
+        let mut sql = format!("SELECT {} FROM {from}", selected.join(", "));
+        if !filter.trim().is_empty() {
+            // On its own lines, so a trailing comment cannot swallow the rest.
+            sql = format!("{sql} WHERE (\n{filter}\n)");
+        }
+        if !primary_key.is_empty() {
+            // Qualified, to sort by the column and not by its text.
+            let order = primary_key
+                .iter()
+                .map(|c| Ok(format!("{from}.{}", postgres_edit::identifier(c)?)))
+                .collect::<Result<Vec<_>>>()?;
+            sql = format!("{sql} ORDER BY {}", order.join(", "));
+        }
+        sql = format!("{sql} LIMIT {}", limit + 1);
+        let found = client
+            .query(&sql, &[])
+            .await
+            .map_err(|e| db_error(e, &sql))?;
+
+        let mut clipped = Vec::new();
+        let rows = found
+            .iter()
+            .take(limit)
+            .enumerate()
+            .map(|(r, row)| {
+                (0..columns.len())
+                    .map(|c| {
+                        row.get::<_, Option<&str>>(c).map(|value| {
+                            if value.chars().nth(MAX_CELL_CHARS).is_some() {
+                                clipped.push((r, c));
+                            }
+                            clip(value)
+                        })
+                    })
+                    .collect()
+            })
+            .collect();
+        Ok(TableData {
+            columns,
+            primary_key,
+            rows,
+            clipped,
+            truncated: found.len() > limit,
+        })
+    }
+
+    fn change_statements(&self, table: &TableRef, changes: &[Change]) -> Result<Vec<String>> {
+        postgres_edit::statements(table, changes)
+    }
+
+    async fn apply_changes(&self, table: &TableRef, changes: &[Change]) -> Result<()> {
+        if !self.writable.load(Ordering::SeqCst) {
+            return Err(DbError::new(
+                ErrorKind::ReadOnly,
+                "This connection is read-only",
+            ));
+        }
+        let statements = postgres_edit::statements(table, changes)?;
+        let client = self.open_for(table).await?;
+        // Fail instead of waiting forever on a row another transaction holds.
+        let begin = "SET lock_timeout = '10s'; BEGIN";
+        client
+            .batch_execute(begin)
+            .await
+            .map_err(|e| db_error(e, begin))?;
+        let (_, primary_key) = describe(&client, table).await?;
+        check_keys(&primary_key, changes)?;
+        run_in_transaction(&client, &statements).await?;
+        client.batch_execute("COMMIT").await.map_err(|e| {
+            let mut error = db_error(e, "COMMIT");
+            if error.kind == ErrorKind::Connection {
+                error.hint =
+                    Some("Reload the table to check whether the changes were applied.".to_owned());
+            }
+            error
+        })
     }
 }
