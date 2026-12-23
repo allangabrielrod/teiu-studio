@@ -20,10 +20,10 @@ use tokio_postgres_rustls::MakeRustlsConnect;
 
 use super::{
     Change, Column, ColumnDefinition, ColumnType, ColumnValue, DbError, ErrorKind, EventSink,
-    Index, Node, NodeRef, Profile, QueryEvent, ReadItem, Result, RowSink, Session, SslMode,
-    StructureColumn, TableColumns, TableData, TableRef, TableStructure,
+    Index, Node, NodeRef, Profile, QueryEvent, ReadItem, Result, RowSink, SchemaDiagram, Session,
+    SslMode, StructureColumn, TableColumns, TableData, TableRef, TableStructure,
 };
-use super::{postgres_edit, postgres_structure};
+use super::{postgres_diagram, postgres_edit, postgres_structure};
 
 const ROWS_PER_EVENT: usize = 200;
 const MAX_CELL_CHARS: usize = 10_000;
@@ -927,6 +927,13 @@ impl Session for PgSession {
         structure(&*self.meta(Some(&table.database)).await?, table).await
     }
 
+    async fn schema_diagram(&self, database: &str, schema: &str) -> Result<SchemaDiagram> {
+        let client = self.meta(Some(database)).await?;
+        postgres_diagram::read(&client, schema)
+            .await
+            .map_err(|(error, sql)| db_error(error, sql))
+    }
+
     fn add_column_statement(&self, table: &TableRef, column: &ColumnDefinition) -> Result<String> {
         postgres_structure::add_column(table, column)
     }
@@ -1153,5 +1160,100 @@ mod tests {
         // Assert
         let id = &tables.iter().find(|t| t.table == "orders").unwrap().columns[0];
         assert_eq!((id.name.as_str(), id.data_type.as_str()), ("id", "bigint"));
+    }
+
+    /// The diagram of a schema made for the test by `ddl`, where `{s}` is its
+    /// name. The schema is gone when this returns.
+    async fn diagram_of(ddl: &str) -> SchemaDiagram {
+        let session = PgSession::connect(sample(), "teiu".into())
+            .await
+            .expect("is the compose database up?");
+        let schema = format!("teiu_er_{}", uuid::Uuid::new_v4().simple());
+        let setup = format!("CREATE SCHEMA {schema}; {}", ddl.replace("{s}", &schema));
+        session.execute(&setup, 1, &mut |_| {}).await.unwrap();
+        let diagram = session.schema_diagram("shop_dev", &schema).await;
+        let drop = format!("DROP SCHEMA {schema} CASCADE");
+        session.execute(&drop, 1, &mut |_| {}).await.unwrap();
+        diagram.unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_diagram_marks_primary_and_foreign_key_columns() {
+        // Arrange
+        let ddl = "CREATE TABLE {s}.a (id bigint PRIMARY KEY); \
+                   CREATE TABLE {s}.b (id int PRIMARY KEY, a_id bigint REFERENCES {s}.a, note text)";
+
+        // Act
+        let diagram = diagram_of(ddl).await;
+
+        // Assert
+        let marks: Vec<_> = diagram.tables[1]
+            .columns
+            .iter()
+            .map(|c| (c.name.as_str(), c.data_type.as_str(), c.primary, c.foreign))
+            .collect();
+        assert_eq!(
+            marks,
+            [
+                ("id", "integer", true, false),
+                ("a_id", "bigint", false, true),
+                ("note", "text", false, false),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_diagram_pairs_the_columns_of_a_composite_foreign_key_in_order() {
+        // Arrange
+        let ddl = "CREATE TABLE {s}.a (x int, y int, PRIMARY KEY (x, y)); \
+                   CREATE TABLE {s}.b (p int, q int, FOREIGN KEY (q, p) REFERENCES {s}.a (x, y))";
+
+        // Act
+        let diagram = diagram_of(ddl).await;
+
+        // Assert
+        let relation = &diagram.relations[0];
+        assert_eq!(
+            (&relation.columns[..], &relation.target_columns[..]),
+            (
+                &["q".to_owned(), "p".to_owned()][..],
+                &["x".to_owned(), "y".to_owned()][..]
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn a_diagram_has_no_line_to_a_table_of_another_schema() {
+        // Arrange
+        let ddl = "CREATE TABLE {s}.a (id bigint REFERENCES public.customers)";
+
+        // Act
+        let diagram = diagram_of(ddl).await;
+
+        // Assert
+        assert!(diagram.relations.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_diagram_shows_a_partitioned_table_once() {
+        // Arrange
+        let ddl = "CREATE TABLE {s}.a (id int) PARTITION BY RANGE (id); \
+                   CREATE TABLE {s}.a_1 PARTITION OF {s}.a FOR VALUES FROM (0) TO (10)";
+
+        // Act
+        let diagram = diagram_of(ddl).await;
+
+        // Assert
+        let names: Vec<_> = diagram.tables.iter().map(|t| t.name.as_str()).collect();
+        assert_eq!(names, ["a"]);
+    }
+
+    #[tokio::test]
+    async fn a_diagram_keeps_a_table_without_columns() {
+        // Act
+        let diagram = diagram_of("CREATE TABLE {s}.empty ()").await;
+
+        // Assert
+        assert_eq!(diagram.tables[0].columns.len(), 0);
     }
 }

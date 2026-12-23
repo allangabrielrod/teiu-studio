@@ -71,9 +71,28 @@ impl ExportSource {
             ExportSource::Results { name, .. } => name.strip_suffix(".sql").unwrap_or(name),
             ExportSource::Table { table, .. } => table,
         };
-        let name = name.replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|'], "_");
-        format!("{name}.{}", format.extension())
+        format!("{}.{}", safe_name(name), format.extension())
     }
+}
+
+/// `name` without the characters a file system refuses.
+fn safe_name(name: &str) -> String {
+    name.replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|'], "_")
+}
+
+/// The name the save dialog of a diagram starts with.
+pub fn png_file_name(name: &str) -> String {
+    format!("{}.png", safe_name(name))
+}
+
+/// Writes a PNG made by the interface. Nothing but a PNG is accepted.
+pub fn write_png(path: &Path, png: &[u8]) -> Result<()> {
+    if !png.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Err(DbError::other("This is not a PNG image"));
+    }
+    let part = PartFile::beside(path);
+    fs::write(&part.0, png).map_err(io_error)?;
+    fs::rename(&part.0, path).map_err(io_error)
 }
 
 fn io_error(error: io::Error) -> DbError {
@@ -246,6 +265,13 @@ impl<W: Write> Exporter<W> {
 /// failed or cancelled export leaves nothing and keeps a file it would replace.
 struct PartFile(PathBuf);
 
+impl PartFile {
+    /// A name of its own in the directory of `path`.
+    fn beside(path: &Path) -> Self {
+        Self(path.with_file_name(format!(".teiu-{}.part", uuid::Uuid::new_v4())))
+    }
+}
+
 impl Drop for PartFile {
     fn drop(&mut self) {
         // Gone already when the export succeeded.
@@ -261,7 +287,7 @@ pub async fn export(
     session: Option<Arc<dyn Session>>,
     cancel: watch::Receiver<bool>,
 ) -> Result<u64> {
-    let part = PartFile(path.with_file_name(format!(".teiu-{}.part", uuid::Uuid::new_v4())));
+    let part = PartFile::beside(path);
     let out = BufWriter::new(File::create_new(&part.0).map_err(io_error)?);
     let cancelled = || DbError::new(ErrorKind::Cancelled, "Export cancelled");
 
@@ -296,4 +322,50 @@ pub async fn export(
     }
     fs::rename(&part.0, path).map_err(io_error)?;
     Ok(rows)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PNG: &[u8] = b"\x89PNG\r\n\x1a\n...";
+
+    fn target() -> PathBuf {
+        std::env::temp_dir().join(format!("teiu-{}.png", uuid::Uuid::new_v4()))
+    }
+
+    #[test]
+    fn writes_the_picture_to_the_chosen_path() {
+        // Arrange
+        let path = target();
+
+        // Act
+        write_png(&path, PNG).unwrap();
+
+        // Assert
+        let written = fs::read(&path).unwrap();
+        fs::remove_file(&path).unwrap();
+        assert_eq!(written, PNG);
+    }
+
+    #[test]
+    fn refuses_to_write_what_is_not_a_png() {
+        // Arrange
+        let path = target();
+
+        // Act
+        let result = write_png(&path, b"#!/bin/sh");
+
+        // Assert
+        assert!(result.is_err() && !path.exists());
+    }
+
+    #[test]
+    fn suggests_a_file_name_without_path_separators() {
+        // Act
+        let name = png_file_name("shop/dev-..\\public");
+
+        // Assert
+        assert_eq!(name, "shop_dev-.._public.png");
+    }
 }

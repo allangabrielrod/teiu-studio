@@ -1,6 +1,7 @@
 //! Contract every database engine implements. Only PostgreSQL exists today.
 
 pub mod postgres;
+mod postgres_diagram;
 mod postgres_edit;
 mod postgres_structure;
 
@@ -242,6 +243,38 @@ pub struct ColumnDefinition {
     pub default: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiagramColumn {
+    pub name: String,
+    pub data_type: String,
+    pub primary: bool,
+    /// Part of a foreign key, even one pointing at another schema.
+    pub foreign: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DiagramTable {
+    pub name: String,
+    pub columns: Vec<DiagramColumn>,
+}
+
+/// A foreign key from `table` to `target`, both in the diagram's schema.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiagramRelation {
+    pub table: String,
+    pub columns: Vec<String>,
+    pub target: String,
+    pub target_columns: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SchemaDiagram {
+    pub tables: Vec<DiagramTable>,
+    pub relations: Vec<DiagramRelation>,
+}
+
 pub type EventSink<'a> = &'a mut (dyn FnMut(QueryEvent) + Send);
 /// Fails to stop the read, for example when the rows cannot be written.
 pub type RowSink<'a> = &'a mut (dyn FnMut(ReadItem) -> Result<()> + Send);
@@ -266,6 +299,8 @@ pub trait Session: Send + Sync {
     /// Applies every change in one transaction, or none of them.
     async fn apply_changes(&self, table: &TableRef, changes: &[Change]) -> Result<()>;
     async fn table_structure(&self, table: &TableRef) -> Result<TableStructure>;
+    /// The tables of a schema and the foreign keys between them.
+    async fn schema_diagram(&self, database: &str, schema: &str) -> Result<SchemaDiagram>;
     /// The statement `add_column` runs for the same column.
     fn add_column_statement(&self, table: &TableRef, column: &ColumnDefinition) -> Result<String>;
     async fn add_column(&self, table: &TableRef, column: &ColumnDefinition) -> Result<()>;
