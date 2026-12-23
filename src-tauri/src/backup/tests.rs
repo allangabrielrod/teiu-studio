@@ -365,6 +365,7 @@ impl Sandbox {
             contents,
             compress: true,
             encryption,
+            scheduled: false,
         };
         let dirs = container_tools();
         back_up(&self.backups, &self.server, job, &dirs, not_cancelled()).await
@@ -638,6 +639,7 @@ async fn a_cancelled_backup_leaves_no_file() {
         contents: Contents::Full,
         compress: true,
         encryption: None,
+        scheduled: false,
     };
     let (cancel, cancelled) = watch::channel(false);
     tokio::spawn(async move {
@@ -670,6 +672,315 @@ async fn a_password_that_a_tool_prints_is_hidden() {
 
     // Assert
     assert_eq!(result.unwrap().1, "bad ***");
+}
+
+fn settings(database: &str, keep: Option<u32>) -> ScheduleSettings {
+    ScheduleSettings {
+        database: database.into(),
+        repeat: schedule::Repeat::Daily,
+        keep,
+        compress: true,
+    }
+}
+
+fn empty_backups(dir: &Temp) -> Backups {
+    Backups::new(dir.0.clone(), dir.0.join("backups"))
+}
+
+/// Adds a backup of the database `shop` with its file, newer than those before.
+fn listed(backups: &Backups, dir: &Temp, scheduled: bool, check: Check) -> PathBuf {
+    let mut backup = entry("test", "shop", Contents::Full, false, scheduled);
+    let path = dir.0.join(format!("{}.dump", backup.id));
+    fs::write(&path, b"PGDMP").unwrap();
+    backup.path = path.display().to_string();
+    backup.size = Some(5);
+    backup.check = check;
+    backups.add(&backup).unwrap();
+    path
+}
+
+#[test]
+fn turning_a_schedule_off_removes_it() {
+    // Arrange
+    let dir = Temp::new();
+    let backups = empty_backups(&dir);
+    backups
+        .set_schedule("test", Some(settings("shop", None)))
+        .unwrap();
+
+    // Act
+    backups.set_schedule("test", None).unwrap();
+
+    // Assert
+    assert!(backups.schedules().unwrap().is_empty());
+}
+
+#[test]
+fn changing_what_is_kept_does_not_start_the_schedule_over() {
+    // Arrange
+    let dir = Temp::new();
+    let backups = empty_backups(&dir);
+    backups
+        .set_schedule("test", Some(settings("shop", None)))
+        .unwrap();
+    backups.ran("test").unwrap();
+
+    // Act
+    backups
+        .set_schedule("test", Some(settings("shop", Some(7))))
+        .unwrap();
+
+    // Assert
+    assert!(backups.schedules().unwrap()[0].last_run.is_some());
+}
+
+#[test]
+fn scheduling_another_database_starts_over() {
+    // Arrange
+    let dir = Temp::new();
+    let backups = empty_backups(&dir);
+    backups
+        .set_schedule("test", Some(settings("shop", None)))
+        .unwrap();
+    backups.ran("test").unwrap();
+
+    // Act
+    backups
+        .set_schedule("test", Some(settings("catalog", None)))
+        .unwrap();
+
+    // Assert
+    assert_eq!(backups.schedules().unwrap()[0].last_run, None);
+}
+
+#[test]
+fn a_backup_listed_before_schedules_existed_counts_as_manual() {
+    // Arrange
+    let json = r#"{"id":"a","connectionId":"c","database":"shop","contents":"full",
+        "createdAt":0,"path":"","size":null,"encrypted":false,"check":"failed"}"#;
+
+    // Act
+    let backup: Backup = serde_json::from_str(json).unwrap();
+
+    // Assert
+    assert!(!backup.scheduled);
+}
+
+#[test]
+fn retention_removes_the_scheduled_backups_older_than_those_kept() {
+    // Arrange
+    let dir = Temp::new();
+    let backups = empty_backups(&dir);
+    let old = listed(&backups, &dir, true, Check::Verified);
+    listed(&backups, &dir, true, Check::Verified);
+
+    // Act
+    backups.prune("test", "shop", 1).unwrap();
+
+    // Assert
+    assert!(!old.exists());
+}
+
+#[test]
+fn retention_takes_the_removed_backup_off_the_list() {
+    // Arrange
+    let dir = Temp::new();
+    let backups = empty_backups(&dir);
+    listed(&backups, &dir, true, Check::Verified);
+    listed(&backups, &dir, true, Check::Verified);
+
+    // Act
+    backups.prune("test", "shop", 1).unwrap();
+
+    // Assert
+    assert_eq!(backups.list().unwrap().len(), 1);
+}
+
+#[test]
+fn retention_never_removes_a_manual_backup() {
+    // Arrange
+    let dir = Temp::new();
+    let backups = empty_backups(&dir);
+    let manual = listed(&backups, &dir, false, Check::Verified);
+    listed(&backups, &dir, true, Check::Verified);
+    listed(&backups, &dir, true, Check::Verified);
+
+    // Act
+    backups.prune("test", "shop", 1).unwrap();
+
+    // Assert
+    assert!(manual.exists());
+}
+
+#[test]
+fn retention_never_removes_a_file_it_does_not_list() {
+    // Arrange
+    let dir = Temp::new();
+    let backups = empty_backups(&dir);
+    let foreign = dir.0.join("shop-foreign.dump");
+    fs::write(&foreign, b"PGDMP").unwrap();
+    listed(&backups, &dir, true, Check::Verified);
+    listed(&backups, &dir, true, Check::Verified);
+
+    // Act
+    backups.prune("test", "shop", 1).unwrap();
+
+    // Assert
+    assert!(foreign.exists());
+}
+
+#[test]
+fn retention_leaves_a_file_that_is_no_longer_the_one_written() {
+    // Arrange
+    let dir = Temp::new();
+    let backups = empty_backups(&dir);
+    let replaced = listed(&backups, &dir, true, Check::Verified);
+    listed(&backups, &dir, true, Check::Verified);
+    fs::write(&replaced, b"something else").unwrap();
+
+    // Act
+    backups.prune("test", "shop", 1).unwrap();
+
+    // Assert
+    assert!(replaced.exists());
+}
+
+#[test]
+fn a_backup_that_failed_its_check_does_not_push_out_a_good_one() {
+    // Arrange
+    let dir = Temp::new();
+    let backups = empty_backups(&dir);
+    let good = listed(&backups, &dir, true, Check::Verified);
+    listed(&backups, &dir, true, Check::Failed);
+
+    // Act
+    backups.prune("test", "shop", 1).unwrap();
+
+    // Assert
+    assert!(good.exists());
+}
+
+#[test]
+fn retention_leaves_the_backups_of_other_databases() {
+    // Arrange
+    let dir = Temp::new();
+    let backups = empty_backups(&dir);
+    let other = listed(&backups, &dir, true, Check::Verified);
+    listed(&backups, &dir, true, Check::Verified);
+
+    // Act
+    backups.prune("test", "catalog", 1).unwrap();
+
+    // Assert
+    assert!(other.exists());
+}
+
+impl Sandbox {
+    fn schedule(&self, keep: Option<u32>) {
+        let settings = settings(&self.name, keep);
+        self.backups.set_schedule("test", Some(settings)).unwrap();
+    }
+
+    async fn run_scheduled(&self, password: Result<String>) -> Result<Backup> {
+        let dirs = container_tools();
+        run_scheduled(&self.backups, &profile(), password, &dirs, not_cancelled()).await
+    }
+}
+
+#[tokio::test]
+async fn a_scheduled_backup_is_verified() {
+    // Arrange
+    let sandbox = Sandbox::new().await;
+    sandbox.schedule(None);
+
+    // Act
+    let backup = sandbox.run_scheduled(Ok("teiu".into())).await;
+
+    // Assert
+    sandbox.drop_all().await;
+    assert_eq!(backup.unwrap().check, Check::Verified);
+}
+
+#[tokio::test]
+async fn a_scheduled_backup_records_when_it_ran() {
+    // Arrange
+    let sandbox = Sandbox::new().await;
+    sandbox.schedule(None);
+
+    // Act
+    sandbox.run_scheduled(Ok("teiu".into())).await.unwrap();
+
+    // Assert
+    let schedules = sandbox.backups.schedules().unwrap();
+    sandbox.drop_all().await;
+    assert!(schedules[0].last_run.is_some());
+}
+
+#[tokio::test]
+async fn a_scheduled_backup_applies_the_retention() {
+    // Arrange
+    let sandbox = Sandbox::new().await;
+    sandbox.schedule(Some(1));
+    let first = sandbox.run_scheduled(Ok("teiu".into())).await.unwrap();
+
+    // Act
+    sandbox.run_scheduled(Ok("teiu".into())).await.unwrap();
+
+    // Assert
+    sandbox.drop_all().await;
+    assert!(!Path::new(&first.path).exists());
+}
+
+#[tokio::test]
+async fn a_scheduled_backup_that_cannot_connect_is_listed_as_failed() {
+    // Arrange
+    let sandbox = Sandbox::new().await;
+    sandbox.schedule(None);
+
+    // Act
+    let result = sandbox.run_scheduled(Ok("wrong".into())).await;
+
+    // Assert
+    let listed = sandbox.backups.list().unwrap();
+    sandbox.drop_all().await;
+    assert!(result.is_err() && listed[0].scheduled && listed[0].check == Check::Failed);
+}
+
+#[tokio::test]
+async fn an_unreadable_stored_password_counts_as_an_attempt() {
+    // Arrange
+    let dir = Temp::new();
+    let backups = empty_backups(&dir);
+    backups
+        .set_schedule("test", Some(settings("shop", None)))
+        .unwrap();
+    let password = Err(DbError::other("locked"));
+
+    // Act
+    let result = run_scheduled(&backups, &profile(), password, &[], not_cancelled()).await;
+
+    // Assert
+    assert!(result.is_err() && backups.schedules().unwrap()[0].last_run.is_some());
+}
+
+#[tokio::test]
+async fn nothing_runs_for_a_connection_without_a_schedule() {
+    // Arrange
+    let dir = Temp::new();
+    let backups = empty_backups(&dir);
+
+    // Act
+    let result = run_scheduled(
+        &backups,
+        &profile(),
+        Ok("teiu".into()),
+        &[],
+        not_cancelled(),
+    )
+    .await;
+
+    // Assert
+    assert!(result.is_err() && backups.list().unwrap().is_empty());
 }
 
 #[test]
@@ -710,6 +1021,7 @@ async fn lists_no_backup_for_a_tunneled_connection() {
         contents: Contents::Full,
         compress: true,
         encryption: None,
+        scheduled: false,
     };
 
     // Act
@@ -741,4 +1053,30 @@ async fn restores_nothing_for_a_tunneled_connection() {
     let databases = sandbox.databases().await;
     sandbox.drop_all().await;
     assert_eq!((result.is_err(), databases), (true, 1));
+}
+
+#[tokio::test]
+async fn a_scheduled_backup_of_a_tunneled_connection_is_refused_without_a_row() {
+    // Arrange
+    let dir = Temp::new();
+    let backups = empty_backups(&dir);
+    backups
+        .set_schedule("test", Some(settings("shop", None)))
+        .unwrap();
+    let password = Ok("teiu".into());
+
+    // Act
+    let result = run_scheduled(&backups, &tunneled(), password, &[], not_cancelled()).await;
+
+    // Assert
+    assert_eq!(
+        (
+            result.unwrap_err().message.as_str(),
+            backups.list().unwrap().len()
+        ),
+        (
+            "Backup and restore are not available through an SSH tunnel",
+            0
+        )
+    );
 }

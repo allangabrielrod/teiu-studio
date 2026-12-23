@@ -20,7 +20,7 @@ const problem = { kind: "other", message: "pg_dump could not back up the databas
 beforeEach(() => {
   backUp.mockReset().mockResolvedValue({});
   restoreBackup.mockReset().mockResolvedValue(undefined);
-  listBackups.mockReset().mockResolvedValue({ folder: "/b", backups: [] });
+  listBackups.mockReset().mockResolvedValue({ folder: "/b", backups: [], schedules: [] });
   useBackup.setState({ backups: [], running: null, picked: null, failure: null, restored: null });
   useApp.setState({ toast: "", treeVersion: {} });
 });

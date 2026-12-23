@@ -25,6 +25,9 @@ use tokio::sync::watch;
 use crate::drivers::{DbError, Environment, ErrorKind, Profile, Result, Session, SslMode};
 use crate::json_file;
 
+mod schedule;
+pub use schedule::{Schedule, ScheduleSettings, run_scheduled};
+
 /// The first line of a file encrypted with `age`.
 const AGE_HEADER: &[u8] = b"age-encryption.org/";
 /// The first bytes of an archive in `pg_dump`'s custom format.
@@ -64,6 +67,9 @@ pub struct Backup {
     pub size: Option<u64>,
     pub encrypted: bool,
     pub check: Check,
+    /// Made by a schedule. Retention removes these and no others.
+    #[serde(default)]
+    pub scheduled: bool,
 }
 
 /// The list of backups and the folder they are saved in.
@@ -71,6 +77,7 @@ pub struct Backups {
     list: PathBuf,
     folder: PathBuf,
     default_folder: PathBuf,
+    schedules: PathBuf,
     lock: Mutex<()>,
 }
 
@@ -80,6 +87,7 @@ impl Backups {
             list: config.join("backups.json"),
             folder: config.join("backup_folder.json"),
             default_folder,
+            schedules: config.join("backup_schedules.json"),
             lock: Mutex::new(()),
         }
     }
@@ -564,6 +572,50 @@ pub struct Job<'a> {
     pub compress: bool,
     /// Encrypts the file when set.
     pub encryption: Option<&'a str>,
+    pub scheduled: bool,
+}
+
+/// Milliseconds since the Unix epoch.
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
+}
+
+/// The row of a backup that has no file yet: it stays so if the backup fails.
+fn entry(
+    connection_id: &str,
+    database: &str,
+    contents: Contents,
+    encrypted: bool,
+    scheduled: bool,
+) -> Backup {
+    Backup {
+        id: uuid::Uuid::new_v4().simple().to_string(),
+        connection_id: connection_id.to_owned(),
+        database: database.to_owned(),
+        contents,
+        created_at: now(),
+        path: String::new(),
+        size: None,
+        encrypted,
+        check: Check::Failed,
+        scheduled,
+    }
+}
+
+/// What a backup needs before it can start.
+async fn prepare(
+    backups: &Backups,
+    session: &dyn Session,
+    dirs: &[PathBuf],
+) -> Result<(Tool, PathBuf)> {
+    let server = session.server_version().await?;
+    let dump = tool("pg_dump", dirs, server)?;
+    let folder = backups.folder()?;
+    fs::create_dir_all(&folder).map_err(io_error)?;
+    Ok((dump, folder))
 }
 
 /// `name` as part of a file name.
@@ -617,37 +669,34 @@ pub async fn back_up(
 ) -> Result<Backup> {
     // Before anything is listed: a refusal is not a failed backup.
     check_direct(job.profile)?;
-    let server = session.server_version().await?;
-    let dump = tool("pg_dump", dirs, server)?;
-    let folder = backups.folder()?;
-    fs::create_dir_all(&folder).map_err(io_error)?;
-    let created_at = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as u64;
+    let mut backup = entry(
+        &job.profile.id,
+        job.database,
+        job.contents,
+        job.encryption.is_some(),
+        job.scheduled,
+    );
+    let (dump, folder) = match prepare(backups, session, dirs).await {
+        Ok(prepared) => prepared,
+        Err(error) => {
+            // Nobody may be watching a scheduled backup, so its failure is listed.
+            if job.scheduled {
+                backups.add(&backup)?;
+            }
+            return Err(error);
+        }
+    };
     let suffix = if job.encryption.is_some() {
         "dump.age"
     } else {
         "dump"
     };
-    let id = uuid::Uuid::new_v4().simple().to_string();
     let path = folder.join(format!(
         "{}-{}-{}.{suffix}",
         file_stem(job.database),
-        stamp(created_at),
-        &id[..6]
+        stamp(backup.created_at),
+        &backup.id[..6]
     ));
-    let mut backup = Backup {
-        id,
-        connection_id: job.profile.id.clone(),
-        database: job.database.to_owned(),
-        contents: job.contents,
-        created_at,
-        path: String::new(),
-        size: None,
-        encrypted: job.encryption.is_some(),
-        check: Check::Failed,
-    };
 
     if let Err(error) = write(&job, &dump, &path, cancel.clone()).await {
         if error.kind != ErrorKind::Cancelled {

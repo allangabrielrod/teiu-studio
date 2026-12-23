@@ -8,6 +8,9 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- Scheduled backups for each connection, daily or weekly at 02:00 while the app is open, off
+  until turned on, with removal of old scheduled backups (the last 7, 30 or all are kept). The
+  backup defaults in Settings now work.
 - Home screen for those who have connections, also reached from the top bar: command search,
   recent connections, recent saved queries, and slow queries and backups that need attention.
 - Profiler: queries per minute, mean latency, slow queries, connections, a latency chart,

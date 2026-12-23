@@ -30,7 +30,7 @@ const shop: Profile = {
   id: "a", name: "shop_dev", host: "localhost", port: 5432, database: "shop", user: "u", ssl: "off", environment: "development", readOnly: false,
 };
 const old: Backup = {
-  id: "1", connectionId: "a", database: "shop", contents: "full", createdAt: 0, path: "/b.dump", size: 10, encrypted: false, check: "notVerified",
+  id: "1", connectionId: "a", database: "shop", contents: "full", createdAt: 0, path: "/b.dump", size: 10, encrypted: false, check: "notVerified", scheduled: false,
 };
 
 let host: HTMLElement;

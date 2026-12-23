@@ -447,7 +447,7 @@ File drop uses Tauri's drag-and-drop event, not HTML5 drop.
 
 ### Backup and restore (`Backup`)
 
-**Partial**: no schedule or retention yet, and not tried in the native window.
+**Partial**: not tried in the native window.
 
 - **Back up now** (**Done**): database, contents (schema and data, schema only, data only),
   folder (`Documents/teiu studio/backups`), compression and password encryption.
@@ -457,8 +457,18 @@ File drop uses Tauri's drag-and-drop event, not HTML5 drop.
     Finder gets a minimal `PATH`. `TEIU_PG_BIN` names another folder.
   - An encrypted backup is an [age](https://age-encryption.org) file (`.dump.age`), so the
     `age` tool can also open it. The password is not kept.
-- **Schedule** (**Planned**): off, daily or weekly; keep the last 7, 30 or all. Runs only while
-  teiu studio and the computer are on.
+- **Schedule** (**Done**), one for each connection: **off**, daily or weekly, of one database;
+  keep the last **7**, 30 or all.
+  - It is off until the user turns it on. It runs at 02:00 local time, the first time at the
+    next 02:00, then a day or a week after the last run.
+  - It runs only while teiu studio and the computer are on. A missed backup runs once, when
+    the app is next open.
+  - It uses the password in the system password store and backs up schema and data. It is not
+    encrypted, since no backup password is kept. The connection does not have to be open.
+  - Every backup is verified, and a failed one is listed.
+  - Retention runs after a scheduled backup that did not fail. It removes only older
+    backups of the same database made by the schedule, keeping the newest that did not fail
+    the check. Manual backups, other files and files changed since are never removed.
 - **Backups** (**Done**): when, database, type, size and check. Each backup is read back with
   `pg_restore` (verified, not verified or failed); a failed backup is listed without a file.
   The list shows the backups of the current connection.
@@ -498,7 +508,7 @@ All **Planned**.
 
 Screen `Settings`. **Partial**: it opens from the rail and with `⌘/Ctrl ,`. Themes, Language,
 Shortcuts, Editor, Connections and safety, and About are done, and theme and language are also in the
-status bar. The Backups controls are shown disabled. About lists only PostgreSQL, the engine that works. Defaults in bold.
+status bar. Backups has the defaults for new backups, and verification is locked on. About lists only PostgreSQL, the engine that works. Defaults in bold.
 
 | Section | Setting | Values |
 |---|---|---|
@@ -516,9 +526,10 @@ status bar. The Backups controls are shown disabled. About lists only PostgreSQL
 | | query timeout | 10 s, **30 s**, 5 min, off |
 | | disconnect when idle | 10 min, **30 min**, never |
 | Backups | folder | `Documents/teiu studio/backups` |
-| | schedule | off, **daily**, weekly |
-| | backups to keep | **7**, 30, all |
-| | compress, verify | **on** |
+| | schedule | set for each connection on the backup screen, **off** |
+| | backups to keep (new schedules) | **7**, 30, all |
+| | compress | **on** |
+| | verify | **on**, locked |
 | | encrypt with a password | **off** |
 | Shortcuts | read-only list | see below |
 | About | version, platforms, databases | |
@@ -617,8 +628,8 @@ To decide before building the screen concerned:
    change the SQL, and the setting only says how many rows of a result are kept. There is no
    "none".
 2. **Backup engine:** decided: the `pg_dump` and `pg_restore` installed by the user.
-3. **Schedule:** Settings says backups run while teiu studio is open; the backup screen also
-   shows a fixed time (02:00). A time picker is not designed.
+3. **Schedule:** decided: a fixed 02:00 while teiu studio is open, a missed backup runs when
+   it is next open, and it is off until turned on (the design shows daily).
 4. **Command search results** for engines without tables.
 5. **Missing forms:** new document, edit value and expiry, and add assistant are only
    placeholders in the prototype.

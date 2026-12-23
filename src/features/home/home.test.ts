@@ -9,7 +9,7 @@ const connection = (id: string): Profile => ({
   id, name: id, host: "localhost", port: 5432, database: "shop", user: "u", ssl: "off", environment: "development", readOnly: false,
 });
 const backup = (change: Partial<Backup>): Backup => ({
-  id: "1", connectionId: "a", database: "shop", contents: "full", createdAt: NOW, path: "/b.dump", size: 10, encrypted: false, check: "verified", ...change,
+  id: "1", connectionId: "a", database: "shop", contents: "full", createdAt: NOW, path: "/b.dump", size: 10, encrypted: false, check: "verified", scheduled: false, ...change,
 });
 const query = (id: string, lastRunAt: number | null): SavedQuery => ({
   id, name: id, folder: "", connectionId: "a", connectionName: "a", sql: "SELECT 1", favorite: false, lastRunAt,

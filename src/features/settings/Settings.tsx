@@ -1,10 +1,11 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { version } from "../../../package.json";
 import { screens } from "../../app/screens";
 import { isMac, keyLabel, shortcuts } from "../../app/shortcuts";
 import { useApp, useT } from "../../app/store";
 import { languages } from "../../i18n";
 import { mascot, themes } from "../../theme";
+import { useBackup } from "../backup/backup";
 import { formatSql } from "../editor/format";
 import { Preview } from "../saved/Preview";
 import { usePreferences, type Preferences } from "./preferences";
@@ -207,16 +208,21 @@ function Safety() {
 function Backups() {
   const t = useT();
   const show = useApp((s) => s.show);
+  const folder = useBackup((s) => s.folder);
+  useEffect(() => void useBackup.getState().load(), []);
   return (
     <>
-      <Row name="Folder" help="Where backup files are saved" pending>
-        <span className="mono">Documents/teiu studio/backups</span>
+      <Row name="Folder" help="Where backup files are saved">
+        <span className="mono">{folder}</span>
+        <button className="btn" onClick={() => void useBackup.getState().chooseFolder()}>{t("Choose…")}</button>
       </Row>
-      <Choice id="backupSchedule" name="Schedule" help="Runs while teiu studio is open" options={[["off", "Off"], ["daily", "Daily"], ["weekly", "Weekly"]]} />
-      <Choice id="backupsToKeep" name="Backups to keep" help="Older ones are removed" options={[[7, "7"], [30, "30"], [null, "All"]]} />
-      <Toggle id="compressBackups" name="Compress" help="Smaller files, slightly slower" />
-      <Toggle id="verifyBackups" name="Verify after backing up" help="Check that the file can be read" />
-      <Toggle id="encryptBackups" name="Encrypt with a password" help="You need the password to restore" />
+      <Row name="Schedule" help="Set for each connection in Backup and restore. Runs while teiu studio is open">
+        <span className="mono">02:00</span>
+      </Row>
+      <Choice ready id="backupsToKeep" name="Backups to keep" help="For new schedules. Older scheduled backups are removed" options={[[7, "7"], [30, "30"], [null, "All"]]} />
+      <Toggle ready id="compressBackups" name="Compress" help="Smaller files, slightly slower" />
+      <Guard name="Verify after backing up" help="Check that the file can be read" />
+      <Toggle ready id="encryptBackups" name="Encrypt with a password" help="You need the password to restore" />
       <Row name="Back up or restore" help="Run one now or bring data back" pending={!screens.backup}>
         <button className="btn" disabled={!screens.backup} onClick={() => show({ name: "backup" })}>{t("Open")}</button>
       </Row>

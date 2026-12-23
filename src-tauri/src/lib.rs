@@ -81,6 +81,8 @@ pub fn run() {
             commands::import_file,
             commands::cancel_import,
             backup_commands::list_backups,
+            backup_commands::set_backup_schedule,
+            backup_commands::run_scheduled_backup,
             backup_commands::choose_backup_folder,
             backup_commands::check_backup_tools,
             backup_commands::back_up,

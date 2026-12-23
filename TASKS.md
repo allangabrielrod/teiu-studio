@@ -27,6 +27,8 @@ Progress of teiu studio. `[x]` done, `[ ]` to do.
 - [ ] The import file dialog, file drop, and cancelling from the native window
 - [ ] Backup and restore in the native window: folder and file dialogs, and finding the client
   tools when the app is opened from the Finder
+- [ ] A scheduled backup firing in the native window, with the password read from the system
+  store while the app is in the background
 - [ ] Native window on macOS, including the position of the window buttons
 - [ ] TLS connections (`Require` and `Verify full`) against a server with TLS
 - [ ] SSH tunnel on Windows and Linux
@@ -44,14 +46,14 @@ Progress of teiu studio. `[x]` done, `[ ]` to do.
 - [x] ER diagram
 - [x] Export to CSV, JSON and SQL inserts
 - [x] Import from CSV, JSON and SQL files
-- [x] Backup and restore, manual (schedule and retention are not done)
+- [x] Backup and restore: manual, scheduled, retention and verification
 - [x] Search (`⌘K` / `Ctrl K`)
 - [x] Home screen (`WelcomeBack`)
 - [x] Settings screen: themes, language, shortcuts and about
 - [x] Editor preferences
 - [x] App icon that follows the theme, and full-tile icon on Windows and Linux
 - [x] Safety preferences: query timeout and idle disconnect; the guards are locked on
-- [ ] Backup preferences (controls shown disabled in Settings)
+- [x] Backup preferences
 - [x] Format query
 - [x] Workspace gaps: column types in suggestions, connection hint, new tab shortcut
 - [x] Object browser remembers open nodes and the last database of each connection
