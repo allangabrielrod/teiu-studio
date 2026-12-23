@@ -128,7 +128,7 @@ CI runs on pull requests to `development` and `master`: frontend tests and type-
 | `src-tauri/src/store.rs` | Connection file and password store. |
 | `dev/` | Sample database. |
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow, [docs/architecture.md](docs/architecture.md) for how the parts connect, [AGENTS.md](AGENTS.md) for coding agents and [CHANGELOG.md](CHANGELOG.md) for changes.
+See [SPEC.md](SPEC.md) for what the app is meant to do, [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow, [docs/architecture.md](docs/architecture.md) for how the parts connect, [AGENTS.md](AGENTS.md) for coding agents and [CHANGELOG.md](CHANGELOG.md) for changes.
 
 ## License
 
