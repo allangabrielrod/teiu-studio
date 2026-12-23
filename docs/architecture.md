@@ -8,6 +8,7 @@ React (src/)  ──invoke──▶  commands.rs  ──▶  Session trait  ─�
                            saved.rs ───▶  saved_queries.json, saved_folders.json
                            guard.rs  ──▶  destructive statement detection
                            export.rs ──▶  CSV, JSON and SQL files
+                           import.rs ◀──  CSV, JSON and SQL files
 ```
 
 The interface never talks to a database and never receives a stored password.
@@ -19,7 +20,7 @@ The interface never talks to a database and never receives a stored password.
 | `src/ipc` | the only calls to Rust, and their types |
 | `src/app/store.ts` | application state (Zustand) |
 | `src/features/connections` | welcome, connection form, delete dialog |
-| `src/features/tree` | object browser, loaded one level at a time |
+| `src/features/tree` | object browser, loaded one level at a time; remembers open nodes and picked databases |
 | `src/features/editor` | tabs and the CodeMirror editor |
 | `src/features/settings` | settings screen and locally stored preferences |
 | `src/features/results` | run state, virtualized grid, confirmation |
@@ -74,6 +75,17 @@ complete.
 
 `export_diagram` does the same for the ER diagram: the interface draws the PNG on a canvas and
 sends its bytes, and Rust asks where to write them.
+
+## Importing
+
+The interface never names a path: `choose_import_file` opens the dialog, and dropped files are
+handled by the window event in `lib.rs`. Both give the interface a token and the file name.
+`import.rs` reads the file into rows or statements, and `Session::import` runs them in one
+transaction on a session of its own, which refuses to start on a session that cannot write.
+
+Each statement of a script is sent with the extended protocol, which accepts one command, so
+a script cannot slip a `COMMIT` past the splitter in `import.rs`. Destructive statements are
+found by `guard.rs`; the text that was confirmed is the text that runs.
 
 ## Safety limits
 

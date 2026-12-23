@@ -109,3 +109,5 @@ button:disabled, input:disabled { cursor: default; }
 .er-column span { overflow: hidden; text-overflow: ellipsis; }
 .er-zoom { display: inline-flex; align-items: center; gap: 6px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.drop{min-height:120px;border:2px dashed var(--border-strong);border-radius:8px;display:flex;align-items:center;justify-content:center;text-align:center;padding:0 12px;color:var(--muted);overflow-wrap:anywhere}
+.drop b{color:var(--text)}

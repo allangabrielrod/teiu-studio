@@ -11,7 +11,7 @@ const sentences: Record<Risk["kind"], string> = {
   unknown: "This script could not be analyzed and may destroy data.",
 };
 
-export function ConfirmDialog({ sql, risks, onConfirm, onCancel }: { sql: string; risks: Risk[]; onConfirm(): void; onCancel(): void }) {
+export function ConfirmDialog({ sql, risks, more = 0, onConfirm, onCancel }: { sql: string; risks: Risk[]; more?: number; onConfirm(): void; onCancel(): void }) {
   const t = useT();
   const active = useActive();
   const database = useDatabaseName();
@@ -27,6 +27,7 @@ export function ConfirmDialog({ sql, risks, onConfirm, onCancel }: { sql: string
           {risk.rows !== null && ` ${t("About {0} rows.", risk.rows.toLocaleString("en-US"))}`}
         </div>
       ))}
+      {more > 0 && <div>{t("And {0} more destructive statements.", more)}</div>}
       <div>{t("Database")}: <b>{database}</b> · {active.name}</div>
       <pre className="mono" style={{ margin: 0, maxHeight: 160, overflow: "auto", border: "1px solid var(--border)", borderRadius: 8, padding: "8px 14px" }}>{sql}</pre>
       {production && (

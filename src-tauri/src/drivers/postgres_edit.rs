@@ -2,6 +2,7 @@
 //! the values are written into the SQL as quoted literals.
 
 use super::{Change, ColumnValue, DbError, Result, TableRef};
+use crate::import::Value;
 
 fn checked(text: &str) -> Result<&str> {
     if text.contains('\0') {
@@ -90,6 +91,39 @@ fn statement(table: &str, change: &Change) -> Result<String> {
             )
         }
     })
+}
+
+/// One `INSERT` of several rows. A missing value takes the column's default.
+pub(super) fn insert(
+    schema: &str,
+    table: &str,
+    columns: &[String],
+    rows: &[Vec<Value>],
+) -> Result<String> {
+    let names = columns
+        .iter()
+        .map(|c| identifier(c))
+        .collect::<Result<Vec<_>>>()?;
+    let tuples = rows
+        .iter()
+        .map(|row| {
+            let values = row
+                .iter()
+                .map(|value| match value {
+                    Some(value) => literal(value.as_deref()),
+                    None => Ok("DEFAULT".into()),
+                })
+                .collect::<Result<Vec<_>>>()?;
+            Ok(format!("({})", values.join(", ")))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    Ok(format!(
+        "INSERT INTO {}.{} ({}) VALUES {}",
+        identifier(schema)?,
+        identifier(table)?,
+        names.join(", "),
+        tuples.join(", ")
+    ))
 }
 
 /// One statement per change: deletes first and inserts last, so a removed row

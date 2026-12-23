@@ -1,8 +1,10 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useActive, useApp, useT } from "../../app/store";
 import type { ExportFormat, ExportSource } from "../../ipc";
-import { walker } from "../../theme";
 import { canExport, resultWarnings, useExport } from "./export";
+import { ImportPanel } from "./ImportPanel";
+import { useTableList } from "./tables";
+import { Waiting } from "./Waiting";
 
 export function TransferScreen() {
   return (
@@ -18,24 +20,10 @@ export function TransferScreen() {
 
 const body = { padding: 16, display: "flex", flexDirection: "column", gap: 12 } as const;
 
-/** Disabled until importing works. */
-function ImportPanel() {
-  const t = useT();
-  return (
-    <section className="panel" style={{ flex: 1 }} aria-label={t("Import")}>
-      <div className="bar"><b>{t("Import")}</b></div>
-      <div style={body}>
-        <span className="mu">{t("Not available yet")}</span>
-        <button className="btn" style={{ justifyContent: "center" }} disabled title={t("Not available yet")}>{t("Choose file")}</button>
-      </div>
-    </section>
-  );
-}
-
 function ExportPanel() {
   const t = useT();
   const active = useActive();
-  const tables = useApp((s) => (s.activeId && s.connected[s.activeId] && s.completion[s.activeId]) || []);
+  const tables = useTableList();
   const label = useApp((s) => s.tabs.find((tab) => tab.id === s.tabId)!.label);
   const run = useApp((s) => {
     const current = s.runs[s.tabId];
@@ -107,26 +95,9 @@ function ExportPanel() {
   );
 }
 
-/** The walking lizard, shown once writing takes longer than half a second. */
 function Progress() {
   const t = useT();
-  const theme = useApp((s) => s.theme);
   const { phase, startedAt, cancel } = useExport();
-  const [now, setNow] = useState(() => performance.now());
-  useEffect(() => {
-    if (phase !== "writing") return;
-    const timer = setInterval(() => setNow(performance.now()), 100);
-    return () => clearInterval(timer);
-  }, [phase]);
   if (phase !== "writing") return null;
-  return (
-    <div className="veil wait">
-      <div className="dlg" role="status" style={{ alignItems: "center", textAlign: "center", width: 300 }}>
-        <img src={walker(theme)} alt="" style={{ height: 56, imageRendering: "pixelated" }} />
-        <b>{t("Exporting…")}</b>
-        <span className="mu">{(Math.max(0, now - startedAt) / 1000).toFixed(1)} s</span>
-        <button className="btn bad" onClick={() => void cancel()}>{t("Cancel")}</button>
-      </div>
-    </div>
-  );
+  return <Waiting title={t("Exporting…")} startedAt={startedAt} onCancel={() => void cancel()} />;
 }
