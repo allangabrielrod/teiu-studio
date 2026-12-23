@@ -1,0 +1,74 @@
+import type { EditorView } from "@codemirror/view";
+import { useRef, useState } from "react";
+import { Icon } from "../../app/icons";
+import { useActive, useApp, useT } from "../../app/store";
+import { ResultsPanel } from "../results/ResultsPanel";
+import { SqlEditor, textToRun } from "./SqlEditor";
+
+const DEFAULT_HEIGHT = 340;
+const none: never[] = [];
+
+export function Workspace() {
+  const t = useT();
+  const active = useActive();
+  const { tabs, tabId, pickTab, closeTab, newTab, run, setWritable } = useApp();
+  const connected = useApp((s) => !!(active && s.connected[active.id]));
+  const writable = useApp((s) => !!(active && s.writable[active.id]));
+  const tables = useApp((s) => (active && s.completion[active.id]) || none);
+  const view = useRef<EditorView>(null);
+  const [height, setHeight] = useState(DEFAULT_HEIGHT);
+  const [mode, setMode] = useState<"split" | "max" | "hidden">("split");
+  const drag = useRef<{ y: number; height: number } | null>(null);
+  const resize = (value: number) => { setHeight(Math.max(130, Math.min(window.innerHeight - 260, value))); setMode("split"); };
+
+  return (
+    <main className="main" style={{ gap: 0 }}>
+      <section className="panel" style={{ flex: mode === "max" ? "none" : mode === "hidden" ? 1 : `0 1 ${height}px`, height: mode === "max" ? 51 : undefined }}>
+        <div className="bar ebar">
+          <div className="etabs" role="tablist">
+            {tabs.map((tab) => (
+              <div key={tab.id} className={`etab ${tab.id === tabId ? "on" : ""}`}>
+                <button className="nm" role="tab" aria-selected={tab.id === tabId} onClick={() => pickTab(tab.id)}>
+                  <Icon name="file" size={13} />
+                  {tab.label}
+                </button>
+                {tabs.length > 1 && <button className="x" aria-label={`Close ${tab.label}`} onClick={() => closeTab(tab.id)}>×</button>}
+              </div>
+            ))}
+            <button className="addtab" aria-label={t("New query tab")} title={t("New query")} onClick={newTab}>+</button>
+          </div>
+          <button className="btn sp" disabled title={t("Not available yet")} aria-label={t("Save")}><Icon name="bookmark" size={14} /></button>
+          <button className="btn" disabled title={t("Not available yet")} aria-label={t("Explain query")}><Icon name="plan" size={14} /></button>
+          <button className="btn" disabled title={t("Not available yet")}>{t("Format query")}</button>
+          <button className="btn pri" disabled={!connected} onClick={() => view.current && void run(textToRun(view.current))}>
+            <Icon name="run" size={14} />
+            {t("Run")}
+          </button>
+        </div>
+        {active?.environment === "production" && !active.readOnly && (
+          <div className="banner">
+            <b>{t("Production")}</b>
+            <span className="mu">{t(writable ? "Writing is enabled for this session." : "Read-only until you enable writing.")}</span>
+            <button className="btn sp" style={{ height: 28 }} disabled={!connected} onClick={() => void setWritable(!writable)}>
+              {t(writable ? "Back to read-only" : "Enable writing")}
+            </button>
+          </div>
+        )}
+        <SqlEditor tables={tables} viewRef={view} />
+      </section>
+      <div
+        className="split" role="separator" aria-orientation="horizontal" aria-label="Resize editor and results" aria-valuenow={height} tabIndex={0}
+        onPointerDown={(e) => { e.preventDefault(); drag.current = { y: e.clientY, height }; e.currentTarget.setPointerCapture(e.pointerId); }}
+        onPointerMove={(e) => drag.current && resize(drag.current.height + e.clientY - drag.current.y)}
+        onPointerUp={() => (drag.current = null)}
+        onDoubleClick={() => resize(DEFAULT_HEIGHT)}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); resize(height + (e.key === "ArrowUp" ? -24 : 24)); }
+        }}
+      >
+        <i />
+      </div>
+      <ResultsPanel mode={mode} setMode={setMode} />
+    </main>
+  );
+}

@@ -1,0 +1,236 @@
+//! Needs the database from dev/docker-compose.yml:
+//! `docker compose -f dev/docker-compose.yml up -d`
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use teiu_studio_lib::drivers::postgres::PgSession;
+use teiu_studio_lib::drivers::{
+    Environment, ErrorKind, NodeRef, Profile, QueryEvent, Session, SslMode,
+};
+
+fn profile() -> Profile {
+    Profile {
+        id: "test".into(),
+        name: "shop_dev".into(),
+        host: "127.0.0.1".into(),
+        port: 55432,
+        database: "shop_dev".into(),
+        user: "teiu".into(),
+        ssl: SslMode::Prefer,
+        environment: Environment::Development,
+        read_only: false,
+    }
+}
+
+async fn connect(profile: Profile) -> PgSession {
+    PgSession::connect(profile, "teiu".into())
+        .await
+        .expect("is the compose database up?")
+}
+
+async fn run(
+    session: &PgSession,
+    sql: &str,
+    limit: usize,
+) -> (
+    Result<(), teiu_studio_lib::drivers::DbError>,
+    Vec<QueryEvent>,
+) {
+    let mut events = Vec::new();
+    let result = session.execute(sql, limit, &mut |e| events.push(e)).await;
+    (result, events)
+}
+
+fn rows(events: &[QueryEvent]) -> Vec<Vec<Option<String>>> {
+    events
+        .iter()
+        .flat_map(|e| match e {
+            QueryEvent::Rows { rows } => rows.clone(),
+            _ => Vec::new(),
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn returns_any_type_as_text_and_keeps_null() {
+    let session = connect(profile()).await;
+    let sql = "SELECT 1.50::numeric(10,2), ARRAY[1,2], '{\"a\":1}'::jsonb, NULL::int, ''::text, \
+               'paid'::order_status, '1 day'::interval";
+    let (result, events) = run(&session, sql, 10).await;
+    result.unwrap();
+    let expected = ["1.50", "{1,2}", "{\"a\": 1}"].map(|s| Some(s.to_owned()));
+    let row = &rows(&events)[0];
+    assert_eq!(row[..3], expected);
+    assert_eq!(row[3], None);
+    assert_eq!(row[4], Some(String::new()));
+    assert_eq!(row[5], Some("paid".into()));
+    assert_eq!(row[6], Some("1 day".into()));
+}
+
+#[tokio::test]
+async fn reports_the_line_of_a_syntax_error_and_stays_usable() {
+    let session = connect(profile()).await;
+    let (result, _) = run(&session, "SELECT 1\nFROM\nWHERE", 10).await;
+    let error = result.unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Sql);
+    assert_eq!(error.line, Some(3));
+    run(&session, "SELECT 1", 10).await.0.unwrap();
+}
+
+#[tokio::test]
+async fn returns_columns_for_an_empty_result() {
+    let session = connect(profile()).await;
+    let (result, events) = run(&session, "SELECT id, total FROM orders WHERE false", 10).await;
+    result.unwrap();
+    assert!(matches!(&events[0], QueryEvent::Columns { names } if names == &["id", "total"]));
+    assert!(rows(&events).is_empty());
+}
+
+#[tokio::test]
+async fn stops_sending_rows_at_the_limit_without_undoing_writes() {
+    let session = connect(profile()).await;
+    let sql =
+        "CREATE TEMP TABLE t (n int); INSERT INTO t SELECT generate_series(1, 500) RETURNING n";
+    let (result, events) = run(&session, sql, 100).await;
+    result.unwrap();
+    assert_eq!(rows(&events).len(), 100);
+    assert!(matches!(
+        events.last(),
+        Some(QueryEvent::StatementEnd {
+            affected: 500,
+            truncated: true
+        })
+    ));
+    let (_, events) = run(&session, "SELECT count(*) FROM t", 10).await;
+    assert_eq!(rows(&events)[0][0], Some("500".into()));
+}
+
+#[tokio::test]
+async fn cancels_a_running_query_and_rejects_a_second_one() {
+    let session = Arc::new(connect(profile()).await);
+    let running = tokio::spawn({
+        let session = session.clone();
+        async move { run(&session, "SELECT pg_sleep(30)", 10).await.0 }
+    });
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let busy = run(&session, "SELECT 1", 10).await.0.unwrap_err();
+    assert_eq!(busy.kind, ErrorKind::Busy);
+    session.cancel().await.unwrap();
+    let error = tokio::time::timeout(Duration::from_secs(5), running)
+        .await
+        .expect("cancel did not stop the query")
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Cancelled);
+}
+
+#[tokio::test]
+async fn production_blocks_writes_until_enabled() {
+    let session = connect(Profile {
+        environment: Environment::Production,
+        ..profile()
+    })
+    .await;
+    let sql = "UPDATE products SET stock = stock WHERE id = 1";
+    assert_eq!(
+        run(&session, sql, 10).await.0.unwrap_err().kind,
+        ErrorKind::ReadOnly
+    );
+    session.set_writable(true).await.unwrap();
+    run(&session, sql, 10).await.0.unwrap();
+    session.set_writable(false).await.unwrap();
+    assert_eq!(
+        run(&session, sql, 10).await.0.unwrap_err().kind,
+        ErrorKind::ReadOnly
+    );
+}
+
+#[tokio::test]
+async fn read_only_connections_cannot_be_made_writable() {
+    let session = connect(Profile {
+        read_only: true,
+        ..profile()
+    })
+    .await;
+    assert_eq!(
+        session.set_writable(true).await.unwrap_err().kind,
+        ErrorKind::ReadOnly
+    );
+}
+
+#[tokio::test]
+async fn wrong_password_is_a_connection_error() {
+    let error = PgSession::connect(profile(), "nope".into())
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(error.kind, ErrorKind::Connection);
+}
+
+#[tokio::test]
+async fn walks_the_object_tree() {
+    let session = connect(profile()).await;
+    let child = |node: NodeRef, label: &'static str| {
+        let session = &session;
+        async move {
+            let nodes = session.children(&node).await.unwrap();
+            let found = nodes.iter().find(|n| n.label.starts_with(label));
+            found
+                .unwrap_or_else(|| panic!("{label} not under {}", node.kind))
+                .node
+                .clone()
+        }
+    };
+    let server = NodeRef {
+        kind: "server".into(),
+        ..Default::default()
+    };
+    let mut node = server;
+    for label in [
+        "Databases",
+        "shop_dev",
+        "Schemas",
+        "public",
+        "Tables",
+        "orders",
+    ] {
+        node = child(node, label).await;
+    }
+    for (folder, expected) in [
+        ("Columns", "customer_id : bigint"),
+        ("Constraints", "orders_pkey"),
+        ("Indexes", "orders_customer_idx"),
+        ("Triggers", "orders_touch_updated"),
+    ] {
+        let at = child(node.clone(), folder).await;
+        child(at, expected).await;
+    }
+    let schema = NodeRef {
+        name: None,
+        kind: "schema".into(),
+        ..node.clone()
+    };
+    for folder in [
+        "Views",
+        "Materialized views",
+        "Functions",
+        "Sequences",
+        "Types",
+    ] {
+        let at = child(schema.clone(), folder).await;
+        assert!(
+            !session.children(&at).await.unwrap().is_empty(),
+            "{folder} is empty"
+        );
+    }
+    assert!(
+        session
+            .completion()
+            .await
+            .unwrap()
+            .iter()
+            .any(|t| t.table == "orders")
+    );
+    assert!(session.estimate_rows("orders").await.unwrap().unwrap() > 0);
+}

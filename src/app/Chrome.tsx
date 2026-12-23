@@ -1,0 +1,88 @@
+import { languages, type Language } from "../i18n";
+import { mascot, themes } from "../theme";
+import { DatabaseSelect } from "./DatabaseSelect";
+import { Icon } from "./icons";
+import { useActive, useApp, useT } from "./store";
+
+const environments = { development: "Development", staging: "Staging", production: "Production" };
+
+export function TopBar() {
+  const t = useT();
+  const theme = useApp((s) => s.theme);
+  const active = useActive();
+  return (
+    <div className="top">
+      <img src={mascot(theme)} alt="" style={{ height: 30, imageRendering: "pixelated" }} />
+      <b style={{ fontSize: 19 }}>teiu studio</b>
+      {active && (
+        <>
+          <span className="mu">/</span>
+          <span>PostgreSQL · {active.name}</span>
+          <span className="mu">/</span>
+          <DatabaseSelect key={active.id} connectionId={active.id} />
+          <span className={`chip ${active.environment === "production" ? "bad" : ""}`}>{t(environments[active.environment])}</span>
+          {active.readOnly && <span className="chip">{t("Read-only connection")}</span>}
+        </>
+      )}
+      <button className="sp find" disabled title={t("Not available yet")} style={{ width: 300, height: 30, border: "1px solid var(--border)", borderRadius: 8, background: "var(--bg)", display: "flex", alignItems: "center", gap: 8, padding: "0 10px", color: "var(--muted)" }}>
+        <Icon name="search" size={14} />
+        {t("Search tables, queries, commands")}
+      </button>
+    </div>
+  );
+}
+
+const tools = [
+  ["terminal", "SQL workspace"], ["bookmark", "Saved queries"], ["history", "History"], ["plan", "Query planner"],
+  ["profiler", "Profiler"], ["diagram", "ER diagram"], ["transfer", "Import and export"], ["backup", "Backup and restore"],
+  ["plug", "AI access (MCP)"], ["settings", "Settings and themes"],
+] as const;
+
+export function Rail() {
+  const t = useT();
+  const show = useApp((s) => s.show);
+  return (
+    <nav className="rail" aria-label="Tools">
+      {tools.map(([icon, label], i) => (
+        <button
+          key={icon}
+          aria-label={t(label)}
+          title={i === 0 ? t(label) : `${t(label)} — ${t("Not available yet")}`}
+          aria-current={i === 0 ? "page" : undefined}
+          disabled={i !== 0}
+          onClick={() => show({ name: "workspace" })}
+          style={icon === "settings" ? { marginTop: "auto" } : undefined}
+        >
+          <Icon name={icon} />
+        </button>
+      ))}
+    </nav>
+  );
+}
+
+export function ThemeSelect() {
+  const t = useT();
+  const { theme, setTheme } = useApp();
+  return (
+    <select aria-label={t("Theme")} value={theme} onChange={(e) => setTheme(e.target.value)}>
+      {themes.map((x) => <option key={x.id} value={x.id}>{t(x.name)}</option>)}
+    </select>
+  );
+}
+
+export function StatusBar() {
+  const t = useT();
+  const { language, setLanguage, activeId, connected, connecting } = useApp();
+  const status = activeId && connected[activeId] ? `● ${t("Connected")}` : connecting ? t("Connecting…") : t("Not connected");
+  return (
+    <div className="status">
+      <span>{status}</span>
+      <span className="sp"><ThemeSelect /></span>
+      <select aria-label={t("Language")} value={language} onChange={(e) => setLanguage(e.target.value as Language)}>
+        {languages.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+      </select>
+      <span>UTF-8</span>
+      <span>teiu studio 0.1</span>
+    </div>
+  );
+}
