@@ -349,8 +349,10 @@ All **Planned**.
 
 ## Settings
 
-Screen `Settings`. **Partial**: theme and language are in the status bar; the screen itself
-is **Planned**. Defaults in bold.
+Screen `Settings`. **Partial**: it opens from the rail and with `⌘/Ctrl ,`. Themes, Language,
+Shortcuts and About are done, and theme and language are also in the status bar. The Editor,
+Connections and safety, and Backups controls are shown disabled, and the editor preview is
+**Planned**. About lists only PostgreSQL, the engine that works. Defaults in bold.
 
 | Section | Setting | Values |
 |---|---|---|
@@ -429,7 +431,7 @@ access. Passwords and connection settings are never exposed.
 | Save query | `S` | Planned |
 | Format query | `Shift F` | Planned |
 | New query tab | `T` | Planned |
-| Settings | `,` | Planned |
+| Settings | `,` | Done |
 
 ## Storage and security
 

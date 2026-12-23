@@ -4,6 +4,7 @@ import { DeleteDialog } from "../features/connections/DeleteDialog";
 import { Welcome } from "../features/connections/Welcome";
 import { Rail, StatusBar, TopBar } from "./Chrome";
 import { screens } from "./screens";
+import { opensSettings } from "./shortcuts";
 import { useApp, useT } from "./store";
 import { TitleBar } from "./TitleBar";
 
@@ -13,6 +14,15 @@ export function App() {
 
   useEffect(() => void load(), [load]);
   useEffect(() => void (document.documentElement.lang = language), [language]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!opensSettings(e)) return;
+      e.preventDefault();
+      useApp.getState().show({ name: "settings" });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   useEffect(() => {
     // Replace the webview's context menu, keeping it where text is edited.
     const block = (e: MouseEvent) => {

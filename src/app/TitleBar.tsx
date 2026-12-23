@@ -1,10 +1,9 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { mascot } from "../theme";
+import { isMac } from "./shortcuts";
 import { useApp } from "./store";
 
 /** macOS draws its own window buttons over the bar; elsewhere we draw the same ones. */
-const isMac = navigator.userAgent.includes("Mac");
-
 export function TitleBar({ title }: { title: string }) {
   const theme = useApp((s) => s.theme);
   return (

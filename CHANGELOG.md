@@ -16,3 +16,5 @@ All notable changes are listed here. The format follows
 - Confirmation of destructive statements and read-only production sessions.
 - Fifteen themes; English (US), Portuguese (Brazil), Spanish and Simplified Chinese.
 - CI, contributor and architecture docs, and the MIT license.
+- Settings screen with theme previews, language, shortcuts and about, opened from the rail or
+  with `⌘/Ctrl ,`.
