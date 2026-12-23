@@ -36,7 +36,7 @@ Progress of teiu studio. `[x]` done, `[ ]` to do.
 - [ ] Backup and restore
 - [ ] Search (`⌘K` / `Ctrl K`)
 - [ ] Settings screen
-- [ ] Format query
+- [x] Format query
 
 ## Phase 3 — More engines
 

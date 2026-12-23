@@ -219,10 +219,13 @@ Screens `Main`, `Autocomplete`, `Running`, `QueryError`, `NoRows`, `Search`.
 
 ### Editor
 
-**Partial**: Format and saving are **Planned**.
+**Partial**: saving is **Planned**.
 
 - Document tabs with a `+` for a new query, line numbers and SQL highlighting.
 - Toolbar: **Format** and **Run**. `⌘/Ctrl Enter` runs the selection, or the whole editor.
+- **Format** (`⌘/Ctrl Shift F`) formats the selection, or the whole editor, as one undoable
+  edit with uppercase keywords. A script that cannot be formatted without changing its meaning
+  stays unchanged.
 - Suggestions show name and type. Arrows choose, Enter or Tab inserts, Esc closes,
   `Ctrl Space` reopens.
 - The divider between editor and results can be dragged or moved with the arrow keys, and
@@ -427,7 +430,7 @@ access. Passwords and connection settings are never exposed.
 | Command search | `K` | Planned |
 | Explain query | `E` | Planned |
 | Save query | `S` | Planned |
-| Format query | `Shift F` | Planned |
+| Format query | `Shift F` | Done |
 | New query tab | `T` | Planned |
 | Settings | `,` | Planned |
 

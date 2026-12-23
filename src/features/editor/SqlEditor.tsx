@@ -8,6 +8,7 @@ import { tags } from "@lezer/highlight";
 import { useEffect, useRef } from "react";
 import { useApp } from "../../app/store";
 import type { TableColumns } from "../../ipc";
+import { formatKey } from "./format";
 
 const highlight = HighlightStyle.define([
   { tag: tags.keyword, color: "var(--accent)", fontWeight: "500" },
@@ -39,7 +40,10 @@ export function SqlEditor({ tables, viewRef }: { tables: TableColumns[]; viewRef
       EditorState.create({
         doc: useApp.getState().tabs.find((t) => t.id === tabId)?.sql ?? "",
         extensions: [
-          Prec.highest(keymap.of([{ key: "Mod-Enter", run: (view) => { void useApp.getState().run(textToRun(view)); return true; } }])),
+          Prec.highest(keymap.of([
+            { key: "Mod-Enter", run: (view) => { void useApp.getState().run(textToRun(view)); return true; } },
+            formatKey,
+          ])),
           lineNumbers(), history(), drawSelection(), highlightSpecialChars(), bracketMatching(), closeBrackets(), autocompletion(),
           keymap.of([...completionKeymap, ...defaultKeymap, ...historyKeymap, indentWithTab]),
           syntaxHighlighting(highlight),
