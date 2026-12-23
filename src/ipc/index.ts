@@ -258,12 +258,31 @@ export interface Backup {
   size: number | null;
   encrypted: boolean;
   check: "verified" | "notVerified" | "failed";
+  /** Made by a schedule, so retention may remove it. */
+  scheduled: boolean;
+}
+
+export interface ScheduleSettings {
+  database: string;
+  repeat: "daily" | "weekly";
+  /** How many scheduled backups are kept; `null` keeps all. */
+  keep: number | null;
+  compress: boolean;
+}
+
+export interface BackupSchedule extends ScheduleSettings {
+  connectionId: string;
+  /** When it was turned on, in milliseconds since the Unix epoch. */
+  since: number;
+  /** When its last backup ended, whether or not it worked. */
+  lastRun: number | null;
 }
 
 export interface BackupList {
   folder: string;
   /** Newest first. */
   backups: Backup[];
+  schedules: BackupSchedule[];
 }
 
 /** A file chosen to be restored. Its path stays on the Rust side. */
@@ -373,4 +392,7 @@ export const api = {
   restoreBackup: (id: string, source: RestoreSource, target: RestoreTarget, encryption: string | null) =>
     invoke<void>("restore_backup", { id, source, target, encryption }),
   cancelBackup: () => invoke<void>("cancel_backup"),
+  /** `null` turns the schedule of the connection off. */
+  setBackupSchedule: (id: string, schedule: ScheduleSettings | null) => invoke<void>("set_backup_schedule", { id, schedule }),
+  runScheduledBackup: (id: string) => invoke<Backup>("run_scheduled_backup", { id }),
 };

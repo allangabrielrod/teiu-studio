@@ -2,18 +2,20 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Backup, Profile } from "../../ipc";
+import type { Backup, BackupSchedule, Profile } from "../../ipc";
 
 const backUp = vi.fn();
 const restoreBackup = vi.fn();
 const listBackups = vi.fn();
 const checkBackupTools = vi.fn();
+const setBackupSchedule = vi.fn();
 vi.mock("../../ipc", () => ({
   api: {
     backUp,
     restoreBackup,
     listBackups,
     checkBackupTools,
+    setBackupSchedule,
     treeChildren: vi.fn(async () => [{ label: "shop" }]),
     completion: vi.fn(async () => []),
     setWritable: vi.fn(),
@@ -35,8 +37,10 @@ const connection: Profile = {
 const production: Profile = { ...connection, environment: "production" };
 const backup: Backup = {
   id: "b", connectionId: "c", database: "shop", contents: "full", createdAt: 0,
-  path: "/b/shop.dump", size: 10, encrypted: false, check: "verified",
+  path: "/b/shop.dump", size: 10, encrypted: false, check: "verified", scheduled: false,
 };
+const schedule: BackupSchedule = { connectionId: "c", database: "shop", repeat: "daily", keep: 7, compress: true, since: 0, lastRun: null };
+const listing = { folder: "/b", backups: [backup], schedules: [] as BackupSchedule[] };
 
 let host: HTMLElement;
 let root: Root;
@@ -51,6 +55,10 @@ const type = (input: HTMLInputElement | HTMLSelectElement, value: string) =>
   });
 const connectTo = (profile: Profile) =>
   useApp.setState({ connections: [profile], activeId: "c", connected: { c: true }, writable: {}, databases: {}, completion: {} });
+const scheduleSelect = (option: string) =>
+  host.querySelector<HTMLOptionElement>(`[aria-label="Schedule"] option[value="${option}"]`)!.closest("select")!;
+const repeat = () => scheduleSelect("weekly");
+const keep = () => scheduleSelect("30");
 const chooseReplace = async () => {
   await click("Restore…");
   const into = [...host.querySelectorAll("select")].find((s) => s.querySelector('option[value="replace"]'))!;
@@ -61,9 +69,10 @@ describe("BackupScreen", () => {
   beforeEach(() => {
     backUp.mockReset().mockResolvedValue(backup);
     restoreBackup.mockReset().mockResolvedValue(undefined);
-    listBackups.mockReset().mockResolvedValue({ folder: "/b", backups: [backup] });
+    listBackups.mockReset().mockResolvedValue(listing);
+    setBackupSchedule.mockReset().mockResolvedValue(undefined);
     checkBackupTools.mockReset().mockResolvedValue(undefined);
-    useBackup.setState({ backups: [], problem: null, running: null, picked: null, failure: null, restored: null });
+    useBackup.setState({ backups: [], schedules: [], problem: null, running: null, picked: null, failure: null, restored: null });
     connectTo(connection);
     host = document.body.appendChild(document.createElement("div"));
     root = createRoot(host);
@@ -108,13 +117,77 @@ describe("BackupScreen", () => {
     expect(button("Back up shop").disabled).toBe(true);
   });
 
-  it("shows the schedule as not available", async () => {
+  it("shows the schedule off until the user turns it on", async () => {
     // Act
     await render();
 
     // Assert
-    const schedule = host.querySelector('[aria-label="Schedule"]')!;
-    expect([...schedule.querySelectorAll("select")].every((s) => s.disabled)).toBe(true);
+    expect(repeat().value).toBe("off");
+  });
+
+  it("turns the schedule on for the current database", async () => {
+    // Arrange
+    await render();
+
+    // Act
+    await type(repeat(), "daily");
+
+    // Assert
+    expect(setBackupSchedule).toHaveBeenCalledWith("c", { database: "shop", repeat: "daily", keep: 7, compress: true });
+  });
+
+  it("saves nothing while the schedule is off", async () => {
+    // Arrange
+    await render();
+
+    // Act
+    await type(keep(), "all");
+
+    // Assert
+    expect(setBackupSchedule).not.toHaveBeenCalled();
+  });
+
+  it("saves what to keep on a schedule that is on", async () => {
+    // Arrange
+    listBackups.mockResolvedValue({ ...listing, schedules: [schedule] });
+    await render();
+
+    // Act
+    await type(keep(), "all");
+
+    // Assert
+    expect(setBackupSchedule).toHaveBeenCalledWith("c", { database: "shop", repeat: "daily", keep: null, compress: true });
+  });
+
+  it("turns the schedule off", async () => {
+    // Arrange
+    listBackups.mockResolvedValue({ ...listing, schedules: [schedule] });
+    await render();
+
+    // Act
+    await type(repeat(), "off");
+
+    // Assert
+    expect(setBackupSchedule).toHaveBeenCalledWith("c", null);
+  });
+
+  it("says that scheduled backups need the app and the computer on", async () => {
+    // Act
+    await render();
+
+    // Assert
+    expect(host.textContent).toContain("Scheduled backups run only while teiu studio and your computer are on.");
+  });
+
+  it("marks the backups made by the schedule", async () => {
+    // Arrange
+    listBackups.mockResolvedValue({ ...listing, backups: [{ ...backup, scheduled: true }] });
+
+    // Act
+    await render();
+
+    // Assert
+    expect(host.querySelector("tbody")!.textContent).toContain("Full · Scheduled");
   });
 
   it("restores into a new database by default", async () => {
@@ -197,7 +270,7 @@ describe("BackupScreen", () => {
 
   it("does not offer a new database for a backup with data only", async () => {
     // Arrange
-    listBackups.mockResolvedValue({ folder: "/b", backups: [{ ...backup, contents: "data" }] });
+    listBackups.mockResolvedValue({ ...listing, backups: [{ ...backup, contents: "data" }] });
     await render();
 
     // Act

@@ -1,7 +1,8 @@
 import { create } from "zustand";
 import { useApp } from "../../app/store";
 import { translate } from "../../i18n";
-import { api, toDbError, type Backup, type BackupContents, type DbError, type RestoreSource, type RestoreTarget } from "../../ipc";
+import { api, toDbError, type Backup, type BackupContents, type BackupSchedule, type DbError, type RestoreSource, type RestoreTarget, type ScheduleSettings } from "../../ipc";
+import { nextRun } from "./schedule";
 
 /** What the user picked to restore. */
 export interface Picked {
@@ -27,6 +28,7 @@ interface BackupState {
   folder: string;
   /** Newest first. */
   backups: Backup[];
+  schedules: BackupSchedule[];
   /** Why this computer cannot back up or restore the connected server. */
   problem: DbError | null;
   running: "backup" | "restore" | null;
@@ -47,6 +49,10 @@ interface BackupState {
   chooseFile(connectionId: string, database: string): Promise<void>;
   restore(target: RestoreTarget, encryption: string | null): Promise<void>;
   cancel(): Promise<void>;
+  /** `null` turns the schedule of the connection off. */
+  saveSchedule(connectionId: string, schedule: ScheduleSettings | null): Promise<void>;
+  /** Makes the scheduled backups that are due, one after the other. */
+  runDue(now?: number): Promise<void>;
 }
 
 export const useBackup = create<BackupState>()((set, get) => {
@@ -59,9 +65,31 @@ export const useBackup = create<BackupState>()((set, get) => {
   const start = (running: "backup" | "restore", runningOn: string) =>
     set({ running, runningOn, startedAt: performance.now(), failure: null, restored: null });
 
+  let checking = false;
+  const runScheduled = async ({ connectionId }: BackupSchedule) => {
+    const { connections, language } = useApp.getState();
+    const name = connections.find((c) => c.id === connectionId)?.name ?? "";
+    const tell = (message: string) => useApp.getState().notify(translate(language, message, name));
+    // It has a session of its own, so no connection is kept from being closed as idle.
+    set({ running: "backup", runningOn: null, startedAt: performance.now() });
+    try {
+      const backup = await api.runScheduledBackup(connectionId);
+      tell(backup.check === "failed" ? "The scheduled backup of {0} failed its check" : "Scheduled backup of {0} saved");
+    } catch (error) {
+      const { kind } = toDbError(error);
+      if (kind === "cancelled") tell("Backup cancelled");
+      // Something else is running; it is asked for again at the next check.
+      else if (kind !== "busy") tell("The scheduled backup of {0} failed");
+    } finally {
+      set({ running: null });
+      await get().load();
+    }
+  };
+
   return {
     folder: "",
     backups: [],
+    schedules: [],
     problem: null,
     running: null,
     runningOn: null,
@@ -136,6 +164,26 @@ export const useBackup = create<BackupState>()((set, get) => {
     },
     async cancel() {
       await api.cancelBackup().catch(report);
+    },
+    async saveSchedule(connectionId, schedule) {
+      try {
+        await api.setBackupSchedule(connectionId, schedule);
+      } catch (error) {
+        report(error);
+      }
+      await get().load();
+    },
+    async runDue(now = Date.now()) {
+      if (checking || get().running) return;
+      checking = true;
+      try {
+        await get().load();
+        for (const schedule of get().schedules) {
+          if (!get().running && now >= nextRun(schedule)) await runScheduled(schedule);
+        }
+      } finally {
+        checking = false;
+      }
     },
   };
 });

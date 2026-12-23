@@ -113,6 +113,11 @@ variables are removed, so they cannot redirect the connection.
 The tools connect on their own, not through the app's session, so `restore` checks that the
 session can write and that a replacement was confirmed.
 
+Schedules are kept in `backup_schedules.json`. The interface checks every minute whether one
+is due, since it knows the local time, and asks `run_scheduled_backup`, which opens a session
+of its own with the stored password. Retention happens in `backup/schedule.rs` and removes
+only files that `backups.json` lists as scheduled and whose size is still the one written.
+
 `cargo test` runs the tools of the sample database's container through `dev/pg-tools`, so no
 client has to be installed and its version matches the server.
 

@@ -1,7 +1,8 @@
 /**
  * Editor, safety and backup preferences, kept on this computer. A control in Settings stays
  * disabled until the feature behind it works. The confirmation of destructive statements, the
- * read-only default of production and the review of table edits are not preferences.
+ * read-only default of production and the review of table edits are not preferences, and
+ * neither are a backup's verification and its schedule, which each connection has its own.
  */
 import { create } from "zustand";
 
@@ -19,11 +20,9 @@ export interface Preferences {
   queryTimeout: number | null;
   /** In minutes; `null` is never. */
   idleDisconnect: number | null;
-  backupSchedule: "off" | "daily" | "weekly";
-  /** `null` keeps all. */
+  /** For a new schedule; `null` keeps all. */
   backupsToKeep: number | null;
   compressBackups: boolean;
-  verifyBackups: boolean;
   encryptBackups: boolean;
 }
 
@@ -36,10 +35,8 @@ export const defaults: Preferences = {
   rowLimit: 1000,
   queryTimeout: 30,
   idleDisconnect: 30,
-  backupSchedule: "daily",
   backupsToKeep: 7,
   compressBackups: true,
-  verifyBackups: true,
   encryptBackups: false,
 };
 

@@ -8,6 +8,9 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- Scheduled backups for each connection, daily or weekly at 02:00 while the app is open, off
+  until turned on, with removal of old scheduled backups (the last 7, 30 or all are kept). The
+  backup defaults in Settings now work.
 - Profiler: queries per minute, mean latency, slow queries, connections, a latency chart,
   session recording and the slowest queries, from `pg_stat_statements`.
 - Profile tab next to the results, with the timing of the last run.

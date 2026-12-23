@@ -9,6 +9,7 @@ use tauri::{AppHandle, Emitter, Manager, State, Window};
 use tauri_plugin_dialog::DialogExt;
 use tokio::sync::{Mutex, oneshot, watch};
 
+use crate::backup_commands::BackupState;
 use crate::drivers::postgres::PgSession;
 use crate::drivers::{
     Change, ColumnDefinition, DbError, ErrorKind, Node, NodeRef, Profile, QueryEvent, Result,
@@ -143,7 +144,12 @@ pub async fn duplicate_connection(state: State<'_, AppState>, id: String) -> Res
 }
 
 #[tauri::command]
-pub async fn delete_connection(state: State<'_, AppState>, id: String) -> Result<()> {
+pub async fn delete_connection(
+    state: State<'_, AppState>,
+    backups: State<'_, BackupState>,
+    id: String,
+) -> Result<()> {
+    backups.forget(&id)?;
     state.sessions.lock().await.remove(&id);
     store::set_password(&id, "")?;
     state.store.remove(&id)

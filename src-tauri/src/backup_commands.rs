@@ -10,7 +10,9 @@ use tauri::{AppHandle, State};
 use tauri_plugin_dialog::DialogExt;
 use tokio::sync::{oneshot, watch};
 
-use crate::backup::{self, Backup, Backups, Contents, Job, Restore, Target};
+use crate::backup::{
+    self, Backup, Backups, Contents, Job, Restore, Schedule, ScheduleSettings, Target,
+};
 use crate::commands::AppState;
 use crate::drivers::{DbError, ErrorKind, Result};
 use crate::store;
@@ -24,6 +26,11 @@ pub struct BackupState {
 }
 
 impl BackupState {
+    /// Turns off the schedule of a connection that is being deleted.
+    pub fn forget(&self, connection_id: &str) -> Result<()> {
+        self.backups.set_schedule(connection_id, None)
+    }
+
     pub fn new(backups: Backups) -> Self {
         Self {
             backups,
@@ -55,6 +62,7 @@ pub struct BackupList {
     folder: String,
     /// Newest first.
     backups: Vec<Backup>,
+    schedules: Vec<Schedule>,
 }
 
 #[tauri::command]
@@ -62,7 +70,40 @@ pub fn list_backups(state: State<'_, BackupState>) -> Result<BackupList> {
     Ok(BackupList {
         folder: state.backups.folder()?.display().to_string(),
         backups: state.backups.list()?,
+        schedules: state.backups.schedules()?,
     })
+}
+
+/// `None` turns the schedule of the connection off.
+#[tauri::command]
+pub fn set_backup_schedule(
+    state: State<'_, BackupState>,
+    id: String,
+    schedule: Option<ScheduleSettings>,
+) -> Result<()> {
+    state.backups.set_schedule(&id, schedule)
+}
+
+/// Makes the scheduled backup of a connection, which the interface asks for when
+/// it is due. The password comes from the system password store only.
+#[tauri::command]
+pub async fn run_scheduled_backup(
+    app_state: State<'_, AppState>,
+    state: State<'_, BackupState>,
+    id: String,
+) -> Result<Backup> {
+    let profile = app_state.store.get(&id)?;
+    let cancel = state.start().await?;
+    let result = backup::run_scheduled(
+        &state.backups,
+        &profile,
+        store::password(&id),
+        &backup::system_dirs(),
+        cancel,
+    )
+    .await;
+    state.finish().await;
+    result
 }
 
 /// Asks for the folder backups are saved in; `None` if the dialog was dismissed.
@@ -113,6 +154,7 @@ pub async fn back_up(
         contents,
         compress,
         encryption: encryption.as_deref().filter(|p| !p.is_empty()),
+        scheduled: false,
     };
     let cancel = state.start().await?;
     let dirs = backup::system_dirs();

@@ -84,6 +84,15 @@ describe("Settings", () => {
     expect(buttons(html).filter((b) => !b.includes("disabled"))).toHaveLength(7);
   });
 
+  it("does not let the verification of backups be switched off", () => {
+    // Act
+    const html = render("backups");
+
+    // Assert
+    const verify = buttons(html).filter((b) => b.includes('aria-label="Verify after backing up"'));
+    expect(verify).toEqual([expect.stringMatching(/aria-checked="true".*disabled/)]);
+  });
+
   it("lists every shortcut as working", () => {
     // Act
     const html = render("shortcuts");

@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import { useActive, useApp, useDatabaseName, useT } from "../../app/store";
-import { api, type BackupContents, type DbError } from "../../ipc";
+import { api, type BackupContents, type DbError, type ScheduleSettings } from "../../ipc";
+import { usePreferences } from "../settings/preferences";
 import { Waiting } from "../transfer/Waiting";
 import { contentsNames, fileSize, useBackup, when } from "./backup";
 import { RestorePanel } from "./RestorePanel";
+import { nextRun } from "./schedule";
 
 const checks = { verified: "verified", notVerified: "not verified", failed: "failed" };
 
@@ -33,7 +35,7 @@ export function BackupScreen() {
       {connected && problem && <Problem error={problem} />}
       <div style={{ display: "flex", gap: 10, flex: "none" }}>
         <BackUpPanel key={id} databases={databases} />
-        <SchedulePanel />
+        <SchedulePanel key={id} databases={databases} />
       </div>
       <BackupList />
       {picked && picked.connectionId === id && <RestorePanel key={JSON.stringify(picked.source)} picked={picked} databases={databases} />}
@@ -69,8 +71,8 @@ function BackUpPanel({ databases }: { databases: string[] }) {
   const { folder, running } = useBackup();
   const [picked, setPicked] = useState<string | null>(null);
   const [contents, setContents] = useState<BackupContents>("full");
-  const [compress, setCompress] = useState(true);
-  const [encrypt, setEncrypt] = useState(false);
+  const [compress, setCompress] = useState(() => usePreferences.getState().values.compressBackups);
+  const [encrypt, setEncrypt] = useState(() => usePreferences.getState().values.encryptBackups);
   const [password, setPassword] = useState("");
   const [repeated, setRepeated] = useState("");
   const database = picked && databases.includes(picked) ? picked : current;
@@ -138,23 +140,62 @@ function BackUpPanel({ databases }: { databases: string[] }) {
   );
 }
 
-/** Scheduling does not exist yet, so its controls are shown disabled. */
-function SchedulePanel() {
+function SchedulePanel({ databases }: { databases: string[] }) {
   const t = useT();
+  const active = useActive();
+  const language = useApp((s) => s.language);
+  const current = useDatabaseName();
+  const saved = useBackup((s) => s.schedules.find((x) => x.connectionId === active?.id));
+  const defaults = usePreferences((s) => s.values);
+  /** What is chosen while the schedule is off. */
+  const [draft, setDraft] = useState<Partial<ScheduleSettings>>({});
+  const database = saved?.database ?? draft.database ?? current;
+  const keep = saved ? saved.keep : draft.keep !== undefined ? draft.keep : defaults.backupsToKeep;
+
+  const change = (chosen: Partial<ScheduleSettings>, repeat = saved?.repeat) => {
+    setDraft({ ...draft, ...chosen });
+    if (!repeat) return;
+    const compress = saved?.compress ?? defaults.compressBackups;
+    void useBackup.getState().saveSchedule(active!.id, { database, keep, repeat, compress, ...chosen });
+  };
+  const repeat = (value: string) => {
+    if (value !== "off") return change({}, value as ScheduleSettings["repeat"]);
+    setDraft({ database, keep });
+    void useBackup.getState().saveSchedule(active!.id, null);
+  };
+
   return (
     <section className="panel" style={{ width: 360, flexShrink: 0 }} aria-label={t("Schedule")}>
-      <div className="bar"><b>{t("Schedule")}</b><span className="chip sp">{t("Off")}</span></div>
+      <div className="bar"><b>{t("Schedule")}</b><span className={`chip sp ${saved ? "on" : ""}`}>{t(saved ? "On" : "Off")}</span></div>
       <div style={{ padding: 14, display: "flex", flexDirection: "column", gap: 12 }}>
         <label className="field">
           {t("Repeat")}
-          <select disabled><option>{t("Off")}</option></select>
+          <select value={saved?.repeat ?? "off"} disabled={!active} onChange={(e) => repeat(e.target.value)}>
+            <option value="off">{t("Off")}</option>
+            <option value="daily">{t("Every day at 02:00")}</option>
+            <option value="weekly">{t("Every week")}</option>
+          </select>
+        </label>
+        <label className="field">
+          {t("Database to back up")}
+          <select value={database} disabled={!active} onChange={(e) => change({ database: e.target.value })}>
+            {!databases.includes(database) && <option value={database}>{database}</option>}
+            {databases.map((name) => <option key={name} value={name}>{name}</option>)}
+          </select>
         </label>
         <label className="field">
           {t("Keep")}
-          <select disabled><option>{t("Last 7 backups")}</option></select>
+          <select value={keep ?? "all"} disabled={!active} onChange={(e) => change({ keep: e.target.value === "all" ? null : Number(e.target.value) })}>
+            <option value="7">{t("Last 7 backups")}</option>
+            <option value="30">{t("Last 30 backups")}</option>
+            <option value="all">{t("All backups")}</option>
+          </select>
         </label>
-        <div className="mu">{t("Not available yet")}</div>
+        {saved && <div>{t("Next backup: {0}", when(language, nextRun(saved)))}</div>}
         <div className="mu">{t("Scheduled backups run only while teiu studio and your computer are on.")}</div>
+        <div className="mu">{t("A missed backup runs once, when teiu studio is next open.")}</div>
+        <div className="mu">{t("Scheduled backups are not encrypted, because teiu studio keeps no backup password.")}</div>
+        <div className="mu">{t("Only backups made by the schedule are removed.")}</div>
       </div>
     </section>
   );
@@ -187,7 +228,7 @@ function BackupList() {
               <tr key={b.id}>
                 <td title={b.path}>{when(language, b.createdAt)}</td>
                 <td>{b.database}</td>
-                <td>{t(b.contents === "full" ? "Full" : contentsNames[b.contents])}</td>
+                <td>{t(b.contents === "full" ? "Full" : contentsNames[b.contents])}{b.scheduled && ` · ${t("Scheduled")}`}</td>
                 <td>{b.size === null ? "—" : fileSize(b.size)}</td>
                 <td><span className={`chip ${b.check === "verified" ? "on" : b.check === "failed" ? "bad" : ""}`}>{t(checks[b.check])}</span></td>
                 <td>

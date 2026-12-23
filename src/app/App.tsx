@@ -7,6 +7,7 @@ import { SaveDialog } from "../features/saved/SaveDialog";
 import { CommandSearch } from "../features/search/CommandSearch";
 import { Rail, StatusBar, TopBar } from "./Chrome";
 import { useIdleDisconnect } from "./idle";
+import { useScheduledBackups } from "../features/backup/schedule";
 import { isMac } from "./platform";
 import { screens } from "./screens";
 import { opensNewTab, opensSearch, opensSettings, savesQuery } from "./shortcuts";
@@ -20,6 +21,7 @@ export function App() {
 
   useEffect(() => void load(), [load]);
   useIdleDisconnect();
+  useScheduledBackups(loaded);
   useEffect(() => void (document.documentElement.lang = language), [language]);
   useEffect(() => void showThemeIcon(theme), [theme]);
   useEffect(() => {
