@@ -4,6 +4,7 @@
  * waiting to be saved. Rust has the last word: it keeps a session with an open transaction.
  */
 import { useEffect } from "react";
+import { useBackup } from "../features/backup/backup";
 import { usePreferences } from "../features/settings/preferences";
 import { useTables } from "../features/table/store";
 import { useApp } from "./store";
@@ -19,6 +20,7 @@ function busy(id: string) {
   const running = [...Object.values(runs), ...Object.values(plans)].some(
     (r) => r.connectionId === id && (r.status === "running" || r.status === "confirm"),
   );
+  if (useBackup.getState().runningOn === id) return true;
   return running || Object.entries(useTables.getState().tables).some(
     ([key, table]) =>
       JSON.parse(key)[0] === id &&

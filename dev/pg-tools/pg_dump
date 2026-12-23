@@ -1,0 +1,11 @@
+#!/bin/sh
+# For `cargo test`: runs the client tool of the same name inside the sample
+# database's container, so no PostgreSQL client has to be installed.
+# The port published on this computer is 5432 inside the container.
+for arg in "$@"; do
+  shift
+  case $arg in --port=55432) arg=--port=5432 ;; esac
+  set -- "$@" "$arg"
+done
+exec docker compose -f "$(dirname "$0")/../docker-compose.yml" exec -T \
+  -e PGPASSWORD -e PGSSLMODE postgres "$(basename "$0")" "$@"

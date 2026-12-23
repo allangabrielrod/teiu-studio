@@ -276,6 +276,17 @@ impl PgSession {
         Ok(())
     }
 
+    /// Runs a command on a session of its own, outside any transaction.
+    async fn on_server(&self, sql: &str) -> Result<()> {
+        self.check_writable()?;
+        let database = &self.profile.database;
+        let client = open(&self.profile, &self.password, database, &self.tls).await?;
+        client
+            .batch_execute(sql)
+            .await
+            .map_err(|e| db_error(e, sql))
+    }
+
     /// Whether the editor's session is outside any transaction, as the server
     /// sees it. Asked on another session, so it cannot disturb that one. `false`
     /// when it cannot be told.
@@ -1215,6 +1226,32 @@ impl Session for PgSession {
             error
         })?;
         Ok(done)
+    }
+
+    async fn server_version(&self) -> Result<u32> {
+        let sql = "SELECT current_setting('server_version_num')::int / 10000";
+        let row = self.meta(None).await?.query_one(sql, &[]).await;
+        let major: i32 = row.map_err(|e| db_error(e, sql))?.get(0);
+        u32::try_from(major).map_err(DbError::other)
+    }
+
+    fn writable(&self) -> bool {
+        self.writable.load(Ordering::SeqCst)
+    }
+
+    async fn create_database(&self, name: &str) -> Result<()> {
+        // `template0` has nothing that a backup could collide with.
+        let sql = format!(
+            "CREATE DATABASE {} TEMPLATE template0",
+            quote_identifier(name)
+        );
+        self.on_server(&sql).await
+    }
+
+    async fn drop_database(&self, name: &str) -> Result<()> {
+        self.meta.lock().await.remove(name);
+        let sql = format!("DROP DATABASE {} WITH (FORCE)", quote_identifier(name));
+        self.on_server(&sql).await
     }
 }
 

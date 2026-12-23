@@ -1,4 +1,6 @@
 mod app_icon;
+mod backup;
+mod backup_commands;
 mod commands;
 pub mod drivers;
 pub mod export;
@@ -19,6 +21,15 @@ pub fn run() {
         .setup(|app| {
             let dir = app.path().app_config_dir()?;
             let history = history::History::new(dir.clone());
+            // Some Linux desktops define no documents folder.
+            let documents = app
+                .path()
+                .document_dir()
+                .or_else(|_| app.path().home_dir())?;
+            app.manage(backup_commands::BackupState::new(backup::Backups::new(
+                dir.clone(),
+                documents.join("teiu studio").join("backups"),
+            )));
             app.manage(saved::SavedQueries::new(dir.clone()));
             app.manage(commands::AppState::new(store::Store::new(dir), history));
             Ok(())
@@ -65,6 +76,13 @@ pub fn run() {
             commands::choose_import_file,
             commands::import_file,
             commands::cancel_import,
+            backup_commands::list_backups,
+            backup_commands::choose_backup_folder,
+            backup_commands::check_backup_tools,
+            backup_commands::back_up,
+            backup_commands::choose_restore_file,
+            backup_commands::restore_backup,
+            backup_commands::cancel_backup,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

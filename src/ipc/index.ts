@@ -244,6 +244,42 @@ export interface SchemaDiagram {
   relations: DiagramRelation[];
 }
 
+export type BackupContents = "full" | "schema" | "data";
+
+export interface Backup {
+  id: string;
+  connectionId: string;
+  database: string;
+  contents: BackupContents;
+  /** Milliseconds since the Unix epoch. */
+  createdAt: number;
+  /** Empty when the backup failed and left no file. */
+  path: string;
+  size: number | null;
+  encrypted: boolean;
+  check: "verified" | "notVerified" | "failed";
+}
+
+export interface BackupList {
+  folder: string;
+  /** Newest first. */
+  backups: Backup[];
+}
+
+/** A file chosen to be restored. Its path stays on the Rust side. */
+export interface RestoreFile {
+  token: string;
+  name: string;
+  encrypted: boolean;
+}
+
+export type RestoreSource = { kind: "backup"; id: string } | { kind: "file"; token: string };
+
+export type RestoreTarget =
+  | { kind: "new"; database: string }
+  /** `confirmation` is the connection name the user typed, which production needs. */
+  | { kind: "replace"; database: string; confirmation: string | null };
+
 export function toDbError(error: unknown): DbError {
   if (typeof error === "object" && error !== null && "kind" in error) return error as DbError;
   return { kind: "other", message: String(error), detail: null, hint: null, line: null };
@@ -324,4 +360,17 @@ export const api = {
     invoke<void>("add_column", { id, table, column }),
   /** Changes the window or dock icon until the app quits. */
   setAppIcon: (png: Uint8Array) => invoke<void>("set_app_icon", { png: Array.from(png) }),
+  listBackups: () => invoke<BackupList>("list_backups"),
+  /** Resolves with `null` when the dialog is dismissed. */
+  chooseBackupFolder: () => invoke<string | null>("choose_backup_folder"),
+  /** Fails when the client tools for the server are missing or too old. */
+  checkBackupTools: (id: string) => invoke<void>("check_backup_tools", { id }),
+  /** `encryption` is the password that encrypts the file. */
+  backUp: (id: string, database: string, contents: BackupContents, compress: boolean, encryption: string | null) =>
+    invoke<Backup>("back_up", { id, database, contents, compress, encryption }),
+  /** Resolves with `null` when the dialog is dismissed. */
+  chooseRestoreFile: () => invoke<RestoreFile | null>("choose_restore_file"),
+  restoreBackup: (id: string, source: RestoreSource, target: RestoreTarget, encryption: string | null) =>
+    invoke<void>("restore_backup", { id, source, target, encryption }),
+  cancelBackup: () => invoke<void>("cancel_backup"),
 };

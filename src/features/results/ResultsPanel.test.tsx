@@ -47,6 +47,43 @@ it("shows what to check under a failed connection", async () => {
   expect(document.body.textContent).toContain("Verifique o nome do servidor.");
 });
 
+async function renderAffected(destructive: boolean) {
+  const run = { ...startRun(1, "a", "DELETE FROM t", 0), status: "done" as const, affected: 3, destructive };
+  useApp.setState({ activeId: "a", connected: { a: true }, connectError: null, tabId: 1, runs: { 1: run }, language: "en-US" });
+  const host = document.body.appendChild(document.createElement("div"));
+  await act(async () => createRoot(host).render(<ResultsPanel mode="split" setMode={() => {}} />));
+  return host;
+}
+
+const openBackups = (host: HTMLElement) => [...host.querySelectorAll("button")].find((b) => b.textContent === "Open backups");
+
+it("offers the backups after a confirmed destructive statement", async () => {
+  // Act
+  const host = await renderAffected(true);
+
+  // Assert
+  expect(openBackups(host)).toBeDefined();
+});
+
+it("does not offer the backups after an ordinary write", async () => {
+  // Act
+  const host = await renderAffected(false);
+
+  // Assert
+  expect(openBackups(host)).toBeUndefined();
+});
+
+it("opens the backup screen from the offer", async () => {
+  // Arrange
+  const host = await renderAffected(true);
+
+  // Act
+  await act(async () => openBackups(host)!.click());
+
+  // Assert
+  expect(useApp.getState().screen).toEqual({ name: "backup" });
+});
+
 it("says when the query timeout cancelled a query", async () => {
   // Arrange
   const error = { kind: "cancelled", message: "ERROR", detail: null, hint: "It ran longer than the query timeout in Settings.", line: null };
