@@ -99,6 +99,28 @@ export type ExplainOutcome =
   | { status: "done"; plan: unknown }
   | { status: "needsConfirmation"; risks: Risk[] };
 
+/** What one statement has cost since the server's statistics were reset. */
+export interface StatementStats {
+  id: string;
+  calls: number;
+  totalMs: number;
+  maxMs: number;
+  rows: number;
+  query: string;
+}
+
+export type StatsSnapshot =
+  | { status: "notInstalled" }
+  | { status: "notLoaded" }
+  | {
+      status: "ready";
+      statements: StatementStats[];
+      /** Statements this role is not allowed to read. */
+      hidden: number;
+      connections: number;
+      maxConnections: number;
+    };
+
 export interface NodeRef {
   kind: string;
   database?: string | null;
@@ -257,16 +279,19 @@ export const api = {
   deleteConnection: (id: string) => invoke<void>("delete_connection", { id }),
   connect: (id: string, database: string | null = null) => invoke<void>("connect", { id, database }),
   disconnect: (id: string) => invoke<void>("disconnect", { id }),
+  /** Closes only if no work would be lost. Resolves with whether it closed. */
+  disconnectIfIdle: (id: string) => invoke<boolean>("disconnect_if_idle", { id }),
   treeChildren: (id: string, node: NodeRef) => invoke<TreeNode[]>("tree_children", { id, node }),
   completion: (id: string) => invoke<TableColumns[]>("completion", { id }),
-  runQuery(id: string, sql: string, limit: number, confirmed: boolean, onEvent: (e: QueryEvent) => void) {
+  /** `timeout` is in seconds; `null` leaves the server's own. */
+  runQuery(id: string, sql: string, limit: number, confirmed: boolean, timeout: number | null, onEvent: (e: QueryEvent) => void) {
     const events = new Channel<QueryEvent>();
     events.onmessage = onEvent;
-    return invoke<RunOutcome>("run_query", { id, sql, limit, confirmed, events });
+    return invoke<RunOutcome>("run_query", { id, sql, limit, confirmed, timeout, events });
   },
   /** Runs `EXPLAIN ANALYZE`, which executes the statement. */
-  explainQuery: (id: string, sql: string, confirmed: boolean) =>
-    invoke<ExplainOutcome>("explain_query", { id, sql, confirmed }),
+  explainQuery: (id: string, sql: string, confirmed: boolean, timeout: number | null) =>
+    invoke<ExplainOutcome>("explain_query", { id, sql, confirmed, timeout }),
   /** Resolves with `null` when the save dialog is dismissed. `onStart` runs once it has closed. */
   exportData(id: string, source: ExportSource, options: ExportOptions, onStart: () => void) {
     const started = new Channel<boolean>();
@@ -288,6 +313,8 @@ export const api = {
     ]);
     return () => void listeners.then((stop) => stop.forEach((unlisten) => unlisten()));
   },
+  /** Reads the server's statement statistics. */
+  profileSnapshot: (id: string) => invoke<StatsSnapshot>("profile_snapshot", { id }),
   cancelQuery: (id: string) => invoke<void>("cancel_query", { id }),
   setWritable: (id: string, writable: boolean) => invoke<void>("set_writable", { id, writable }),
   /** Newest first. */
@@ -314,4 +341,6 @@ export const api = {
     invoke<string>("preview_add_column", { id, table, column }),
   addColumn: (id: string, table: TableRef, column: ColumnDefinition) =>
     invoke<void>("add_column", { id, table, column }),
+  /** Changes the window or dock icon until the app quits. */
+  setAppIcon: (png: Uint8Array) => invoke<void>("set_app_icon", { png: Array.from(png) }),
 };

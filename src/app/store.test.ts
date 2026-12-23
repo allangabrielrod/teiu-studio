@@ -2,13 +2,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const connect = vi.fn();
 const trustHostKey = vi.fn();
+const disconnectIfIdle = vi.fn();
 const explainQuery = vi.fn();
 const clearHistory = vi.fn(async () => {});
 const runQuery = vi.fn(async () => ({ status: "done" }));
 const saveQuery = vi.fn();
 const markSavedRun = vi.fn(async () => {});
 vi.mock("../ipc", () => ({
-  api: { connect, trustHostKey, disconnect: vi.fn(async () => {}), explainQuery, clearHistory, runQuery, saveQuery, markSavedRun, completion: vi.fn(async () => []) },
+  api: { connect, trustHostKey, disconnectIfIdle, disconnect: vi.fn(async () => {}), explainQuery, clearHistory, runQuery, saveQuery, markSavedRun, completion: vi.fn(async () => []) },
   toDbError: (e: unknown) => ({ kind: "connection", message: String(e) }),
 }));
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
@@ -83,7 +84,7 @@ describe("run", () => {
     await useApp.getState().run("select 1");
 
     // Assert
-    expect(runQuery).toHaveBeenCalledWith("a", "select 1", 100, false, expect.any(Function));
+    expect(runQuery).toHaveBeenCalledWith("a", "select 1", 100, false, 30, expect.any(Function));
   });
 
   it("sends the SQL as written", async () => {
@@ -91,7 +92,7 @@ describe("run", () => {
     await useApp.getState().run("select * from orders");
 
     // Assert
-    expect(runQuery).toHaveBeenCalledWith("a", "select * from orders", 1000, false, expect.any(Function));
+    expect(runQuery).toHaveBeenCalledWith("a", "select * from orders", 1000, false, 30, expect.any(Function));
   });
 });
 
@@ -120,7 +121,7 @@ describe("explain", () => {
     await useApp.getState().explain("delete from t");
 
     // Assert
-    expect(explainQuery).toHaveBeenCalledWith("a", "delete from t", false);
+    expect(explainQuery).toHaveBeenCalledWith("a", "delete from t", false, 30);
   });
 
   it("does not start while another statement of the connection runs", async () => {
@@ -184,6 +185,21 @@ it("announces a history change after a run", async () => {
 
   // Assert
   expect(useApp.getState().historyVersion).toBe(1);
+});
+
+it("keeps how long the first result took", async () => {
+  // Arrange
+  useApp.setState({ activeId: "a", connected: { a: true }, runs: {}, plans: {}, tabId: 1 });
+  runQuery.mockImplementationOnce(async (...args: unknown[]) => {
+    (args[5] as (event: unknown) => void)({ type: "columns", names: ["n"] });
+    return { status: "done" };
+  });
+
+  // Act
+  await useApp.getState().run("SELECT 1");
+
+  // Assert
+  expect(useApp.getState().runs[1].firstMs).toEqual(expect.any(Number));
 });
 
 it("announces a history change after clearing it", async () => {
@@ -305,5 +321,61 @@ describe("saved queries", () => {
 
     // Assert
     expect(markSavedRun).not.toHaveBeenCalled();
+  });
+});
+
+describe("the query timeout", () => {
+  it("is sent with each run", async () => {
+    // Arrange
+    runQuery.mockClear();
+    useApp.setState({ activeId: "a", connected: { a: true }, runs: {}, plans: {}, tabId: 1 });
+
+    // Act
+    await useApp.getState().run("select 1");
+
+    // Assert
+    expect(runQuery).toHaveBeenCalledWith("a", "select 1", expect.any(Number), false, 30, expect.any(Function));
+  });
+});
+
+describe("disconnectIdle", () => {
+  const run = { seq: 1, connectionId: "a", status: "done" };
+
+  beforeEach(() => {
+    disconnectIfIdle.mockReset();
+    useApp.setState({ connections: [], connected: { a: true }, writable: { a: true }, runs: { 1: run as never } });
+  });
+
+  it("drops the session that Rust closed", async () => {
+    // Arrange
+    disconnectIfIdle.mockResolvedValue(true);
+
+    // Act
+    await useApp.getState().disconnectIdle("a");
+
+    // Assert
+    expect(useApp.getState().connected).toEqual({});
+  });
+
+  it("keeps the results on screen", async () => {
+    // Arrange
+    disconnectIfIdle.mockResolvedValue(true);
+
+    // Act
+    await useApp.getState().disconnectIdle("a");
+
+    // Assert
+    expect(useApp.getState().runs).toEqual({ 1: run });
+  });
+
+  it("stays connected when Rust keeps the session", async () => {
+    // Arrange
+    disconnectIfIdle.mockResolvedValue(false);
+
+    // Act
+    await useApp.getState().disconnectIdle("a");
+
+    // Assert
+    expect(useApp.getState().connected).toEqual({ a: true });
   });
 });

@@ -1,3 +1,4 @@
+mod app_icon;
 mod commands;
 pub mod drivers;
 pub mod export;
@@ -40,10 +41,12 @@ pub fn run() {
             commands::delete_connection,
             commands::connect,
             commands::disconnect,
+            commands::disconnect_if_idle,
             commands::tree_children,
             commands::completion,
             commands::run_query,
             commands::explain_query,
+            commands::profile_snapshot,
             commands::cancel_query,
             commands::set_writable,
             commands::list_history,
@@ -60,6 +63,7 @@ pub fn run() {
             commands::export_diagram,
             commands::preview_add_column,
             commands::add_column,
+            app_icon::set_app_icon,
             commands::export_data,
             commands::cancel_export,
             commands::choose_import_file,

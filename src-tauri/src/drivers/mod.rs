@@ -3,6 +3,7 @@
 pub mod postgres;
 mod postgres_diagram;
 mod postgres_edit;
+mod postgres_profile;
 mod postgres_structure;
 
 use async_trait::async_trait;
@@ -275,6 +276,40 @@ pub struct ColumnDefinition {
     pub default: Option<String>,
 }
 
+/// What one statement has cost since the server's statistics were reset.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StatementStats {
+    /// The server's query id. A number too large for the interface, so text.
+    pub id: String,
+    pub calls: i64,
+    pub total_ms: f64,
+    pub max_ms: f64,
+    pub rows: i64,
+    pub query: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(
+    tag = "status",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum StatsSnapshot {
+    /// The database does not have the statistics extension.
+    NotInstalled,
+    /// It has, but the server did not load the library.
+    NotLoaded,
+    Ready {
+        statements: Vec<StatementStats>,
+        /// Statements this role is not allowed to read.
+        hidden: i64,
+        /// In use on the whole server.
+        connections: i64,
+        max_connections: i64,
+    },
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiagramColumn {
@@ -319,8 +354,16 @@ pub trait Session: Send + Sync {
     /// Runs one statement under `EXPLAIN ANALYZE` and returns the plan as JSON.
     /// It executes the statement, and must refuse a script with more than one.
     async fn explain(&self, sql: &str) -> Result<serde_json::Value>;
+    /// The statement statistics of the database the session is on.
+    async fn statement_stats(&self) -> Result<StatsSnapshot>;
     async fn cancel(&self) -> Result<()>;
     async fn set_writable(&self, writable: bool) -> Result<()>;
+    /// Limits how long the statements of `execute` and `explain` may take;
+    /// `None` leaves the server's own limit. It waits until no transaction is open.
+    async fn set_query_timeout(&self, seconds: Option<u32>) -> Result<()>;
+    /// Whether dropping the session loses no work: nothing runs in the editor and
+    /// no transaction is open.
+    async fn can_close(&self) -> bool;
     /// The planner's row estimate for a table, if it has one.
     async fn estimate_rows(&self, table: &str) -> Result<Option<i64>>;
     async fn completion(&self) -> Result<Vec<TableColumns>>;

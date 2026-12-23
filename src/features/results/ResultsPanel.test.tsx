@@ -9,6 +9,26 @@ vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 
 const { useApp } = await import("../../app/store");
 const { ResultsPanel } = await import("./ResultsPanel");
+const { startRun } = await import("./run");
+
+it("shows the timing of the last run in the Profile tab", async () => {
+  // Arrange
+  const { tabId } = useApp.getState();
+  useApp.setState({
+    connections: [{ id: "a", name: "a", host: "h", port: 5432, database: "d", user: "u", ssl: "off", environment: "development", readOnly: false }],
+    activeId: "a",
+    connected: { a: true },
+    runs: { [tabId]: { ...startRun(1, "a", "SELECT 1", 0), status: "done", elapsedMs: 25, firstMs: 12 } },
+  });
+  const host = document.body.appendChild(document.createElement("div"));
+  await act(async () => createRoot(host).render(<ResultsPanel mode="split" setMode={() => {}} />));
+
+  // Act
+  await act(async () => [...host.querySelectorAll("button")].find((b) => b.textContent === "Profile")!.click());
+
+  // Assert
+  expect(host.textContent).toContain("First result after12 ms");
+});
 
 it("shows what to check under a failed connection", async () => {
   // Arrange
@@ -25,4 +45,24 @@ it("shows what to check under a failed connection", async () => {
 
   // Assert
   expect(document.body.textContent).toContain("Verifique o nome do servidor.");
+});
+
+it("says when the query timeout cancelled a query", async () => {
+  // Arrange
+  const error = { kind: "cancelled", message: "ERROR", detail: null, hint: "It ran longer than the query timeout in Settings.", line: null };
+  useApp.setState({
+    connectError: null,
+    connected: { a: true },
+    runs: { 1: { seq: 1, connectionId: "a", sql: "s", status: "failed", error, rows: [], elapsedMs: 0 } as never },
+    tabId: 1,
+    language: "en-US",
+  });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+
+  // Act
+  await act(async () => root.render(<ResultsPanel mode="split" setMode={() => {}} />));
+
+  // Assert
+  expect(host.textContent).toContain("longer than the query timeout");
 });

@@ -4,6 +4,7 @@ import type { DbError } from "../../ipc";
 import { walker } from "../../theme";
 import { ConnectionError } from "../connections/ConnectionError";
 import { ConnectionHistory } from "../history/ConnectionHistory";
+import { RunProfile } from "../profiler/RunProfile";
 import { canExport } from "../transfer/export";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { Grid } from "./Grid";
@@ -20,7 +21,7 @@ export function ResultsPanel({ mode, setMode }: { mode: Mode; setMode(mode: Mode
   });
   const { run: execute, decline } = useApp();
   const toggle = (value: Mode) => setMode(mode === value ? "split" : value);
-  const [view, setView] = useState<"results" | "history">("results");
+  const [view, setView] = useState<"results" | "history" | "profile">("results");
   const show = (next: typeof view) => { setView(next); if (mode === "hidden") setMode("split"); };
   // A run that starts takes the user to its outcome.
   useEffect(() => {
@@ -39,13 +40,15 @@ export function ResultsPanel({ mode, setMode }: { mode: Mode; setMode(mode: Mode
       <div className="bar">
         <button className={`tab ${view === "results" ? "on" : ""}`} aria-pressed={view === "results"} onClick={() => show("results")}>{t("Results")}</button>
         <button className={`tab ${view === "history" ? "on" : ""}`} aria-pressed={view === "history"} onClick={() => show("history")}>{t("History")}</button>
-        <button className="tab" disabled title={t("Not available yet")}>{t("Profile")}</button>
+        <button className={`tab ${view === "profile" ? "on" : ""}`} aria-pressed={view === "profile"} onClick={() => show("profile")}>{t("Profile")}</button>
         <span className="sp mu">{view === "results" ? summary : ""}</span>
         <button className="btn" disabled={view !== "results" || !canExport(run)} onClick={() => useApp.getState().show({ name: "transfer" })}>{t("Export")}</button>
         <button className="btn" aria-pressed={mode === "max"} onClick={() => toggle("max")}>{t(mode === "max" ? "Restore" : "Maximize")}</button>
         <button className="btn" aria-pressed={mode === "hidden"} onClick={() => toggle("hidden")}>{t(mode === "hidden" ? "Show" : "Hide")}</button>
       </div>
-      {mode !== "hidden" && active && (view === "history" ? <ConnectionHistory connectionId={active.id} /> : <Body run={run} />)}
+      {mode !== "hidden" && active && (view === "history" ? <ConnectionHistory connectionId={active.id} />
+        : view === "profile" && run?.status === "done" ? <RunProfile run={run} />
+        : <Body run={run} />)}
       {run?.status === "confirm" && (
         <ConfirmDialog sql={run.sql} risks={run.risks} onConfirm={() => void execute(run.sql, true)} onCancel={decline} />
       )}
@@ -128,7 +131,9 @@ function Running({ run }: { run: Run }) {
 export function Failure({ error }: { error: DbError }) {
   const t = useT();
   const active = useActive()!;
-  if (error.kind === "cancelled") return <div className="state"><b>{t("Query cancelled")}</b></div>;
+  if (error.kind === "cancelled") {
+    return <div className="state"><b>{t("Query cancelled")}</b>{error.hint && <span className="mu">{t(error.hint)}</span>}</div>;
+  }
   if (error.kind === "readOnly") {
     return (
       <div className="state">

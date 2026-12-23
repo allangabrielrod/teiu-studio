@@ -28,6 +28,7 @@ Progress of teiu studio. `[x]` done, `[ ]` to do.
 - [ ] TLS connections (`Require` and `Verify full`) against a server with TLS
 - [ ] SSH tunnel on Windows and Linux
 - [ ] The app running on Windows and Linux
+- [ ] The themed icon in the macOS dock, the Windows taskbar and Linux desktops
 
 ## Phase 2 — Remaining screens (PostgreSQL)
 
@@ -36,7 +37,7 @@ Progress of teiu studio. `[x]` done, `[ ]` to do.
 - [x] Table editor
 - [x] Table structure
 - [x] Query planner
-- [ ] Profiler
+- [x] Profiler
 - [x] ER diagram
 - [x] Export to CSV, JSON and SQL inserts
 - [x] Import from CSV, JSON and SQL files
@@ -44,7 +45,9 @@ Progress of teiu studio. `[x]` done, `[ ]` to do.
 - [x] Search (`⌘K` / `Ctrl K`)
 - [x] Settings screen: themes, language, shortcuts and about
 - [x] Editor preferences
-- [ ] Safety and backup preferences (controls shown disabled in Settings)
+- [x] App icon that follows the theme, and full-tile icon on Windows and Linux
+- [x] Safety preferences: query timeout and idle disconnect; the guards are locked on
+- [ ] Backup preferences (controls shown disabled in Settings)
 - [x] Format query
 - [x] Workspace gaps: column types in suggestions, connection hint, new tab shortcut
 - [x] Object browser remembers open nodes and the last database of each connection
@@ -74,6 +77,4 @@ Progress of teiu studio. `[x]` done, `[ ]` to do.
 ## Ideas and debts
 
 - [ ] SSH tunnel: `ssh-agent`, password sign-in, host certificates and a file picker for the key
-- [ ] App icon that follows the theme
-- [ ] Windows and Linux icon that fills the tile
 - [ ] Split the frontend bundle

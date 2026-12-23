@@ -1,3 +1,5 @@
+CREATE EXTENSION pg_stat_statements;
+
 CREATE TYPE order_status AS ENUM ('pending', 'paid', 'shipped', 'refunded');
 
 CREATE TABLE customers (

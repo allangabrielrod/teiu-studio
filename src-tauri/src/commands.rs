@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
@@ -12,7 +12,8 @@ use tokio::sync::{Mutex, oneshot, watch};
 use crate::drivers::postgres::PgSession;
 use crate::drivers::{
     Change, ColumnDefinition, DbError, ErrorKind, HostKey, Node, NodeRef, Profile, QueryEvent,
-    Result, SchemaDiagram, Session, TableColumns, TableData, TableRef, TableStructure,
+    Result, SchemaDiagram, Session, StatsSnapshot, TableColumns, TableData, TableRef,
+    TableStructure,
 };
 use crate::export::{self, ExportOptions, ExportSource};
 use crate::guard::{self, Risk, RiskKind};
@@ -61,6 +62,26 @@ impl AppState {
             passphrase,
             known_hosts: self.trusted_hosts(),
         }
+    }
+
+    /// Drops a connection's session only if that loses no work.
+    async fn close_if_idle(&self, id: &str) -> bool {
+        if self.export.lock().await.is_some() || self.import.lock().await.is_some() {
+            return false;
+        }
+        // Held while asking, so no command starts on the session meanwhile.
+        let mut sessions = self.sessions.lock().await;
+        let Some(session) = sessions.get(id) else {
+            return true;
+        };
+        // A server that does not answer keeps the session.
+        let idle = tokio::time::timeout(Duration::from_secs(5), session.can_close())
+            .await
+            .unwrap_or(false);
+        if idle {
+            sessions.remove(id);
+        }
+        idle
     }
 
     async fn session(&self, id: &str) -> Result<Arc<dyn Session>> {
@@ -230,6 +251,12 @@ pub async fn disconnect(state: State<'_, AppState>, id: String) -> Result<()> {
     Ok(())
 }
 
+/// Returns whether the connection was closed.
+#[tauri::command]
+pub async fn disconnect_if_idle(state: State<'_, AppState>, id: String) -> Result<bool> {
+    Ok(state.close_if_idle(&id).await)
+}
+
 #[tauri::command]
 pub async fn tree_children(
     state: State<'_, AppState>,
@@ -315,8 +342,10 @@ pub async fn explain_query(
     id: String,
     sql: String,
     confirmed: bool,
+    timeout: Option<u32>,
 ) -> Result<ExplainOutcome> {
     let session = state.session(&id).await?;
+    session.set_query_timeout(timeout).await?;
     explain_checked(session.as_ref(), &sql, confirmed).await
 }
 
@@ -327,6 +356,7 @@ pub async fn run_query(
     sql: String,
     limit: usize,
     confirmed: bool,
+    timeout: Option<u32>,
     events: Channel<QueryEvent>,
 ) -> Result<RunOutcome> {
     let session = state.session(&id).await?;
@@ -336,6 +366,7 @@ pub async fn run_query(
             return Ok(RunOutcome::NeedsConfirmation { risks });
         }
     }
+    session.set_query_timeout(timeout).await?;
     let mut sink = |event| {
         // Fails only if the window is gone, when there is no one left to tell.
         let _ = events.send(event);
@@ -403,6 +434,11 @@ pub fn mark_saved_run(saved: State<'_, SavedQueries>, id: String) -> Result<()> 
         .unwrap_or_default()
         .as_millis() as u64;
     saved.mark_run(&id, at)
+}
+
+#[tauri::command]
+pub async fn profile_snapshot(state: State<'_, AppState>, id: String) -> Result<StatsSnapshot> {
+    state.session(&id).await?.statement_stats().await
 }
 
 #[tauri::command]
@@ -1037,6 +1073,69 @@ mod tests {
         // Assert
         assert!(outcome.is_err());
         assert_eq!(left, 1);
+    }
+
+    /// A state holding `session` as the connection `a`.
+    async fn connected(session: PgSession) -> AppState {
+        let dir = std::env::temp_dir();
+        let known_hosts = dir.join("known_hosts");
+        let state = AppState::new(Store::new(dir.clone()), History::new(dir), known_hosts);
+        let mut sessions = state.sessions.lock().await;
+        sessions.insert("a".into(), Arc::new(session));
+        drop(sessions);
+        state
+    }
+
+    #[tokio::test]
+    async fn closing_an_idle_connection_drops_its_session() {
+        // Arrange
+        let state = connected(session_with_table().await).await;
+
+        // Act
+        state.close_if_idle("a").await;
+
+        // Assert
+        assert!(state.session("a").await.is_err());
+    }
+
+    #[tokio::test]
+    async fn an_idle_close_keeps_a_session_with_an_open_transaction() {
+        // Arrange
+        let session = session_with_table().await;
+        session.execute("BEGIN", 1, &mut |_| {}).await.unwrap();
+        let state = connected(session).await;
+
+        // Act
+        state.close_if_idle("a").await;
+
+        // Assert
+        assert!(state.session("a").await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn an_idle_close_waits_for_a_running_export() {
+        // Arrange
+        let state = connected(session_with_table().await).await;
+        *state.export.lock().await = Some(watch::channel(false).0);
+
+        // Act
+        let closed = state.close_if_idle("a").await;
+
+        // Assert
+        assert!(!closed);
+    }
+
+    #[tokio::test]
+    async fn an_idle_close_waits_for_a_running_import() {
+        // Arrange
+        let state = connected(session_with_table().await).await;
+        *state.import.lock().await = Some(watch::channel(false).0);
+
+        // Act
+        let closed = state.close_if_idle("a").await;
+
+        // Assert
+        assert!(!closed);
     }
 }
 

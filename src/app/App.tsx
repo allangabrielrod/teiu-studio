@@ -6,10 +6,12 @@ import { Welcome } from "../features/connections/Welcome";
 import { SaveDialog } from "../features/saved/SaveDialog";
 import { CommandSearch } from "../features/search/CommandSearch";
 import { Rail, StatusBar, TopBar } from "./Chrome";
+import { useIdleDisconnect } from "./idle";
 import { isMac } from "./platform";
 import { screens } from "./screens";
 import { opensNewTab, opensSearch, opensSettings, savesQuery } from "./shortcuts";
 import { useApp, useT } from "./store";
+import { showThemeIcon } from "../theme/appIcon";
 import { TitleBar } from "./TitleBar";
 
 export function App() {
@@ -17,7 +19,9 @@ export function App() {
   const { loaded, load, theme, screen, connections, toast, language } = useApp();
 
   useEffect(() => void load(), [load]);
+  useIdleDisconnect();
   useEffect(() => void (document.documentElement.lang = language), [language]);
+  useEffect(() => void showThemeIcon(theme), [theme]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!opensSearch(e)) return;

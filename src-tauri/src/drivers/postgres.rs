@@ -3,7 +3,7 @@ use std::io::ErrorKind as IoErrorKind;
 use std::pin::pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use futures_util::TryStreamExt;
@@ -22,9 +22,9 @@ use tokio_postgres_rustls::MakeRustlsConnect;
 use super::{
     Change, Column, ColumnDefinition, ColumnType, ColumnValue, DbError, ErrorKind, EventSink,
     Index, Node, NodeRef, Profile, QueryEvent, ReadItem, Result, RowSink, SchemaDiagram, Session,
-    SslMode, StructureColumn, TableColumns, TableData, TableRef, TableStructure,
+    SslMode, StatsSnapshot, StructureColumn, TableColumns, TableData, TableRef, TableStructure,
 };
-use super::{postgres_diagram, postgres_edit, postgres_structure};
+use super::{postgres_diagram, postgres_edit, postgres_profile, postgres_structure};
 use crate::import::{self, ImportData, Imported};
 use crate::ssh::{SshAccess, Tunnel};
 
@@ -103,7 +103,7 @@ fn tls_connector(mode: SslMode) -> Result<MakeRustlsConnect> {
 }
 
 /// Turns a driver error into the app's error, locating the line in `sql`.
-fn db_error(error: tokio_postgres::Error, sql: &str) -> DbError {
+pub(super) fn db_error(error: tokio_postgres::Error, sql: &str) -> DbError {
     let Some(db) = error.as_db_error() else {
         let mut message = error.to_string();
         let mut source = std::error::Error::source(&error);
@@ -207,6 +207,12 @@ pub struct PgSession {
     cancel: CancelToken,
     /// Whether writing is enabled, for the sessions the table editor opens.
     writable: AtomicBool,
+    /// The server process of the editor's session.
+    pid: i32,
+    /// The query timeout last set on the editor's session, in seconds.
+    timeout: std::sync::Mutex<Option<u32>>,
+    /// Whether the user asked to cancel what is running.
+    cancel_asked: AtomicBool,
     /// One catalog session per database, so browsing never waits on the editor.
     meta: Mutex<HashMap<String, Arc<Client>>>,
 }
@@ -235,6 +241,12 @@ impl PgSession {
         if profile.opens_read_only() {
             set_read_only(&client, true).await?;
         }
+        let pid_sql = "SELECT pg_backend_pid()";
+        let pid = client
+            .query_one(pid_sql, &[])
+            .await
+            .map_err(|e| db_error(e, pid_sql))?
+            .get(0);
         let cancel = client.cancel_token();
         let writable = AtomicBool::new(!profile.opens_read_only());
         Ok(Self {
@@ -245,6 +257,9 @@ impl PgSession {
             query: Mutex::new(client),
             cancel,
             writable,
+            pid,
+            timeout: Default::default(),
+            cancel_asked: Default::default(),
             meta: Default::default(),
         })
     }
@@ -306,6 +321,38 @@ impl PgSession {
             ));
         }
         Ok(())
+    }
+
+    /// Whether the editor's session is outside any transaction, as the server
+    /// sees it. Asked on another session, so it cannot disturb that one. `false`
+    /// when it cannot be told.
+    async fn outside_transaction(&self) -> bool {
+        let Ok(client) = self.meta(None).await else {
+            return false;
+        };
+        let sql = "SELECT state = 'idle' FROM pg_stat_activity WHERE pid = $1";
+        match client.query_opt(sql, &[&self.pid]).await {
+            Ok(Some(row)) => row.get::<_, Option<bool>>(0) == Some(true),
+            _ => false,
+        }
+    }
+
+    fn applied_timeout(&self) -> Option<u32> {
+        *self.timeout.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Says when it was the query timeout that stopped a statement.
+    fn explain_timeout(&self, mut error: DbError, started: Instant) -> DbError {
+        let expired = self
+            .applied_timeout()
+            .is_some_and(|s| started.elapsed() >= Duration::from_secs(s.into()));
+        if error.kind == ErrorKind::Cancelled
+            && expired
+            && !self.cancel_asked.load(Ordering::SeqCst)
+        {
+            error.hint = Some("It ran longer than the query timeout in Settings.".to_owned());
+        }
+        error
     }
 
     /// A new session for one table editor operation, so it never joins a
@@ -821,6 +868,8 @@ impl Session for PgSession {
                 "The connection was lost",
             ));
         }
+        self.cancel_asked.store(false, Ordering::SeqCst);
+        let started = Instant::now();
         let mut stream = pin!(
             client
                 .simple_query_raw(sql)
@@ -842,7 +891,7 @@ impl Session for PgSession {
                 Ok(None) => return Ok(()),
                 Err(error) => {
                     flush(&mut rows, sink);
-                    return Err(db_error(error, sql));
+                    return Err(self.explain_timeout(db_error(error, sql), started));
                 }
             };
             match message {
@@ -909,14 +958,21 @@ impl Session for PgSession {
                 "Replace the $1 placeholders with values to explain the query.",
             ));
         }
+        self.cancel_asked.store(false, Ordering::SeqCst);
+        let started = Instant::now();
         let row = client
             .query_one(&statement, &[])
             .await
-            .map_err(|e| db_error(e, &explain))?;
+            .map_err(|e| self.explain_timeout(db_error(e, &explain), started))?;
         row.try_get(0).map_err(|e| db_error(e, &explain))
     }
 
+    async fn statement_stats(&self) -> Result<StatsSnapshot> {
+        postgres_profile::snapshot(&*self.meta(None).await?).await
+    }
+
     async fn cancel(&self) -> Result<()> {
+        self.cancel_asked.store(true, Ordering::SeqCst);
         self.cancel_session(&self.cancel).await
     }
 
@@ -934,6 +990,38 @@ impl Session for PgSession {
         set_read_only(&client, !writable).await?;
         self.writable.store(writable, Ordering::SeqCst);
         Ok(())
+    }
+
+    async fn set_query_timeout(&self, seconds: Option<u32>) -> Result<()> {
+        // Setting it only on change leaves alone what a script set for itself.
+        if self.applied_timeout() == seconds {
+            return Ok(());
+        }
+        // Busy or inside a transaction: the next run tries again. A `SET` there
+        // would be undone by a rollback, or refused after an error.
+        let Ok(client) = self.query.try_lock() else {
+            return Ok(());
+        };
+        if client.is_closed() || !self.outside_transaction().await {
+            return Ok(());
+        }
+        let sql = match seconds {
+            Some(seconds) => format!("SET statement_timeout = '{seconds}s'"),
+            None => "RESET statement_timeout".to_owned(),
+        };
+        client
+            .batch_execute(&sql)
+            .await
+            .map_err(|e| db_error(e, &sql))?;
+        *self.timeout.lock().unwrap_or_else(|e| e.into_inner()) = seconds;
+        Ok(())
+    }
+
+    async fn can_close(&self) -> bool {
+        match self.query.try_lock() {
+            Ok(client) => client.is_closed() || self.outside_transaction().await,
+            Err(_) => false,
+        }
     }
 
     async fn estimate_rows(&self, table: &str) -> Result<Option<i64>> {
@@ -1441,5 +1529,203 @@ mod tests {
             (view("orders"), view("paid_orders"), view("sales_by_month")),
             (false, true, true)
         );
+    }
+
+    async fn session() -> PgSession {
+        PgSession::connect(sample(), "teiu".into())
+            .await
+            .expect("is the compose database up?")
+    }
+
+    async fn run(session: &PgSession, sql: &str) -> Result<()> {
+        session.execute(sql, 10, &mut |_| {}).await
+    }
+
+    async fn setting(session: &PgSession) -> String {
+        let mut value = String::new();
+        let mut sink = |event| {
+            if let QueryEvent::Rows { rows } = event {
+                value = rows[0][0].clone().unwrap_or_default();
+            }
+        };
+        session
+            .execute("SHOW statement_timeout", 1, &mut sink)
+            .await
+            .unwrap();
+        value
+    }
+
+    #[tokio::test]
+    async fn a_statement_longer_than_the_query_timeout_is_stopped() {
+        // Arrange
+        let session = session().await;
+        session.set_query_timeout(Some(1)).await.unwrap();
+
+        // Act
+        let result = run(&session, "SELECT pg_sleep(5)").await;
+
+        // Assert
+        assert_eq!(result.unwrap_err().kind, ErrorKind::Cancelled);
+    }
+
+    #[tokio::test]
+    async fn a_timed_out_query_points_at_the_setting() {
+        // Arrange
+        let session = session().await;
+        session.set_query_timeout(Some(1)).await.unwrap();
+
+        // Act
+        let result = run(&session, "SELECT pg_sleep(5)").await;
+
+        // Assert
+        let hint = result.unwrap_err().hint.unwrap_or_default();
+        assert!(hint.contains("query timeout"), "{hint}");
+    }
+
+    #[tokio::test]
+    async fn a_query_cancelled_by_the_user_does_not_blame_the_timeout() {
+        // Arrange
+        let session = session().await;
+        session.set_query_timeout(Some(30)).await.unwrap();
+        let cancel = async {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            session.cancel().await
+        };
+
+        // Act
+        let (result, _) = tokio::join!(run(&session, "SELECT pg_sleep(5)"), cancel);
+
+        // Assert
+        assert_eq!(result.unwrap_err().hint, None);
+    }
+
+    #[tokio::test]
+    async fn an_explain_is_stopped_by_the_query_timeout() {
+        // Arrange
+        let session = session().await;
+        session.set_query_timeout(Some(1)).await.unwrap();
+
+        // Act
+        let result = session.explain("SELECT pg_sleep(5)").await;
+
+        // Assert
+        assert_eq!(result.unwrap_err().kind, ErrorKind::Cancelled);
+    }
+
+    #[tokio::test]
+    async fn an_export_is_not_cut_by_the_query_timeout() {
+        // Arrange
+        let session = session().await;
+        let view = format!("slow_{}", uuid::Uuid::new_v4().simple());
+        let create = format!("CREATE VIEW {view} AS SELECT pg_sleep(1.5)::text AS done");
+        run(&session, &create).await.unwrap();
+        session.set_query_timeout(Some(1)).await.unwrap();
+        let (_keep, cancel) = watch::channel(false);
+
+        // Act
+        let result = session
+            .read_table("public", &view, &mut |_| Ok(()), cancel)
+            .await;
+
+        // Assert
+        run(&session, &format!("DROP VIEW {view}")).await.unwrap();
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    #[tokio::test]
+    async fn turning_the_query_timeout_off_restores_the_servers_own() {
+        // Arrange
+        let session = session().await;
+        let servers = setting(&session).await;
+        session.set_query_timeout(Some(10)).await.unwrap();
+
+        // Act
+        session.set_query_timeout(None).await.unwrap();
+
+        // Assert
+        assert_eq!(setting(&session).await, servers);
+    }
+
+    #[tokio::test]
+    async fn a_new_query_timeout_waits_for_the_open_transaction_to_end() {
+        // Arrange
+        let session = session().await;
+        let before = setting(&session).await;
+        run(&session, "BEGIN").await.unwrap();
+
+        // Act
+        session.set_query_timeout(Some(10)).await.unwrap();
+
+        // Assert
+        assert_eq!(setting(&session).await, before);
+    }
+
+    #[tokio::test]
+    async fn an_unchanged_query_timeout_keeps_what_a_script_set() {
+        // Arrange
+        let session = session().await;
+        session.set_query_timeout(Some(10)).await.unwrap();
+        run(&session, "SET statement_timeout = '7s'").await.unwrap();
+
+        // Act
+        session.set_query_timeout(Some(10)).await.unwrap();
+
+        // Assert
+        assert_eq!(setting(&session).await, "7s");
+    }
+
+    #[tokio::test]
+    async fn a_session_with_nothing_open_can_be_closed() {
+        // Arrange
+        let session = session().await;
+
+        // Act
+        let closable = session.can_close().await;
+
+        // Assert
+        assert!(closable);
+    }
+
+    #[tokio::test]
+    async fn a_session_with_an_open_transaction_cannot_be_closed() {
+        // Arrange
+        let session = session().await;
+        run(&session, "BEGIN").await.unwrap();
+
+        // Act
+        let closable = session.can_close().await;
+
+        // Assert
+        assert!(!closable);
+    }
+
+    #[tokio::test]
+    async fn a_session_with_a_failed_transaction_cannot_be_closed() {
+        // Arrange
+        let session = session().await;
+        run(&session, "BEGIN").await.unwrap();
+        run(&session, "SELECT 1/0").await.unwrap_err();
+
+        // Act
+        let closable = session.can_close().await;
+
+        // Assert
+        assert!(!closable);
+    }
+
+    #[tokio::test]
+    async fn a_session_running_a_query_cannot_be_closed() {
+        // Arrange
+        let session = session().await;
+        let ask = async {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            session.can_close().await
+        };
+
+        // Act
+        let (_, closable) = tokio::join!(run(&session, "SELECT pg_sleep(1)"), ask);
+
+        // Assert
+        assert!(!closable);
     }
 }

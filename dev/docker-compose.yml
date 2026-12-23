@@ -3,6 +3,8 @@ name: teiu-studio-dev
 services:
   postgres:
     image: postgres:17-alpine
+    # The profiler reads this library's statistics.
+    command: ["postgres", "-c", "shared_preload_libraries=pg_stat_statements"]
     environment:
       POSTGRES_USER: teiu
       POSTGRES_PASSWORD: teiu

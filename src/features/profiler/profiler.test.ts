@@ -1,0 +1,174 @@
+import { describe, expect, it } from "vitest";
+import type { StatementStats } from "../../ipc";
+import { explainable, lastMinute, minuteMeans, sample, since, slowCount, slowest } from "./profiler";
+
+const statement = (id: string, calls: number, totalMs: number): StatementStats => ({
+  id, calls, totalMs, maxMs: 0, rows: calls, query: id,
+});
+
+describe("since", () => {
+  it("subtracts what was already counted", () => {
+    // Arrange
+    const before = [statement("a", 2, 10)];
+    const after = [statement("a", 5, 40)];
+
+    // Act
+    const done = since(before, after);
+
+    // Assert
+    expect(done).toMatchObject([{ calls: 3, totalMs: 30, rows: 3 }]);
+  });
+
+  it("leaves out statements that did not run again", () => {
+    // Arrange
+    const statements = [statement("a", 2, 10)];
+
+    // Act
+    const done = since(statements, statements);
+
+    // Assert
+    expect(done).toEqual([]);
+  });
+
+  it("takes all of a statement seen for the first time", () => {
+    // Act
+    const done = since([], [statement("a", 2, 10)]);
+
+    // Assert
+    expect(done).toMatchObject([{ calls: 2, totalMs: 10 }]);
+  });
+
+  it("takes all of a statement counted anew after a reset", () => {
+    // Arrange
+    const before = [statement("a", 9, 90)];
+
+    // Act
+    const done = since(before, [statement("a", 1, 5)]);
+
+    // Assert
+    expect(done).toMatchObject([{ calls: 1, totalMs: 5 }]);
+  });
+});
+
+describe("sample", () => {
+  it("adds up what every statement did", () => {
+    // Act
+    const taken = sample([], [statement("a", 1, 5), statement("b", 2, 7)], 100, 10);
+
+    // Assert
+    expect(taken).toEqual({ at: 100, spanMs: 10, calls: 3, totalMs: 12 });
+  });
+});
+
+describe("lastMinute", () => {
+  it("scales the calls to a minute", () => {
+    // Act
+    const figures = lastMinute([{ at: 0, spanMs: 10_000, calls: 5, totalMs: 50 }], 0);
+
+    // Assert
+    expect(figures?.perMinute).toBe(30);
+  });
+
+  it("averages latency over the calls", () => {
+    // Arrange
+    const samples = [
+      { at: 0, spanMs: 10_000, calls: 3, totalMs: 30 },
+      { at: 0, spanMs: 10_000, calls: 1, totalMs: 50 },
+    ];
+
+    // Act
+    const figures = lastMinute(samples, 0);
+
+    // Assert
+    expect(figures?.meanMs).toBe(20);
+  });
+
+  it("ignores samples older than a minute", () => {
+    // Act
+    const figures = lastMinute([{ at: 0, spanMs: 10_000, calls: 5, totalMs: 50 }], 60_000);
+
+    // Assert
+    expect(figures).toBeNull();
+  });
+
+  it("has no latency when nothing ran", () => {
+    // Act
+    const figures = lastMinute([{ at: 0, spanMs: 10_000, calls: 0, totalMs: 0 }], 0);
+
+    // Assert
+    expect(figures?.meanMs).toBeNull();
+  });
+});
+
+describe("minuteMeans", () => {
+  it("puts each sample in its minute, the newest last", () => {
+    // Arrange
+    const samples = [{ at: 0, spanMs: 10_000, calls: 2, totalMs: 20 }];
+
+    // Act
+    const means = minuteMeans(samples, 61_000);
+
+    // Assert
+    expect(means.slice(-2)).toEqual([10, null]);
+  });
+
+  it("covers 24 minutes", () => {
+    // Act
+    const means = minuteMeans([], 0);
+
+    // Assert
+    expect(means).toHaveLength(24);
+  });
+});
+
+describe("slowest queries", () => {
+  it("orders statements by their mean time", () => {
+    // Act
+    const ordered = slowest([statement("quick", 10, 10), statement("slow", 1, 9)]);
+
+    // Assert
+    expect(ordered.map((s) => s.id)).toEqual(["slow", "quick"]);
+  });
+
+  it("counts as slow only a mean above 40 ms", () => {
+    // Act
+    const count = slowCount([statement("at", 1, 40), statement("above", 1, 41)]);
+
+    // Assert
+    expect(count).toBe(1);
+  });
+});
+
+describe("explainable", () => {
+  it("takes a query as it is", () => {
+    // Act
+    const kind = explainable("/* note */ SELECT now()");
+
+    // Assert
+    expect(kind).toBe("ready");
+  });
+
+  it("asks for values where the statistics left placeholders", () => {
+    // Act
+    const kind = explainable("SELECT * FROM t WHERE id = $1");
+
+    // Assert
+    expect(kind).toBe("needsValues");
+  });
+
+  it("refuses a utility statement", () => {
+    // Act
+    const kind = explainable("BEGIN");
+
+    // Assert
+    expect(kind).toBeNull();
+  });
+
+  it("refuses a statement that was cut", () => {
+    // Act
+    const kind = explainable("SELECT 'abc…");
+
+    // Assert
+    expect(kind).toBeNull();
+  });
+});
