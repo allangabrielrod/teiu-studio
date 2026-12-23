@@ -154,6 +154,21 @@ it("announces a history change after a run", async () => {
   expect(useApp.getState().historyVersion).toBe(1);
 });
 
+it("keeps how long the first result took", async () => {
+  // Arrange
+  useApp.setState({ activeId: "a", connected: { a: true }, runs: {}, plans: {}, tabId: 1 });
+  runQuery.mockImplementationOnce(async (...args: unknown[]) => {
+    (args[5] as (event: unknown) => void)({ type: "columns", names: ["n"] });
+    return { status: "done" };
+  });
+
+  // Act
+  await useApp.getState().run("SELECT 1");
+
+  // Assert
+  expect(useApp.getState().runs[1].firstMs).toEqual(expect.any(Number));
+});
+
 it("announces a history change after clearing it", async () => {
   // Arrange
   useApp.setState({ historyVersion: 0 });

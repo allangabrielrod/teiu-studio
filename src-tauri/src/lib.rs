@@ -41,6 +41,7 @@ pub fn run() {
             commands::completion,
             commands::run_query,
             commands::explain_query,
+            commands::profile_snapshot,
             commands::cancel_query,
             commands::set_writable,
             commands::list_history,

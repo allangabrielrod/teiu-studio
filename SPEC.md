@@ -238,7 +238,8 @@ Screens `Main`, `Autocomplete`, `Running`, `QueryError`, `NoRows`, `Search`.
 
 ### Results
 
-**Partial**: the Profile tab is **Planned**.
+**Done**. The Profile tab (not designed) shows what teiu studio measured for the tab's last run,
+network included: total time, time to the first result, and rows shown or affected.
 
 The History tab lists what was run on the current connection, as in [History](#history-history).
 
@@ -285,7 +286,7 @@ guards against mistakes, not against intent.
 
 ## Other screens
 
-All **Planned**, except saved queries, History, the query planner, the table editor and structure, the ER
+All **Planned**, except saved queries, History, the query planner, the profiler, the table editor and structure, the ER
 diagram, command search and where a status is given.
 
 ### Saved queries (`Saved`)
@@ -337,9 +338,23 @@ what it reads, filtered by equalities joined by `AND` or by one range.
 
 ### Profiler (`Profiler`)
 
-Queries per minute, median latency, slow queries (over 40 ms) and connections in use. A
-latency chart of the last 24 minutes with slow minutes in `danger`, **Pause** and **Record
-session**, and the slowest queries with calls, mean, max, rows and **Explain**.
+**Done**, not yet tried in the native window. Numbers come from `pg_stat_statements`, for the
+current database. When the server does not have it, the screen says so and how to enable it.
+
+- **Cards:** queries per minute and mean latency over the last minute, statements whose mean
+  is over 40 ms since the statistics were reset, and connections in use on the whole server.
+  The design shows a median, which the statistics cannot give.
+- **Chart:** mean latency of each of the last 24 minutes, slow minutes in `danger`. It only
+  covers time while the screen was open and not paused.
+- **Pause** stops reading. **Record session** (not designed) compares the statistics at
+  Record and at Stop and lists only what ran in between, even if the screen was left. It is
+  kept in memory, until discarded, the app closes or another database is profiled.
+- **Slowest queries:** the 20 with the highest mean, with calls, mean, max, total rows and
+  **Explain**, which copies the query to a new tab and opens the planner. The statistics
+  replace constants with `$1`, `$2`…; such a query stays in the editor to be completed.
+  A recording has no max, which cannot be told for a period.
+- Figures include what every client ran, except the profiler's own statements. Passwords are
+  removed from the statement texts, which are never logged.
 
 ### Table editor and structure (`Table`, `Structure`)
 
@@ -561,14 +576,11 @@ To decide before building the screen concerned:
 1. **Row limit:** decided. The design adds `LIMIT 100` to queries without one; the app does not
    change the SQL, and the setting only says how many rows of a result are kept. There is no
    "none".
-2. **Profiler source:** the design does not say where the numbers come from. In PostgreSQL it
-   could be `pg_stat_statements`, which the server must have enabled, or only the queries run
-   in teiu studio.
-3. **Backup engine:** run `pg_dump` and `pg_restore`, which must be installed or bundled, or
+2. **Backup engine:** run `pg_dump` and `pg_restore`, which must be installed or bundled, or
    write an exporter.
-4. **Schedule:** Settings says backups run while teiu studio is open; the backup screen also
+3. **Schedule:** Settings says backups run while teiu studio is open; the backup screen also
    shows a fixed time (02:00). A time picker is not designed.
-5. **Command search results** for engines without tables.
-6. **Missing forms:** new document, edit value and expiry, and add assistant are only
+4. **Command search results** for engines without tables.
+5. **Missing forms:** new document, edit value and expiry, and add assistant are only
    placeholders in the prototype.
-7. **Fonts:** the design system asks to confirm the official wordmark font.
+6. **Fonts:** the design system asks to confirm the official wordmark font.

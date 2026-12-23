@@ -9,6 +9,26 @@ vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 
 const { useApp } = await import("../../app/store");
 const { ResultsPanel } = await import("./ResultsPanel");
+const { startRun } = await import("./run");
+
+it("shows the timing of the last run in the Profile tab", async () => {
+  // Arrange
+  const { tabId } = useApp.getState();
+  useApp.setState({
+    connections: [{ id: "a", name: "a", host: "h", port: 5432, database: "d", user: "u", ssl: "off", environment: "development", readOnly: false }],
+    activeId: "a",
+    connected: { a: true },
+    runs: { [tabId]: { ...startRun(1, "a", "SELECT 1", 0), status: "done", elapsedMs: 25, firstMs: 12 } },
+  });
+  const host = document.body.appendChild(document.createElement("div"));
+  await act(async () => createRoot(host).render(<ResultsPanel mode="split" setMode={() => {}} />));
+
+  // Act
+  await act(async () => [...host.querySelectorAll("button")].find((b) => b.textContent === "Profile")!.click());
+
+  // Assert
+  expect(host.textContent).toContain("First result after12 ms");
+});
 
 it("shows what to check under a failed connection", async () => {
   // Arrange

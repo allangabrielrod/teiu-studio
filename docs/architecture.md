@@ -25,6 +25,7 @@ The interface never talks to a database and never receives a stored password.
 | `src/features/settings` | settings screen and locally stored preferences |
 | `src/features/results` | run state, virtualized grid, confirmation |
 | `src/features/plan` | query planner: plan steps and index suggestion |
+| `src/features/profiler` | profiler screen and Profile tab: figures from statistics snapshots |
 | `src/features/history` | history screen and History tab |
 | `src/features/saved` | saved queries screen, preview and save dialog |
 | `src/features/diagram` | ER diagram: layout, screen and PNG drawing |
@@ -70,6 +71,13 @@ without the user knowing.
 confirmation of `run_query`. It refuses a script with more than one statement and, unlike
 Run, prepares the statement: the server then accepts a single command, even if the parser
 here and the server's disagree. The plan reaches the interface as PostgreSQL's JSON.
+
+## Profiling
+
+`profile_snapshot` reads the cumulative counters of `pg_stat_statements` on the catalog client,
+leaving out its own statements. The interface derives per-minute figures from the difference
+between two snapshots, and a recorded session is the difference between the ones taken at
+Record and at Stop.
 
 ## Exporting
 

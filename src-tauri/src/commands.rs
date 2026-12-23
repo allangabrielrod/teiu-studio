@@ -12,7 +12,7 @@ use tokio::sync::{Mutex, oneshot, watch};
 use crate::drivers::postgres::PgSession;
 use crate::drivers::{
     Change, ColumnDefinition, DbError, ErrorKind, Node, NodeRef, Profile, QueryEvent, Result,
-    SchemaDiagram, Session, TableColumns, TableData, TableRef, TableStructure,
+    SchemaDiagram, Session, StatsSnapshot, TableColumns, TableData, TableRef, TableStructure,
 };
 use crate::export::{self, ExportOptions, ExportSource};
 use crate::guard::{self, Risk, RiskKind};
@@ -358,6 +358,11 @@ pub fn mark_saved_run(saved: State<'_, SavedQueries>, id: String) -> Result<()> 
         .unwrap_or_default()
         .as_millis() as u64;
     saved.mark_run(&id, at)
+}
+
+#[tauri::command]
+pub async fn profile_snapshot(state: State<'_, AppState>, id: String) -> Result<StatsSnapshot> {
+    state.session(&id).await?.statement_stats().await
 }
 
 #[tauri::command]

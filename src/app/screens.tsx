@@ -2,6 +2,7 @@ import type { ComponentType } from "react";
 import { Workspace } from "../features/editor/Workspace";
 import { Settings } from "../features/settings/Settings";
 import { PlanScreen } from "../features/plan/PlanScreen";
+import { ProfilerScreen } from "../features/profiler/ProfilerScreen";
 import { HistoryScreen } from "../features/history/HistoryScreen";
 import { TransferScreen } from "../features/transfer/TransferScreen";
 import { ObjectTree } from "../features/tree/ObjectTree";
@@ -42,6 +43,7 @@ export const screens: Partial<Record<ToolName, ScreenEntry>> = {
   workspace: { title: "SQL workspace", component: SqlWorkspace },
   settings: { title: "Settings", component: Settings },
   plan: { title: "Query planner", component: PlanScreen },
+  profiler: { title: "Profiler", component: ProfilerScreen },
   history: { title: "Query history", component: HistoryScreen },
   saved: { title: "Saved queries", component: SavedScreen },
   diagram: { title: "ER diagram", component: DiagramWorkspace },

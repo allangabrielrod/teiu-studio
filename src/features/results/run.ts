@@ -14,6 +14,8 @@ export interface Run {
   clipped: boolean;
   startedAt: number;
   elapsedMs: number;
+  /** How long until the first result arrived. */
+  firstMs: number | null;
   error: DbError | null;
   risks: Risk[];
 }
@@ -21,7 +23,7 @@ export interface Run {
 export function startRun(seq: number, connectionId: string, sql: string, startedAt: number): Run {
   return {
     seq, connectionId, sql, startedAt,
-    status: "running", columns: null, rows: [], affected: 0, truncated: false, clipped: false, elapsedMs: 0, error: null, risks: [],
+    status: "running", columns: null, rows: [], affected: 0, truncated: false, clipped: false, elapsedMs: 0, firstMs: null, error: null, risks: [],
   };
 }
 

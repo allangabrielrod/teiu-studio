@@ -81,6 +81,28 @@ export type ExplainOutcome =
   | { status: "done"; plan: unknown }
   | { status: "needsConfirmation"; risks: Risk[] };
 
+/** What one statement has cost since the server's statistics were reset. */
+export interface StatementStats {
+  id: string;
+  calls: number;
+  totalMs: number;
+  maxMs: number;
+  rows: number;
+  query: string;
+}
+
+export type StatsSnapshot =
+  | { status: "notInstalled" }
+  | { status: "notLoaded" }
+  | {
+      status: "ready";
+      statements: StatementStats[];
+      /** Statements this role is not allowed to read. */
+      hidden: number;
+      connections: number;
+      maxConnections: number;
+    };
+
 export interface NodeRef {
   kind: string;
   database?: string | null;
@@ -272,6 +294,8 @@ export const api = {
     ]);
     return () => void listeners.then((stop) => stop.forEach((unlisten) => unlisten()));
   },
+  /** Reads the server's statement statistics. */
+  profileSnapshot: (id: string) => invoke<StatsSnapshot>("profile_snapshot", { id }),
   cancelQuery: (id: string) => invoke<void>("cancel_query", { id }),
   setWritable: (id: string, writable: boolean) => invoke<void>("set_writable", { id, writable }),
   /** Newest first. */

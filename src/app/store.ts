@@ -402,7 +402,7 @@ export const useApp = create<State>()((set, get) => {
       try {
         const { rowLimit, queryTimeout } = usePreferences.getState().values;
         const outcome = await api.runQuery(id, sql, rowLimit, confirmed, queryTimeout, (event) =>
-          updateRun(tabId, number, (run) => applyEvent(run, event)),
+          updateRun(tabId, number, (run) => ({ ...applyEvent(run, event), firstMs: run.firstMs ?? performance.now() - run.startedAt })),
         );
         if (outcome.status === "needsConfirmation") finish({ status: "confirm", risks: outcome.risks });
         else {
