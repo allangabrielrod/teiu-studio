@@ -6,29 +6,9 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
-### Security
+## [0.1.0] - 2026-12-23
 
-- A script could write on a read-only connection, for example with `BEGIN READ WRITE`. Each
-  read-only run now happens in a transaction it cannot leave.
-- `EXPLAIN ANALYZE` no longer keeps what the statement changed.
-- The table editor no longer overwrites or deletes a row that someone else changed.
-- `MERGE` statements that delete, and column type changes with `USING`, ask for confirmation.
-- A stored password is not sent over weaker encryption than it was saved with.
-- Secrets such as tokens and API keys are also removed from the history.
-
-### Fixed
-
-- The app's name is written Teiú Studio everywhere. New backups go to
-  `Documents/Teiú Studio/backups` unless another folder was chosen.
-- Dates and times are written the same way on every screen, and the row estimate of a
-  confirmation follows the language.
-- The status bar shows whether the connection can write.
-- Checkboxes take the theme's color, the backup folder is readable in a small window, and the
-  profiler's empty chart says it is measuring.
-
-### Removed
-
-- The theme and language pickers in the status bar. Both are in Settings.
+First release, for PostgreSQL.
 
 ### Added
 
@@ -85,3 +65,15 @@ All notable changes are listed here. The format follows
 - Import of CSV and JSON files into a table, and of SQL files, in one transaction, by file
   dialog or drag and drop.
 - SSH tunnel for connections, signing in with a private key, with host key verification.
+- Read-only connections run each script in a transaction it cannot leave, and `EXPLAIN ANALYZE`
+  keeps nothing the statement changed.
+
+### Known limitations
+
+- Only PostgreSQL. Read-only mode is not a permission system: for a real guarantee, connect with
+  a database user that cannot write.
+- Backup and restore need `pg_dump` and `pg_restore` installed, and do not work through an SSH
+  tunnel.
+- The installers are not signed with a developer certificate, so macOS and Windows warn when the
+  app is first opened.
+- Not tested by hand on Windows or Linux, and TLS connections were not tested against a server.
