@@ -1,7 +1,7 @@
 /**
  * Editor, safety and backup preferences, kept on this computer. A control in Settings stays
- * disabled until the feature behind it works. The confirmation of
- * destructive statements and the read-only default of production are not preferences.
+ * disabled until the feature behind it works. The confirmation of destructive statements, the
+ * read-only default of production and the review of table edits are not preferences.
  */
 import { create } from "zustand";
 
@@ -15,7 +15,6 @@ export interface Preferences {
   wrapLines: boolean;
   /** Rows kept from each result of a query. The SQL is never changed. */
   rowLimit: number;
-  reviewEdits: boolean;
   /** In seconds; `null` is off. */
   queryTimeout: number | null;
   /** In minutes; `null` is never. */
@@ -35,7 +34,6 @@ export const defaults: Preferences = {
   uppercaseKeywords: true,
   wrapLines: false,
   rowLimit: 1000,
-  reviewEdits: true,
   queryTimeout: 30,
   idleDisconnect: 30,
   backupSchedule: "daily",

@@ -158,4 +158,6 @@ export const extra: Record<string, [string, string, string]> = {
   "COPY cannot be imported. Use INSERT statements, or a CSV file.": ["COPY não pode ser importado. Use instruções INSERT ou um arquivo CSV.", "No se puede importar COPY. Usa sentencias INSERT o un archivo CSV.", "无法导入 COPY。请使用 INSERT 语句或 CSV 文件。"],
   "psql commands, which start with a backslash, cannot be imported": ["Comandos do psql, que começam com barra invertida, não podem ser importados", "No se pueden importar comandos de psql, que empiezan con barra invertida", "无法导入以反斜杠开头的 psql 命令"],
   "Check the table to see whether the file was imported.": ["Confira a tabela para ver se o arquivo foi importado.", "Revisa la tabla para ver si el archivo se importó.", "请检查表以确认文件是否已导入。"],
+  "It ran longer than the query timeout in Settings.": ["Ela passou do tempo limite de consulta definido nas Configurações.", "Superó el tiempo límite de consulta definido en los Ajustes.", "查询超过了设置中的超时时间。"],
+  "{0} was disconnected after being idle": ["{0} foi desconectada por inatividade", "{0} se desconectó por inactividad", "{0} 因空闲已断开连接"],
 };
