@@ -99,7 +99,7 @@ export interface TreeNode {
 export interface TableColumns {
   schema: string;
   table: string;
-  columns: string[];
+  columns: { name: string; dataType: string }[];
 }
 
 export interface HistoryEntry {
@@ -111,6 +111,26 @@ export interface HistoryEntry {
   /** Milliseconds since the Unix epoch. */
   startedAt: number;
   durationMs: number;
+}
+
+export interface SavedQuery {
+  /** Empty for a query not saved yet. */
+  id: string;
+  name: string;
+  /** Empty when the query is in no folder. */
+  folder: string;
+  connectionId: string;
+  /** The name when it was saved; the connection may be gone. */
+  connectionName: string;
+  sql: string;
+  favorite: boolean;
+  /** Milliseconds since the Unix epoch. */
+  lastRunAt: number | null;
+}
+
+export interface Library {
+  queries: SavedQuery[];
+  folders: string[];
 }
 
 export interface TableRef {
@@ -144,6 +164,37 @@ export type Change =
   | { kind: "insert"; values: ColumnValue[] }
   | { kind: "update"; key: ColumnValue[]; values: ColumnValue[] }
   | { kind: "delete"; key: ColumnValue[] };
+
+export interface StructureColumn {
+  name: string;
+  dataType: string;
+  nullable: boolean;
+  /** The default expression as the server writes it, or `identity`. */
+  default: string | null;
+  primary: boolean;
+  unique: boolean;
+  /** The `table.column` each foreign key of this column points at. */
+  references: string[];
+}
+
+export interface Index {
+  name: string;
+  columns: string[];
+  unique: boolean;
+}
+
+export interface TableStructure {
+  columns: StructureColumn[];
+  indexes: Index[];
+}
+
+export interface ColumnDefinition {
+  name: string;
+  dataType: string;
+  nullable: boolean;
+  /** A value, not an expression. */
+  default: string | null;
+}
 
 export function toDbError(error: unknown): DbError {
   if (typeof error === "object" && error !== null && "kind" in error) return error as DbError;
@@ -197,10 +248,20 @@ export const api = {
   /** Newest first. */
   listHistory: () => invoke<HistoryEntry[]>("list_history"),
   clearHistory: () => invoke<void>("clear_history"),
+  listSaved: () => invoke<Library>("list_saved"),
+  /** Adds the query, or replaces the one with the same id. */
+  saveQuery: (query: SavedQuery) => invoke<SavedQuery>("save_query", { query }),
+  createFolder: (name: string) => invoke<void>("create_folder", { name }),
+  markSavedRun: (id: string) => invoke<void>("mark_saved_run", { id }),
   tableRows: (id: string, table: TableRef, filter: string, limit: number) =>
     invoke<TableData>("table_rows", { id, table, filter, limit }),
   previewChanges: (id: string, table: TableRef, changes: Change[]) =>
     invoke<string[]>("preview_changes", { id, table, changes }),
   applyChanges: (id: string, table: TableRef, changes: Change[]) =>
     invoke<void>("apply_changes", { id, table, changes }),
+  tableStructure: (id: string, table: TableRef) => invoke<TableStructure>("table_structure", { id, table }),
+  previewAddColumn: (id: string, table: TableRef, column: ColumnDefinition) =>
+    invoke<string>("preview_add_column", { id, table, column }),
+  addColumn: (id: string, table: TableRef, column: ColumnDefinition) =>
+    invoke<void>("add_column", { id, table, column }),
 };

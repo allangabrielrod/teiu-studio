@@ -25,7 +25,7 @@ pub(super) fn qualified(table: &TableRef) -> Result<String> {
 
 /// The server converts the literal to the column's type. A backslash needs the
 /// `E''` form, which reads the same whatever `standard_conforming_strings` says.
-fn literal(value: Option<&str>) -> Result<String> {
+pub(super) fn literal(value: Option<&str>) -> Result<String> {
     let Some(value) = value else {
         return Ok("NULL".into());
     };

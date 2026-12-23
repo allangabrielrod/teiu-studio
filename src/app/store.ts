@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { api, toDbError, type DbError, type Profile, type Risk, type TableColumns } from "../ipc";
+import { api, toDbError, type DbError, type Profile, type Risk, type SavedQuery, type TableColumns } from "../ipc";
 import { translate, type Language } from "../i18n";
 import { applyEvent, startRun, type Run } from "../features/results/run";
 import { useTables, type OpenTable } from "../features/table/store";
@@ -10,7 +10,8 @@ export type ToolName =
   | "workspace" | "saved" | "history" | "plan" | "profiler"
   | "diagram" | "transfer" | "backup" | "mcp" | "settings";
 export type Screen = { name: ToolName } | { name: "form"; id: string | null } | { name: "table"; table: OpenTable };
-export interface Tab { id: number; label: string; sql: string }
+/** `savedId` links the tab to the saved query it was opened from or saved as. */
+export interface Tab { id: number; label: string; sql: string; savedId?: string }
 /** The last EXPLAIN ANALYZE of a tab. */
 export interface Explain {
   seq: number;
@@ -47,6 +48,10 @@ interface State {
   deleting: string | null;
   /** Bumped when the history on disk changes. */
   historyVersion: number;
+  /** The tab the save dialog is open for. */
+  saving: number | null;
+  /** Bumped when the saved queries on disk change. */
+  savedVersion: number;
   theme: string;
   language: Language;
   toast: string;
@@ -70,6 +75,14 @@ interface State {
   /** Loads a query into a new tab, on its connection if it still exists. Does not run it. */
   openQuery(sql: string, connectionId: string): Promise<void>;
   clearHistory(): Promise<void>;
+  /** Opens the save dialog for the current tab, or closes it. */
+  askSave(open: boolean): void;
+  saveTab(query: SavedQuery): Promise<void>;
+  /** Shows the saved query's tab, or loads it into a new one, on its connection. */
+  openSaved(query: SavedQuery): Promise<void>;
+  setFavorite(query: SavedQuery, favorite: boolean): Promise<void>;
+  /** Tells whether the folder was stored. */
+  createFolder(name: string): Promise<boolean>;
   closeTab(id: number): void;
   pickTab(id: number): void;
   setSql(tabId: number, sql: string): void;
@@ -121,6 +134,8 @@ export const useApp = create<State>()((set, get) => {
       connectError: s.activeId === id ? null : s.connectError,
     }));
 
+  const savedChanged = () => set((s) => ({ savedVersion: s.savedVersion + 1 }));
+
   const loadCompletion = (id: string) =>
     api.completion(id).then((tables) => set((s) => ({ completion: { ...s.completion, [id]: tables } })), report);
 
@@ -143,6 +158,8 @@ export const useApp = create<State>()((set, get) => {
     selection: "",
     deleting: null,
     historyVersion: 0,
+    saving: null,
+    savedVersion: 0,
     theme: stored("teiu-theme", "teiu"),
     language: stored("teiu-language", "en-US") as Language,
     toast: "",
@@ -280,6 +297,56 @@ export const useApp = create<State>()((set, get) => {
         report(error);
       }
     },
+    askSave(open) {
+      if (!open) return set({ saving: null });
+      const { tabs, tabId } = get();
+      if (tabs.find((t) => t.id === tabId)?.sql.trim()) set({ saving: tabId });
+      else get().notify("Write a query before saving");
+    },
+    async saveTab(query) {
+      const tabId = get().saving;
+      try {
+        const { id, name } = await api.saveQuery(query);
+        set((s) => ({
+          saving: null,
+          tabs: s.tabs.map((t) => (t.id === tabId ? { ...t, label: name, savedId: id } : t)),
+        }));
+        savedChanged();
+        get().notify("Query saved");
+      } catch (error) {
+        report(error);
+      }
+    },
+    async openSaved(query) {
+      const tab = get().tabs.find((t) => t.savedId === query.id);
+      if (tab) get().pickTab(tab.id);
+      else {
+        get().newTab();
+        set((s) => ({
+          tabs: s.tabs.map((t) => (t.id === s.tabId ? { ...t, label: query.name, sql: query.sql, savedId: query.id } : t)),
+        }));
+      }
+      if (get().connections.some((c) => c.id === query.connectionId)) await get().open(query.connectionId);
+      else set({ screen: { name: "workspace" } });
+    },
+    async setFavorite(query, favorite) {
+      try {
+        await api.saveQuery({ ...query, favorite });
+        savedChanged();
+      } catch (error) {
+        report(error);
+      }
+    },
+    async createFolder(name) {
+      try {
+        await api.createFolder(name);
+        savedChanged();
+        return true;
+      } catch (error) {
+        report(error);
+        return false;
+      }
+    },
     closeTab(id) {
       set((s) => {
         if (s.tabs.length === 1 || s.runs[id]?.status === "running" || s.plans[id]?.status === "running") return {};
@@ -298,6 +365,7 @@ export const useApp = create<State>()((set, get) => {
         get().notify("A query is already running");
         return;
       }
+      const savedId = get().tabs.find((t) => t.id === tabId)?.savedId;
       const number = ++seq;
       set((s) => ({ runs: { ...s.runs, [tabId]: startRun(number, id, sql, performance.now()) } }));
       const finish = (change: Partial<Run>) =>
@@ -307,7 +375,10 @@ export const useApp = create<State>()((set, get) => {
           updateRun(tabId, number, (run) => applyEvent(run, event)),
         );
         if (outcome.status === "needsConfirmation") finish({ status: "confirm", risks: outcome.risks });
-        else finish({ status: "done" });
+        else {
+          finish({ status: "done" });
+          if (savedId) await api.markSavedRun(savedId).then(savedChanged, report);
+        }
       } catch (error) {
         finish({ status: "failed", error: toDbError(error) });
       }

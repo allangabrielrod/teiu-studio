@@ -8,6 +8,8 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- Saved queries: save a tab with the Save button or `⌘/Ctrl S`, and find it in a screen with
+  folders, search, favorites and a preview. A query that may contain a password is not saved.
 - Desktop app for PostgreSQL built with Tauri 2, Rust and React.
 - Saved connections, with passwords in the system password store.
 - Object browser and database selector.
@@ -23,8 +25,14 @@ All notable changes are listed here. The format follows
   with `⌘/Ctrl ,`.
 - Query planner: `EXPLAIN ANALYZE` of one statement as a step tree with times and, in simple
   cases, an index suggestion. It asks and blocks as Run does.
+- Column suggestions show the data type, and Tab inserts the highlighted one.
+- A failed connection says what to check, under the server's error.
+- `⌘/Ctrl T` opens a new query tab.
+- The editor keeps each tab's selection and undo history when you switch screens.
 - Table editor: open a table from the tree, filter it, and add, edit or delete rows, reviewing
   the SQL before it runs in one transaction.
+- Table structure: columns with their keys, indexes, and **Add column**, which shows the SQL before
+  it runs.
 - Export of query results and tables as CSV, JSON or SQL inserts.
 - Import of CSV and JSON files into a table, and of SQL files, in one transaction, by file
   dialog or drag and drop.

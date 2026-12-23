@@ -11,13 +11,14 @@ use tokio::sync::{Mutex, oneshot, watch};
 
 use crate::drivers::postgres::PgSession;
 use crate::drivers::{
-    Change, DbError, ErrorKind, Node, NodeRef, Profile, QueryEvent, Result, Session, TableColumns,
-    TableData, TableRef,
+    Change, ColumnDefinition, DbError, ErrorKind, Node, NodeRef, Profile, QueryEvent, Result,
+    Session, TableColumns, TableData, TableRef, TableStructure,
 };
 use crate::export::{self, ExportOptions, ExportSource};
 use crate::guard::{self, Risk, RiskKind};
 use crate::history::{Entry, History};
 use crate::import::{self, Format, ImportData, Imported};
+use crate::saved::{Library, SavedQueries, SavedQuery};
 use crate::store::{self, Store};
 
 pub struct AppState {
@@ -295,6 +296,38 @@ pub fn list_history(state: State<'_, AppState>) -> Result<Vec<Entry>> {
 #[tauri::command]
 pub fn clear_history(state: State<'_, AppState>) -> Result<()> {
     state.history.clear()
+}
+
+#[tauri::command]
+pub fn list_saved(saved: State<'_, SavedQueries>) -> Result<Library> {
+    saved.list()
+}
+
+#[tauri::command]
+pub fn save_query(
+    state: State<'_, AppState>,
+    saved: State<'_, SavedQueries>,
+    mut query: SavedQuery,
+) -> Result<SavedQuery> {
+    // A deleted connection keeps the name it was saved with.
+    if let Ok(profile) = state.store.get(&query.connection_id) {
+        query.connection_name = profile.name;
+    }
+    saved.save(query)
+}
+
+#[tauri::command]
+pub fn create_folder(saved: State<'_, SavedQueries>, name: String) -> Result<()> {
+    saved.create_folder(&name)
+}
+
+#[tauri::command]
+pub fn mark_saved_run(saved: State<'_, SavedQueries>, id: String) -> Result<()> {
+    let at = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64;
+    saved.mark_run(&id, at)
 }
 
 #[tauri::command]
@@ -631,6 +664,38 @@ pub async fn apply_changes(
         .await?
         .apply_changes(&table, &changes)
         .await
+}
+
+#[tauri::command]
+pub async fn table_structure(
+    state: State<'_, AppState>,
+    id: String,
+    table: TableRef,
+) -> Result<TableStructure> {
+    state.session(&id).await?.table_structure(&table).await
+}
+
+#[tauri::command]
+pub async fn preview_add_column(
+    state: State<'_, AppState>,
+    id: String,
+    table: TableRef,
+    column: ColumnDefinition,
+) -> Result<String> {
+    state
+        .session(&id)
+        .await?
+        .add_column_statement(&table, &column)
+}
+
+#[tauri::command]
+pub async fn add_column(
+    state: State<'_, AppState>,
+    id: String,
+    table: TableRef,
+    column: ColumnDefinition,
+) -> Result<()> {
+    state.session(&id).await?.add_column(&table, &column).await
 }
 
 /// Needs the database from dev/docker-compose.yml.

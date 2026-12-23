@@ -9,7 +9,10 @@ export interface OpenTable extends TableRef {
   connectionId: string;
 }
 
+export type TableView = "data" | "structure" | "diagram";
+
 export interface TableState extends edit.Pending {
+  view: TableView;
   data: TableData | null;
   loading: boolean;
   loadError: DbError | null;
@@ -23,6 +26,7 @@ export interface TableState extends edit.Pending {
 
 export const emptyTable: TableState = {
   ...edit.noChanges,
+  view: "data",
   data: null,
   loading: false,
   loadError: null,
@@ -35,10 +39,11 @@ export const emptyTable: TableState = {
 export const tableKey = (table: OpenTable) =>
   JSON.stringify([table.connectionId, table.database, table.schema, table.name]);
 
-const ref = ({ database, schema, name }: OpenTable): TableRef => ({ database, schema, name });
+export const tableRef = ({ database, schema, name }: OpenTable): TableRef => ({ database, schema, name });
 
 interface Tables {
   tables: Record<string, TableState>;
+  setView(table: OpenTable, view: TableView): void;
   load(table: OpenTable, filter?: string): Promise<void>;
   /** Changes the pending edits. It closes the review, whose SQL would be stale. */
   change(table: OpenTable, edit: (pending: edit.Pending) => edit.Pending): void;
@@ -60,12 +65,13 @@ export const useTables = create<Tables>()((set, get) => {
 
   return {
     tables: {},
+    setView: (table, view) => patch(table, { view }),
 
     async load(table, filter = read(table).filter) {
       const number = (loads[tableKey(table)] = (loads[tableKey(table)] ?? 0) + 1);
       patch(table, { loading: true, loadError: null, filter });
       try {
-        const data = await api.tableRows(table.connectionId, ref(table), filter, TABLE_ROW_LIMIT);
+        const data = await api.tableRows(table.connectionId, tableRef(table), filter, TABLE_ROW_LIMIT);
         if (loads[tableKey(table)] === number) patch(table, { data, loading: false });
       } catch (error) {
         if (loads[tableKey(table)] === number) patch(table, { loading: false, loadError: toDbError(error) });
@@ -84,7 +90,7 @@ export const useTables = create<Tables>()((set, get) => {
       const { changed, added } = read(table);
       const changes = edit.toChanges({ changed, added });
       try {
-        const statements = await api.previewChanges(table.connectionId, ref(table), changes);
+        const statements = await api.previewChanges(table.connectionId, tableRef(table), changes);
         // Edited meanwhile: this SQL no longer says what is pending.
         if (read(table).changed !== changed || read(table).added !== added) return;
         patch(table, { review: { statements, changes }, applyError: null });
@@ -98,7 +104,7 @@ export const useTables = create<Tables>()((set, get) => {
       if (!review || applying) return;
       patch(table, { applying: true, applyError: null });
       try {
-        await api.applyChanges(table.connectionId, ref(table), review.changes);
+        await api.applyChanges(table.connectionId, tableRef(table), review.changes);
       } catch (error) {
         patch(table, { applying: false, applyError: toDbError(error) });
         return;

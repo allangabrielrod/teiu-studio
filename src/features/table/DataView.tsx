@@ -5,6 +5,7 @@ import { walker } from "../../theme";
 import { CellView } from "./CellView";
 import { countChanges, removeAdded, setAddedValue, setValue, toggleDelete, visibleRows } from "./changes";
 import { ReviewPanel } from "./ReviewPanel";
+import { TableBanner } from "./TableBanner";
 import { emptyTable, tableKey, useTables } from "./store";
 import type { ViewProps } from "./TableScreen";
 
@@ -12,8 +13,6 @@ export function DataView({ table, tabs }: ViewProps) {
   const t = useT();
   const active = useActive();
   const theme = useApp((s) => s.theme);
-  const setWritable = useApp((s) => s.setWritable);
-  const writable = useApp((s) => !!s.writable[table.connectionId]);
   const state = useTables((s) => s.tables[tableKey(table)]) ?? emptyTable;
   const { load, change, addRow, openReview } = useTables();
   const [filter, setFilter] = useState(state.filter);
@@ -27,7 +26,6 @@ export function DataView({ table, tabs }: ViewProps) {
   }, [key]);
 
   const { data, loading, loadError, changed, added, review } = state;
-  const production = active?.environment === "production";
   const keyless = !!data && data.primaryKey.length === 0;
   const editable = !!data && !keyless && !active?.readOnly;
   const count = countChanges(state);
@@ -56,28 +54,13 @@ export function DataView({ table, tabs }: ViewProps) {
           </button>
         )}
       </div>
-      {active?.readOnly ? (
-        <div className="banner">
-          <b>{t("Read-only connection")}</b>
-          <span className="mu">{t("Edit the connection to allow writing.")}</span>
-        </div>
-      ) : (
-        production && (
-          <div className="banner">
-            <b>{t("Production")}</b>
-            <span className="mu">{t(writable ? "Writing is enabled for this session." : "Read-only until you enable writing.")}</span>
-            <button className="btn sp" style={{ height: 28 }} onClick={() => void setWritable(!writable)}>
-              {t(writable ? "Back to read-only" : "Enable writing")}
-            </button>
-          </div>
-        )
-      )}
+      <TableBanner connectionId={table.connectionId} />
       {keyless && <div className="note-line">{t("This table has no primary key, so its rows cannot be edited.")}</div>}
       {loadError && (
         <div className="note-line">
           <div className="err" role="alert">
             <span className="mono">{t(loadError.message)}</span>
-            {loadError.hint && <div>{loadError.hint}</div>}
+            {loadError.hint && <div>{t(loadError.hint)}</div>}
           </div>
         </div>
       )}
@@ -110,7 +93,8 @@ export function DataView({ table, tabs }: ViewProps) {
                     </td>
                     {data.columns.map((column) => {
                       const edited = !deleted && !!pending && column.name in pending.values;
-                      const original: Cell = pending ? pending.original[column.name] : row.original[column.name];
+                      // A column added after the first edit is not in the pending snapshot.
+                      const original: Cell = { ...row.original, ...pending?.original }[column.name];
                       return (
                         <CellView
                           key={column.name}

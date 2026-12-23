@@ -1,4 +1,4 @@
-import { autocompletion, closeBrackets, completionKeymap } from "@codemirror/autocomplete";
+import { acceptCompletion, autocompletion, closeBrackets, completionKeymap, type Completion } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { PostgreSQL, sql } from "@codemirror/lang-sql";
 import { bracketMatching, HighlightStyle, syntaxHighlighting } from "@codemirror/language";
@@ -10,7 +10,7 @@ import { useApp } from "../../app/store";
 import type { TableColumns } from "../../ipc";
 import { formatKey } from "./format";
 
-const highlight = HighlightStyle.define([
+export const highlight = HighlightStyle.define([
   { tag: tags.keyword, color: "var(--accent)", fontWeight: "500" },
   { tag: [tags.string, tags.special(tags.string)], color: "var(--string)" },
   { tag: tags.comment, color: "var(--muted)" },
@@ -18,8 +18,20 @@ const highlight = HighlightStyle.define([
 
 const language = new Compartment();
 
-function sqlSupport(tables: TableColumns[]) {
-  const schema = Object.fromEntries(tables.map((t) => [`${t.schema}.${t.table}`, t.columns]));
+/**
+ * Cursor, selection and undo history of each tab. It lives outside the component, which is
+ * unmounted while another tab or screen is shown.
+ */
+const states = new Map<number, EditorState>();
+
+function columnSuggestion({ name, dataType }: TableColumns["columns"][number]): Completion {
+  const option = { label: name, type: "property", detail: dataType };
+  // Inserted quoted when PostgreSQL would otherwise read another name.
+  return /^[a-z_][a-z_\d]*$/.test(name) ? option : { ...option, apply: `"${name.replace(/"/g, '""')}"` };
+}
+
+export function sqlSupport(tables: TableColumns[]) {
+  const schema = Object.fromEntries(tables.map((t) => [`${t.schema}.${t.table}`, t.columns.map(columnSuggestion)]));
   return sql({ dialect: PostgreSQL, schema, defaultSchema: "public", upperCaseKeywords: true });
 }
 
@@ -32,8 +44,6 @@ export function textToRun(view: EditorView): string {
 export function SqlEditor({ tables, viewRef }: { tables: TableColumns[]; viewRef: React.RefObject<EditorView | null> }) {
   const tabId = useApp((s) => s.tabId);
   const host = useRef<HTMLDivElement>(null);
-  /** Keeps each tab's cursor and undo history while another one is shown. */
-  const states = useRef(new Map<number, EditorState>());
 
   useEffect(() => {
     const select = (state: EditorState) => {
@@ -48,8 +58,9 @@ export function SqlEditor({ tables, viewRef }: { tables: TableColumns[]; viewRef
             { key: "Mod-Enter", run: (view) => { void useApp.getState().run(textToRun(view)); return true; } },
             formatKey,
           ])),
-          lineNumbers(), history(), drawSelection(), highlightSpecialChars(), bracketMatching(), closeBrackets(), autocompletion(),
-          keymap.of([...completionKeymap, ...defaultKeymap, ...historyKeymap, indentWithTab]),
+          lineNumbers(), history(), drawSelection(), highlightSpecialChars(), bracketMatching(), closeBrackets(), autocompletion({ icons: false }),
+          // Tab inserts the suggestion, and indents when none is shown.
+          keymap.of([{ key: "Tab", run: acceptCompletion }, ...completionKeymap, ...defaultKeymap, ...historyKeymap, indentWithTab]),
           syntaxHighlighting(highlight),
           language.of(sqlSupport([])),
           EditorView.contentAttributes.of({ "aria-label": "SQL", autocapitalize: "off", spellcheck: "false" }),
@@ -59,12 +70,15 @@ export function SqlEditor({ tables, viewRef }: { tables: TableColumns[]; viewRef
           }),
         ],
       });
-    const view = new EditorView({ state: states.current.get(tabId) ?? create(), parent: host.current! });
+    const view = new EditorView({ state: states.get(tabId) ?? create(), parent: host.current! });
     viewRef.current = view;
     select(view.state);
     view.focus();
     return () => {
-      states.current.set(tabId, view.state);
+      states.set(tabId, view.state);
+      // Closed tabs are forgotten.
+      const open = useApp.getState().tabs;
+      for (const id of states.keys()) if (!open.some((t) => t.id === id)) states.delete(id);
       view.destroy();
       viewRef.current = null;
     };

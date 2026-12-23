@@ -29,10 +29,10 @@ Progress of teiu studio. `[x]` done, `[ ]` to do.
 
 ## Phase 2 — Remaining screens (PostgreSQL)
 
-- [ ] Saved queries
+- [x] Saved queries
 - [x] Query history
 - [x] Table editor
-- [ ] Table structure
+- [x] Table structure
 - [x] Query planner
 - [ ] Profiler
 - [ ] ER diagram
@@ -43,6 +43,7 @@ Progress of teiu studio. `[x]` done, `[ ]` to do.
 - [x] Settings screen: themes, language, shortcuts and about
 - [ ] Editor, safety and backup preferences (controls shown disabled in Settings)
 - [x] Format query
+- [x] Workspace gaps: column types in suggestions, connection hint, new tab shortcut
 
 ## Phase 3 — More engines
 

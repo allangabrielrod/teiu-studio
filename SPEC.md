@@ -219,14 +219,17 @@ Screens `Main`, `Autocomplete`, `Running`, `QueryError`, `NoRows`, `Search`.
 
 ### Editor
 
-**Partial**: saving is **Planned**.
+**Done**.
 
-- Document tabs with a `+` for a new query, line numbers and SQL highlighting.
+- Document tabs with a `+` for a new query (`⌘/Ctrl T`), line numbers and SQL highlighting.
+  Each tab keeps its selection and undo history while another tab or screen is shown.
+- **Save** and `⌘/Ctrl S` keep the whole tab as a saved query with a name, folder and
+  connection (the form is not in the design). Saving the same tab again replaces the query.
 - Toolbar: **Format** and **Run**. `⌘/Ctrl Enter` runs the selection, or the whole editor.
 - **Format** (`⌘/Ctrl Shift F`) formats the selection, or the whole editor, as one undoable
   edit with uppercase keywords. A script that cannot be formatted without changing its meaning
   stays unchanged.
-- Suggestions show name and type. Arrows choose, Enter or Tab inserts, Esc closes,
+- Suggestions show name and type (the data type, for a column). Arrows choose, Enter or Tab inserts, Esc closes,
   `Ctrl Space` reopens.
 - The divider between editor and results can be dragged or moved with the arrow keys, and
   double-click resets it. The results pane can be maximized or hidden.
@@ -280,14 +283,23 @@ guards against mistakes, not against intent.
 
 ## Other screens
 
-All **Planned**, except History, the query planner, the data view of the table editor and where a
-status is given.
+All **Planned**, except saved queries, History, the query planner, the table editor and structure and
+where a status is given.
 
 ### Saved queries (`Saved`)
 
-Folders with counts, search, **New folder** and **New query**. A table with name, connection,
-folder, last run and **Open**, with favorites marked by a star, and a preview of the selected
-query.
+**Done.**
+
+Folders with counts, search (name and SQL), **New folder** (its form asks for a name) and **New
+query**. A table with name, connection, folder, last run and **Open**, with favorites marked by
+a star that toggles them, and a read-only preview of the selected query.
+
+- **Open** shows the tab that already holds the query, or loads it into a new one, on its
+  connection if it still exists.
+- Last run is updated when a run from the query's tab succeeds, even if the text was edited.
+- Queries stay on this computer and survive deleting their connection. A query that may
+  contain a password is not saved.
+- Deleting or renaming queries and folders is not designed.
 
 ### History (`History`)
 
@@ -340,8 +352,13 @@ session**, and the slowest queries with calls, mean, max, rows and **Explain**.
     connections cannot edit; production needs **Enable writing** to apply.
   - Rows are matched by primary key only: a change made by someone else since the load is
     overwritten.
-- **Structure** (**Planned**): columns with type, nullability, default and key, indexes with their columns
-  and uniqueness, and **Add column** (its form is not designed).
+- **Structure** (**Done**): columns with type, nullability, default and key, indexes with their columns
+  and uniqueness, and **Add column**.
+  - A column is marked unique only when it is unique by itself; composite keys show in Indexes.
+  - The form (not in the design) takes a name, a type, a default value and nullability. The
+    default is a value, not an expression. The SQL is shown before **Apply**.
+  - The type must be one type name, without quotes or constraints. Read-only connections cannot
+    add columns; production needs **Enable writing** to apply.
 
 ### ER diagram (`Diagram`)
 
@@ -484,9 +501,9 @@ access. Passwords and connection settings are never exposed.
 | Run query or selection | `Enter` | Done |
 | Command search | `K` | Planned |
 | Explain query | `E` | Done |
-| Save query | `S` | Planned |
+| Save query | `S` | Done |
 | Format query | `Shift F` | Done |
-| New query tab | `T` | Planned |
+| New query tab | `T` | Done |
 | Settings | `,` | Done |
 
 ## Storage and security
@@ -526,6 +543,6 @@ To decide before building the screen concerned:
 4. **Schedule:** Settings says backups run while teiu studio is open; the backup screen also
    shows a fixed time (02:00). A time picker is not designed.
 5. **Command search results** for engines without tables.
-6. **Missing forms:** new column, new document, edit value and expiry, add assistant and new
-   folder are only placeholders in the prototype.
+6. **Missing forms:** new document, edit value and expiry, and add assistant are only
+   placeholders in the prototype.
 7. **Fonts:** the design system asks to confirm the official wordmark font.

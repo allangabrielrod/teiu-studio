@@ -5,6 +5,7 @@ React (src/)  ──invoke──▶  commands.rs  ──▶  Session trait  ─�
               ◀─Channel──                    (drivers/)
                            store.rs  ──▶  connections.json + system password store
                            history.rs ─▶  history.json (passwords removed by redact.rs)
+                           saved.rs ───▶  saved_queries.json, saved_folders.json
                            guard.rs  ──▶  destructive statement detection
                            export.rs ──▶  CSV, JSON and SQL files
                            import.rs ◀──  CSV, JSON and SQL files
@@ -25,6 +26,7 @@ The interface never talks to a database and never receives a stored password.
 | `src/features/results` | run state, virtualized grid, confirmation |
 | `src/features/plan` | query planner: plan steps and index suggestion |
 | `src/features/history` | history screen and History tab |
+| `src/features/saved` | saved queries screen, preview and save dialog |
 | `src/features/table` | table editor: loaded rows, pending edits and review |
 | `src/theme` | CSS variables generated from `tokens.json` |
 | `src/i18n` | translations keyed by the English text |
@@ -40,7 +42,8 @@ The PostgreSQL session keeps:
 - **one catalog client per database**, so browsing does not wait for a running query.
 
 The table editor opens a new session for each read and each apply, so it never joins a
-transaction left open in the editor.
+transaction left open in the editor. Adding a column in the structure view does the same;
+reading the structure uses the catalog client.
 
 ## Running a query
 
