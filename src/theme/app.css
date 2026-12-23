@@ -87,3 +87,5 @@ button:disabled, input:disabled { cursor: default; }
 .note-line { flex: none; padding: 8px 12px; border-top: 1px solid var(--border); }
 .review { flex: none; max-height: 50%; overflow: auto; border-top: 2px solid var(--accent); }
 .spin.small { width: 12px; height: 12px; border-width: 2px; }
+.drop{min-height:120px;border:2px dashed var(--border-strong);border-radius:8px;display:flex;align-items:center;justify-content:center;text-align:center;padding:0 12px;color:var(--muted);overflow-wrap:anywhere}
+.drop b{color:var(--text)}

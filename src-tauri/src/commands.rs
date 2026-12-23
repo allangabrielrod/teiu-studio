@@ -1,10 +1,11 @@
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Emitter, Manager, State, Window};
 use tauri_plugin_dialog::DialogExt;
 use tokio::sync::{Mutex, oneshot, watch};
 
@@ -16,6 +17,7 @@ use crate::drivers::{
 use crate::export::{self, ExportOptions, ExportSource};
 use crate::guard::{self, Risk, RiskKind};
 use crate::history::{Entry, History};
+use crate::import::{self, Format, ImportData, Imported};
 use crate::store::{self, Store};
 
 pub struct AppState {
@@ -24,6 +26,10 @@ pub struct AppState {
     sessions: Mutex<HashMap<String, Arc<dyn Session>>>,
     /// Stops the export that is writing a file, if there is one.
     export: Mutex<Option<watch::Sender<bool>>>,
+    /// The files chosen or dropped to be imported, by the token the interface has.
+    files: std::sync::Mutex<HashMap<String, Picked>>,
+    /// Stops the import that is running, if there is one.
+    import: Mutex<Option<watch::Sender<bool>>>,
 }
 
 impl AppState {
@@ -33,6 +39,8 @@ impl AppState {
             history,
             sessions: Default::default(),
             export: Default::default(),
+            files: Default::default(),
+            import: Default::default(),
         }
     }
 
@@ -178,8 +186,13 @@ pub enum RunOutcome {
 
 /// The destructive statements of a script, to be confirmed before it runs.
 async fn pending_risks(session: &dyn Session, sql: &str) -> Vec<PendingRisk> {
+    with_rows(session, guard::analyze(sql)).await
+}
+
+/// Adds the estimate of the rows each statement would touch.
+async fn with_rows(session: &dyn Session, found: Vec<Risk>) -> Vec<PendingRisk> {
     let mut risks = Vec::new();
-    for risk in guard::analyze(sql) {
+    for risk in found {
         let rows = match (&risk.kind, &risk.object) {
             (RiskKind::DeleteAll | RiskKind::UpdateAll | RiskKind::Truncate, Some(table)) => {
                 session.estimate_rows(table).await.unwrap_or(None)
@@ -359,6 +372,226 @@ pub async fn cancel_export(state: State<'_, AppState>) -> Result<()> {
     Ok(())
 }
 
+struct Picked {
+    path: PathBuf,
+    /// The script that is waiting for confirmation, and the session it was
+    /// checked for. What was checked is what runs, even if the file changes.
+    review: Option<(Arc<dyn Session>, String)>,
+}
+
+/// What the interface learns about a file to import: never its path.
+#[derive(Clone, Serialize)]
+pub struct PickedFile {
+    token: String,
+    name: String,
+    format: Format,
+}
+
+impl AppState {
+    fn pick(&self, path: &Path) -> Result<PickedFile> {
+        let format = Format::of(path)
+            .ok_or_else(|| DbError::other("Only CSV, JSON and SQL files can be imported"))?;
+        let token = uuid::Uuid::new_v4().to_string();
+        let picked = Picked {
+            path: path.to_owned(),
+            review: None,
+        };
+        let mut files = self.files.lock().unwrap_or_else(|e| e.into_inner());
+        files.insert(token.clone(), picked);
+        Ok(PickedFile {
+            token,
+            name: path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            format,
+        })
+    }
+}
+
+/// Tells the interface about a file dropped on the window.
+pub fn file_dropped(window: &Window, paths: &[PathBuf]) {
+    let picked = match paths {
+        [path] => window.state::<AppState>().pick(path),
+        _ => Err(DbError::other("Drop one file at a time")),
+    };
+    // Fails only if the window is gone.
+    let _ = match picked {
+        Ok(file) => window.emit("import-file", file),
+        Err(error) => window.emit("import-file-error", error),
+    };
+}
+
+/// Asks for a file to import; `None` if the dialog was dismissed.
+#[tauri::command]
+pub async fn choose_import_file(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<PickedFile>> {
+    let (chosen, choice) = oneshot::channel();
+    app.dialog()
+        .file()
+        .add_filter("CSV, JSON, SQL", &["csv", "json", "sql"])
+        .pick_file(move |path| {
+            let _ = chosen.send(path);
+        });
+    let Some(path) = choice.await.map_err(DbError::other)? else {
+        return Ok(None);
+    };
+    state
+        .pick(&path.into_path().map_err(DbError::other)?)
+        .map(Some)
+}
+
+/// The table that the rows of a CSV or JSON file go into.
+#[derive(Deserialize)]
+pub struct Target {
+    schema: String,
+    table: String,
+}
+
+/// The destructive statements of a script file.
+#[derive(Serialize)]
+pub struct ImportRisks {
+    /// The first of them; `more` counts the ones left out.
+    risks: Vec<PendingRisk>,
+    more: usize,
+    /// The statements themselves, cut when very long.
+    sql: String,
+}
+
+const LISTED_RISKS: usize = 20;
+const LISTED_CHARS: usize = 20_000;
+
+/// The same check as Run makes, on each statement of the file.
+async fn script_risks(
+    session: &dyn Session,
+    statements: &[import::Statement],
+) -> Option<ImportRisks> {
+    let mut risky = Vec::new();
+    let mut found = Vec::new();
+    for statement in statements {
+        let risks = guard::analyze(&statement.sql);
+        if !risks.is_empty() {
+            risky.push(format!("{};", statement.sql));
+            found.extend(risks);
+        }
+    }
+    if found.is_empty() {
+        return None;
+    }
+    let more = found.len().saturating_sub(LISTED_RISKS);
+    found.truncate(LISTED_RISKS);
+    let risks = with_rows(session, found).await;
+    let mut sql = risky.join("\n");
+    if let Some((end, _)) = sql.char_indices().nth(LISTED_CHARS) {
+        sql.truncate(end);
+        sql.push('…');
+    }
+    Some(ImportRisks { risks, more, sql })
+}
+
+#[derive(Serialize)]
+#[serde(tag = "status", rename_all = "camelCase")]
+pub enum ImportOutcome {
+    Done {
+        rows: u64,
+        statements: u64,
+    },
+    NeedsConfirmation {
+        #[serde(flatten)]
+        risks: ImportRisks,
+    },
+}
+
+/// Reads the picked file and imports it. A script with destructive statements
+/// runs only when `confirmed` follows the confirmation this asked for.
+async fn import_picked(
+    state: &AppState,
+    session: Arc<dyn Session>,
+    token: &str,
+    target: Option<Target>,
+    confirmed: bool,
+    cancel: watch::Receiver<bool>,
+) -> Result<ImportOutcome> {
+    let (path, review) = {
+        let mut files = state.files.lock().unwrap_or_else(|e| e.into_inner());
+        let picked = files
+            .get_mut(token)
+            .ok_or_else(|| DbError::other("Choose the file again"))?;
+        (picked.path.clone(), picked.review.take())
+    };
+    let reviewed = review
+        .filter(|(on, _)| confirmed && Arc::ptr_eq(on, &session))
+        .map(|(_, text)| text);
+    let confirmed = reviewed.is_some();
+    let text = match reviewed {
+        Some(text) => text,
+        None => import::read_text(&path)?,
+    };
+    let format = Format::of(&path);
+    let data = if format == Some(Format::Sql) {
+        let statements = import::split(&text);
+        import::refuse(&statements)?;
+        if !confirmed && let Some(risks) = script_risks(session.as_ref(), &statements).await {
+            let mut files = state.files.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(picked) = files.get_mut(token) {
+                picked.review = Some((session, text));
+            }
+            return Ok(ImportOutcome::NeedsConfirmation { risks });
+        }
+        ImportData::Script(statements)
+    } else {
+        let Target { schema, table } =
+            target.ok_or_else(|| DbError::other("Choose a table to import into"))?;
+        let rows = if format == Some(Format::Csv) {
+            import::parse_csv(&text)?
+        } else {
+            import::parse_json(&text)?
+        };
+        ImportData::Rows {
+            schema,
+            table,
+            rows,
+        }
+    };
+    let Imported { rows, statements } = session.import(&data, cancel).await?;
+    Ok(ImportOutcome::Done { rows, statements })
+}
+
+#[tauri::command]
+pub async fn import_file(
+    state: State<'_, AppState>,
+    id: String,
+    token: String,
+    target: Option<Target>,
+    confirmed: bool,
+) -> Result<ImportOutcome> {
+    let session = state.session(&id).await?;
+    let (cancel, cancelled) = watch::channel(false);
+    {
+        let mut running = state.import.lock().await;
+        if running.is_some() {
+            return Err(DbError::new(
+                ErrorKind::Busy,
+                "An import is already running",
+            ));
+        }
+        *running = Some(cancel);
+    }
+    let result = import_picked(&state, session, &token, target, confirmed, cancelled).await;
+    state.import.lock().await.take();
+    result
+}
+
+#[tauri::command]
+pub async fn cancel_import(state: State<'_, AppState>) -> Result<()> {
+    if let Some(cancel) = state.import.lock().await.as_ref() {
+        let _ = cancel.send(true);
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn table_rows(
     state: State<'_, AppState>,
@@ -405,6 +638,8 @@ pub async fn apply_changes(
 mod tests {
     use super::*;
     use crate::drivers::{Environment, SslMode};
+    use crate::history::History;
+    use crate::store::Store;
 
     /// A session with a temporary table of one row, gone when the session closes.
     async fn session_with_table() -> PgSession {
@@ -439,6 +674,126 @@ mod tests {
             .await
             .unwrap();
         count
+    }
+
+    /// A writable session, and a state where a script file has been picked.
+    struct Picking {
+        state: AppState,
+        session: Arc<dyn Session>,
+        token: String,
+        dir: PathBuf,
+    }
+
+    impl Picking {
+        /// `sql` sees `{t}` as a new table of one row.
+        async fn new(sql: &str) -> (Self, String) {
+            let session = session_with_table().await;
+            let table = format!("imported_{}", uuid::Uuid::new_v4().simple());
+            let setup = format!("CREATE TABLE {table} (n int); INSERT INTO {table} VALUES (1)");
+            session.execute(&setup, 1, &mut |_| {}).await.unwrap();
+            let dir = std::env::temp_dir().join(format!("teiu-{table}"));
+            std::fs::create_dir(&dir).unwrap();
+            let path = dir.join("script.sql");
+            std::fs::write(&path, sql.replace("{t}", &table)).unwrap();
+            let state = AppState::new(Store::new(dir.clone()), History::new(dir.clone()));
+            let token = state.pick(&path).unwrap().token;
+            let picking = Self {
+                state,
+                session: Arc::new(session),
+                token,
+                dir,
+            };
+            (picking, table)
+        }
+
+        async fn import(&self, confirmed: bool) -> Result<ImportOutcome> {
+            let cancel = watch::channel(false).1;
+            let session = self.session.clone();
+            import_picked(&self.state, session, &self.token, None, confirmed, cancel).await
+        }
+
+        /// The rows left in `table`, which is then dropped.
+        async fn finish(self, table: &str) -> usize {
+            let mut count = 0;
+            let mut sink = |event| {
+                if let QueryEvent::Rows { rows } = event {
+                    count += rows.len();
+                }
+            };
+            let select = format!("SELECT n FROM {table}");
+            self.session.execute(&select, 10, &mut sink).await.unwrap();
+            let drop = format!("DROP TABLE {table}");
+            self.session.execute(&drop, 1, &mut |_| {}).await.unwrap();
+            std::fs::remove_dir_all(&self.dir).unwrap();
+            count
+        }
+    }
+
+    #[tokio::test]
+    async fn importing_a_destructive_script_asks_before_running_it() {
+        // Arrange
+        let (picking, table) = Picking::new("DELETE FROM {t};").await;
+
+        // Act
+        let outcome = picking.import(false).await;
+
+        // Assert
+        let left = picking.finish(&table).await;
+        assert!(matches!(
+            outcome,
+            Ok(ImportOutcome::NeedsConfirmation { .. })
+        ));
+        assert_eq!(left, 1);
+    }
+
+    #[tokio::test]
+    async fn confirming_a_script_runs_what_was_checked_even_if_the_file_changed() {
+        // Arrange
+        let (picking, table) = Picking::new("DELETE FROM {t};").await;
+        picking.import(false).await.unwrap();
+        std::fs::write(picking.dir.join("script.sql"), "SELECT 1;").unwrap();
+
+        // Act
+        picking.import(true).await.unwrap();
+
+        // Assert
+        assert_eq!(picking.finish(&table).await, 0);
+    }
+
+    #[tokio::test]
+    async fn a_confirmation_that_was_never_asked_for_is_not_honoured() {
+        // Arrange
+        let (picking, table) = Picking::new("DELETE FROM {t};").await;
+
+        // Act
+        let outcome = picking.import(true).await;
+
+        // Assert
+        let left = picking.finish(&table).await;
+        assert!(matches!(
+            outcome,
+            Ok(ImportOutcome::NeedsConfirmation { .. })
+        ));
+        assert_eq!(left, 1);
+    }
+
+    #[tokio::test]
+    async fn a_confirmation_does_not_carry_over_to_another_session() {
+        // Arrange
+        let (mut picking, table) = Picking::new("DELETE FROM {t};").await;
+        picking.import(false).await.unwrap();
+        picking.session = Arc::new(session_with_table().await);
+
+        // Act
+        let outcome = picking.import(true).await;
+
+        // Assert
+        let left = picking.finish(&table).await;
+        assert!(matches!(
+            outcome,
+            Ok(ImportOutcome::NeedsConfirmation { .. })
+        ));
+        assert_eq!(left, 1);
     }
 
     #[tokio::test]

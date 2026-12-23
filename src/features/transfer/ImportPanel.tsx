@@ -1,0 +1,106 @@
+import { useEffect, useState } from "react";
+import { useActive, useApp, useT } from "../../app/store";
+import { api, type ImportTarget } from "../../ipc";
+import { ConfirmDialog } from "../results/ConfirmDialog";
+import { useTableList } from "./tables";
+import { useImport, type ImportResult } from "./import";
+import { Waiting } from "./Waiting";
+
+export function ImportPanel() {
+  const t = useT();
+  const active = useActive();
+  const connected = useApp((s) => !!s.activeId && !!s.connected[s.activeId]);
+  const writable = useApp((s) => !!s.activeId && !!s.writable[s.activeId]);
+  const tables = useTableList();
+  const { file, running, startedAt, pending, result, choose, start, decline, cancel } = useImport();
+  const [picked, setPicked] = useState<string | null>(null);
+
+  useEffect(
+    () => api.onFileDrop(useImport.getState().pick, (error) => useApp.getState().notify(error.message)),
+    [],
+  );
+
+  const options = tables.map((x) => ({ value: JSON.stringify([x.schema, x.table]), text: `${x.schema}.${x.table}` }));
+  const value = options.find((o) => o.value === picked)?.value ?? options[0]?.value;
+  const script = file?.format === "sql";
+  const locked = !!active && active.environment === "production" && !writable;
+  const blocked = !!active && (active.readOnly || locked);
+
+  const target = (): ImportTarget | null => {
+    if (script) return null;
+    const [schema, table] = JSON.parse(value!) as [string, string];
+    return { schema, table };
+  };
+
+  return (
+    <section className="panel" style={{ flex: 1 }} aria-label={t("Import")}>
+      <div className="bar"><b>{t("Import")}</b></div>
+      <div style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
+        <div className="drop">{file ? <b>{file.name}</b> : t("Drop a CSV, JSON or SQL file here")}</div>
+        <label className="field">
+          {t("Into table")}
+          <select value={value ?? ""} disabled={!value || script} onChange={(e) => setPicked(e.target.value)}>
+            {options.map((o) => <option key={o.value} value={o.value}>{o.text}</option>)}
+          </select>
+        </label>
+        {script && <span className="mu">{t("A SQL file names its own tables.")}</span>}
+        <button className="btn" style={{ justifyContent: "center" }} disabled={!connected || running} onClick={() => void choose()}>
+          {t("Choose file")}
+        </button>
+        {blocked && (
+          <span className="mu">
+            {active.readOnly ? t("This connection is read-only") : t("Read-only until you enable writing.")}
+          </span>
+        )}
+        {locked && !active.readOnly && connected && (
+          <button className="btn" style={{ justifyContent: "center" }} onClick={() => void useApp.getState().setWritable(true)}>
+            {t("Enable writing")}
+          </button>
+        )}
+        <button
+          className="btn pri"
+          style={{ justifyContent: "center" }}
+          disabled={!file || !connected || blocked || running || (!script && !value)}
+          onClick={() => void start(active!.id, target())}
+        >
+          {t("Import file")}
+        </button>
+        {result && <Result result={result} />}
+      </div>
+      {running && <Waiting title={t("Importing…")} startedAt={startedAt} onCancel={() => void cancel()} />}
+      {pending && pending.connectionId === active?.id && (
+        <ConfirmDialog
+          sql={pending.sql}
+          risks={pending.risks}
+          more={pending.more}
+          onConfirm={() => void start(pending.connectionId, pending.target, true)}
+          onCancel={decline}
+        />
+      )}
+    </section>
+  );
+}
+
+function Result({ result }: { result: ImportResult }) {
+  const t = useT();
+  if (!("error" in result)) {
+    return (
+      <div role="status">
+        {result.format === "sql"
+          ? t("Ran {0} statements from {1} and inserted {2} rows", result.statements, result.file, result.rows)
+          : t("Imported {0} rows from {1}", result.rows, result.file)}
+      </div>
+    );
+  }
+  const { error } = result;
+  return (
+    <div className="err" role="alert">
+      {/* A connection lost at COMMIT leaves the outcome unknown. */}
+      {error.kind !== "connection" && <b>{t("Nothing was imported.")}</b>}
+      <div className="mono">{t(error.message)}</div>
+      {error.line !== null && <div>{t("Line {0} of the file", error.line)}</div>}
+      {error.detail && <div className="mono">{error.detail}</div>}
+      {error.hint && <div>{t(error.hint)}</div>}
+    </div>
+  );
+}

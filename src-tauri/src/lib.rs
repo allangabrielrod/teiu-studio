@@ -3,11 +3,12 @@ pub mod drivers;
 pub mod export;
 pub mod guard;
 mod history;
+pub mod import;
 mod json_file;
 mod redact;
 mod store;
 
-use tauri::Manager;
+use tauri::{DragDropEvent, Manager, WindowEvent};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -18,6 +19,12 @@ pub fn run() {
             let history = history::History::new(dir.clone());
             app.manage(commands::AppState::new(store::Store::new(dir), history));
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            // Handled here, so the interface never names a path to read.
+            if let WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) = event {
+                commands::file_dropped(window, paths);
+            }
         })
         .invoke_handler(tauri::generate_handler![
             commands::list_connections,
@@ -40,6 +47,9 @@ pub fn run() {
             commands::apply_changes,
             commands::export_data,
             commands::cancel_export,
+            commands::choose_import_file,
+            commands::import_file,
+            commands::cancel_import,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

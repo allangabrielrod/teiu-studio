@@ -26,3 +26,5 @@ All notable changes are listed here. The format follows
 - Table editor: open a table from the tree, filter it, and add, edit or delete rows, reviewing
   the SQL before it runs in one transaction.
 - Export of query results and tables as CSV, JSON or SQL inserts.
+- Import of CSV and JSON files into a table, and of SQL files, in one transaction, by file
+  dialog or drag and drop.
