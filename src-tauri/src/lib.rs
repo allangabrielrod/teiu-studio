@@ -5,6 +5,7 @@ pub mod guard;
 mod history;
 mod json_file;
 mod redact;
+mod saved;
 mod store;
 
 use tauri::Manager;
@@ -16,6 +17,7 @@ pub fn run() {
         .setup(|app| {
             let dir = app.path().app_config_dir()?;
             let history = history::History::new(dir.clone());
+            app.manage(saved::SavedQueries::new(dir.clone()));
             app.manage(commands::AppState::new(store::Store::new(dir), history));
             Ok(())
         })
@@ -35,6 +37,10 @@ pub fn run() {
             commands::set_writable,
             commands::list_history,
             commands::clear_history,
+            commands::list_saved,
+            commands::save_query,
+            commands::create_folder,
+            commands::mark_saved_run,
             commands::table_rows,
             commands::preview_changes,
             commands::apply_changes,

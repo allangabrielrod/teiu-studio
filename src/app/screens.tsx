@@ -5,6 +5,7 @@ import { PlanScreen } from "../features/plan/PlanScreen";
 import { HistoryScreen } from "../features/history/HistoryScreen";
 import { TransferScreen } from "../features/transfer/TransferScreen";
 import { ObjectTree } from "../features/tree/ObjectTree";
+import { SavedScreen } from "../features/saved/SavedScreen";
 import { TableScreen } from "../features/table/TableScreen";
 import { useApp, type ToolName } from "./store";
 
@@ -32,5 +33,6 @@ export const screens: Partial<Record<ToolName, ScreenEntry>> = {
   settings: { title: "Settings", component: Settings },
   plan: { title: "Query planner", component: PlanScreen },
   history: { title: "Query history", component: HistoryScreen },
+  saved: { title: "Saved queries", component: SavedScreen },
   transfer: { title: "Import and export", component: TransferScreen },
 };

@@ -10,7 +10,7 @@ import { useApp } from "../../app/store";
 import type { TableColumns } from "../../ipc";
 import { formatKey } from "./format";
 
-const highlight = HighlightStyle.define([
+export const highlight = HighlightStyle.define([
   { tag: tags.keyword, color: "var(--accent)", fontWeight: "500" },
   { tag: [tags.string, tags.special(tags.string)], color: "var(--string)" },
   { tag: tags.comment, color: "var(--muted)" },

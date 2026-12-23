@@ -2,10 +2,11 @@ import { useEffect } from "react";
 import { ConnectionForm } from "../features/connections/ConnectionForm";
 import { DeleteDialog } from "../features/connections/DeleteDialog";
 import { Welcome } from "../features/connections/Welcome";
+import { SaveDialog } from "../features/saved/SaveDialog";
 import { Rail, StatusBar, TopBar } from "./Chrome";
 import { isMac } from "./platform";
 import { screens } from "./screens";
-import { opensNewTab, opensSettings } from "./shortcuts";
+import { opensNewTab, opensSettings, savesQuery } from "./shortcuts";
 import { useApp, useT } from "./store";
 import { TitleBar } from "./TitleBar";
 
@@ -49,13 +50,25 @@ export function App() {
   useEffect(() => {
     const explain = (e: KeyboardEvent) => {
       if (e.key.toLowerCase() !== "e" || e.shiftKey || e.altKey || !(isMac ? e.metaKey : e.ctrlKey)) return;
-      const { activeId, screen, deleting, show } = useApp.getState();
-      if (!activeId || screen.name === "form" || deleting) return;
+      const { activeId, screen, deleting, saving, show } = useApp.getState();
+      if (!activeId || screen.name === "form" || deleting || saving) return;
       e.preventDefault();
       show({ name: "plan" });
     };
     window.addEventListener("keydown", explain);
     return () => window.removeEventListener("keydown", explain);
+  }, []);
+
+  useEffect(() => {
+    const save = (e: KeyboardEvent) => {
+      if (!savesQuery(e)) return;
+      // The webview would otherwise offer to save the page.
+      e.preventDefault();
+      const { connections, screen, deleting, askSave } = useApp.getState();
+      if (connections.length > 0 && screen.name === "workspace" && !deleting) askSave(true);
+    };
+    window.addEventListener("keydown", save);
+    return () => window.removeEventListener("keydown", save);
   }, []);
 
   if (!loaded) return <div className={`app t-${theme}`} />;
@@ -86,6 +99,7 @@ export function App() {
         </>
       )}
       <DeleteDialog />
+      <SaveDialog />
       {toast && <div className="toast" role="status">{toast}</div>}
     </div>
   );

@@ -89,3 +89,13 @@ button:disabled, input:disabled { cursor: default; }
 .note-line { flex: none; padding: 8px 12px; border-top: 1px solid var(--border); }
 .review { flex: none; max-height: 50%; overflow: auto; border-top: 2px solid var(--accent); }
 .spin.small { width: 12px; height: 12px; border-width: 2px; }
+/* Saved queries */
+.folders { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 1px; }
+.folders .item { flex: none; }
+.folders .item span { overflow: hidden; text-overflow: ellipsis; }
+.history tr.picked { background: var(--selected); color: var(--on-selected); }
+.history tr.picked .link { color: inherit; }
+.star, .pick { border: 0; padding: 0; background: transparent; color: inherit; font: inherit; }
+.star { margin-right: 6px; }
+.sql.preview { flex: none; max-height: 220px; overflow: auto; }
+.sql.preview .cm-editor { height: auto; }

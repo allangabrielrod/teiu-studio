@@ -15,7 +15,7 @@ export const shortcuts: Shortcut[] = [
   { name: "Command search", help: "From any screen", key: "K" },
   { name: "Run query", help: "The whole editor or the selection", key: "Enter", ready: true },
   { name: "Explain query", help: "Open the query planner", key: "E", ready: true },
-  { name: "Save query", help: "Add it to your saved queries", key: "S" },
+  { name: "Save query", help: "Add it to your saved queries", key: "S", ready: true },
   { name: "Format query", help: "Tidy indentation and keywords", key: "Shift F", ready: true },
   { name: "New query tab", help: "On the current connection", key: "T", ready: true },
   { name: "Settings", help: "This screen", key: ",", ready: true },
@@ -31,3 +31,5 @@ const pressed = (e: KeyPress, key: string, mac: boolean) =>
 export const opensSettings = (e: KeyPress, mac = isMac) => pressed(e, ",", mac);
 
 export const opensNewTab = (e: KeyPress, mac = isMac) => pressed(e, "t", mac);
+
+export const savesQuery = (e: KeyPress, mac = isMac) => pressed(e, "s", mac);
