@@ -1,0 +1,138 @@
+import { useEffect, useState } from "react";
+import { useActive, useApp, useT } from "../../app/store";
+import { walker } from "../../theme";
+import { ConfirmDialog } from "./ConfirmDialog";
+import { Grid } from "./Grid";
+import type { Run } from "./run";
+
+type Mode = "split" | "max" | "hidden";
+
+export function ResultsPanel({ mode, setMode }: { mode: Mode; setMode(mode: Mode): void }) {
+  const t = useT();
+  const active = useActive();
+  const run = useApp((s) => {
+    const current = s.runs[s.tabId];
+    return current && current.connectionId === s.activeId ? current : undefined;
+  });
+  const toggle = (value: Mode) => setMode(mode === value ? "split" : value);
+
+  let summary = "";
+  if (run?.status === "done") {
+    const count = run.columns ? t("{0} rows", run.rows.length) : t("{0} rows affected", run.affected);
+    const cut = run.truncated ? ` · ${t("showing the first {0}", run.rows.length)}` : "";
+    summary = `${count}${cut} · ${Math.round(run.elapsedMs)} ms`;
+  }
+
+  return (
+    <section className="panel" style={{ flex: mode === "hidden" ? "none" : 1, height: mode === "hidden" ? 51 : undefined }}>
+      <div className="bar">
+        <span className="tab on">{t("Results")}</span>
+        <button className="tab" disabled title={t("Not available yet")}>{t("History")}</button>
+        <button className="tab" disabled title={t("Not available yet")}>{t("Profile")}</button>
+        <span className="sp mu">{summary}</span>
+        <button className="btn" disabled title={t("Not available yet")}>{t("Export")}</button>
+        <button className="btn" aria-pressed={mode === "max"} onClick={() => toggle("max")}>{t(mode === "max" ? "Restore" : "Maximize")}</button>
+        <button className="btn" aria-pressed={mode === "hidden"} onClick={() => toggle("hidden")}>{t(mode === "hidden" ? "Show" : "Hide")}</button>
+      </div>
+      {mode !== "hidden" && (active ? <Body run={run} /> : null)}
+      {run?.status === "confirm" && <ConfirmDialog run={run} />}
+    </section>
+  );
+}
+
+function Body({ run }: { run: Run | undefined }) {
+  const t = useT();
+  const active = useActive()!;
+  const { connected, connecting, connectError, open, show } = useApp();
+
+  const failedToConnect = connectError ?? (run?.error?.kind === "connection" ? run.error : null);
+  if (connecting === active.id) return <Waiting label={t("Connecting…")} />;
+  if (failedToConnect) {
+    return (
+      <div className="state">
+        <div className="err" role="alert" style={{ maxWidth: 620 }}>
+          <b>{t("Could not connect to {0}", active.name)}</b>
+          <div className="mono" style={{ marginTop: 6 }}>{t(failedToConnect.message)}</div>
+        </div>
+        <div style={{ display: "flex", gap: 8 }}>
+          <button className="btn pri" onClick={() => void useApp.getState().close(active.id).then(() => open(active.id))}>{t("Retry")}</button>
+          <button className="btn" onClick={() => show({ name: "form", id: active.id })}>{t("Edit connection")}</button>
+        </div>
+      </div>
+    );
+  }
+  if (!connected[active.id]) {
+    return <div className="state"><button className="btn pri" onClick={() => void open(active.id)}>{t("Connect")}</button><span className="mu">{t("Not connected")}</span></div>;
+  }
+  if (!run) return <div className="state"><span className="mu">{t("Press Run")}</span></div>;
+
+  switch (run.status) {
+    case "running":
+      return <Running run={run} />;
+    case "confirm":
+    case "declined":
+      return <div className="state"><span className="mu">{t("Nothing was run.")}</span></div>;
+    case "failed":
+      return <Failure run={run} />;
+    case "done":
+      if (!run.columns) return <div className="state" role="status"><b>{t("{0} rows affected", run.affected)}</b></div>;
+      if (run.rows.length === 0) {
+        return <div className="state"><b>{t("0 rows")}</b><span className="mu">{t("The query ran, and no rows matched.")}</span></div>;
+      }
+      return <Grid columns={run.columns} rows={run.rows} />;
+  }
+}
+
+function Waiting({ label, children }: { label: string; children?: React.ReactNode }) {
+  const theme = useApp((s) => s.theme);
+  return (
+    <div className="state" role="status">
+      <img className="wait" src={walker(theme)} alt="" style={{ height: 56, imageRendering: "pixelated" }} />
+      <b>{label}</b>
+      {children}
+    </div>
+  );
+}
+
+function Running({ run }: { run: Run }) {
+  const t = useT();
+  const cancel = useApp((s) => s.cancel);
+  const [now, setNow] = useState(() => performance.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(performance.now()), 100);
+    return () => clearInterval(timer);
+  }, []);
+  return (
+    <Waiting label={t("Running query…")}>
+      <span className="mu">{(Math.max(0, now - run.startedAt) / 1000).toFixed(1)} s</span>
+      <button className="btn bad" onClick={() => void cancel()}>{t("Cancel query")}</button>
+    </Waiting>
+  );
+}
+
+function Failure({ run }: { run: Run }) {
+  const t = useT();
+  const active = useActive()!;
+  const error = run.error!;
+  if (error.kind === "cancelled") return <div className="state"><b>{t("Query cancelled")}</b></div>;
+  if (error.kind === "readOnly") {
+    return (
+      <div className="state">
+        <div className="err" role="alert">
+          <b>{t("Blocked: this connection is read-only")}</b>
+          <div>{active.readOnly ? t("Edit the connection to allow writing.") : error.message}</div>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="state">
+      <div className="err" role="alert" style={{ textAlign: "left", maxWidth: 620 }}>
+        <b>{t("Query failed")}{error.line ? ` · ${t("Line {0}", error.line)}` : ""}</b>
+        <div className="mono" style={{ marginTop: 6 }}>{t(error.message)}</div>
+        {error.detail && <div style={{ marginTop: 6 }}>{error.detail}</div>}
+        {error.hint && <div style={{ marginTop: 6 }}>{error.hint}</div>}
+      </div>
+    </div>
+  );
+}

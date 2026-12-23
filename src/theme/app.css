@@ -1,0 +1,47 @@
+/* Rules the app adds on top of design.css. */
+html, body, #root { height: 100%; margin: 0; overflow: hidden; }
+.app { user-select: none; -webkit-user-select: none; }
+.app input, .cm-content, .grid, .err { user-select: text; -webkit-user-select: text; }
+button:disabled, input:disabled { cursor: default; }
+.rail button { width: 44px; height: 44px; border: 0; border-radius: 10px; background: transparent; display: flex; align-items: center; justify-content: center; color: var(--muted); }
+.rail button[aria-current] { background: var(--selected); color: var(--on-selected); }
+.rail button:disabled { opacity: .4; }
+.tab:disabled, button.tab { border-top: 0; border-left: 0; border-right: 0; background: transparent; font: inherit; }
+.tab:disabled { opacity: .45; }
+.titlebar .tt, .titlebar .tt * { pointer-events: none; }
+.lights button { width: 12px; height: 12px; padding: 0; border: 0; border-radius: 99px; }
+.status select { height: 20px; padding: 0 4px; font-size: 11px; }
+.ic { display: inline-block; }
+.node button.label { display: flex; flex: 1; min-width: 0; height: 100%; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; }
+.node .note { color: var(--muted); font-style: italic; }
+.field { display: flex; flex-direction: column; gap: 4px; }
+.check { display: flex; gap: 8px; align-items: center; }
+.check input { height: auto; }
+.form-grid { flex: 1; min-height: 0; overflow: auto; padding: 20px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-content: start; }
+.wide { grid-column: 1 / -1; }
+.ok { border: 1px solid var(--accent); border-radius: 8px; padding: 10px 14px; }
+.type-button { height: 40px; text-align: left; padding: 0 12px; border: 0; border-radius: 6px; background: transparent; color: var(--text); font: inherit; display: flex; align-items: center; gap: 10px; }
+.type-button[aria-pressed="true"] { background: var(--selected); color: var(--on-selected); }
+.type-button:disabled { opacity: .45; }
+.banner { flex: none; display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 2px solid var(--danger); }
+
+/* SQL editor */
+.sql { flex: 1; min-height: 0; background: var(--bg); }
+.sql .cm-editor { height: 100%; font-size: 13px; }
+.sql .cm-editor.cm-focused { outline: none; }
+.sql .cm-scroller { font-family: 'Fira Code', monospace; line-height: 22px; }
+.sql .cm-gutters { background: var(--bg); color: var(--muted); border: 0; }
+.sql .cm-content { caret-color: var(--text); padding: 10px 0; }
+.sql .cm-cursor { border-left-color: var(--text); }
+.sql .cm-selectionBackground, .sql .cm-focused .cm-selectionBackground { background: var(--selected) !important; }
+.sql .cm-tooltip { background: var(--surface); color: var(--text); border: 1px solid var(--border-strong); border-radius: 8px; }
+.sql .cm-tooltip-autocomplete ul li[aria-selected] { background: var(--selected); color: var(--on-selected); }
+
+/* Virtualized result grid */
+.grid { flex: 1; min-height: 0; overflow: auto; font: 12.5px 'Fira Code', monospace; }
+.grid-row { display: flex; height: 30px; border-bottom: 1px solid var(--border); }
+.grid-row.even { background: var(--bg); }
+.grid-head { position: sticky; top: 0; z-index: 1; background: var(--surface); font: 700 11px Arimo, Arial, sans-serif; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.grid-cell { flex: none; padding: 0 12px; line-height: 30px; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+.grid-cell.null { color: var(--muted); font-style: italic; }
+.database { height: 30px; max-width: 220px; padding: 0 8px; font: 12.5px 'Fira Code', monospace; }

@@ -1,0 +1,90 @@
+/** The only module that talks to the Rust side. Types mirror src-tauri/src. */
+import { Channel, invoke } from "@tauri-apps/api/core";
+
+export type SslMode = "off" | "prefer" | "require" | "verify-full";
+export type Environment = "development" | "staging" | "production";
+
+export interface Profile {
+  id: string;
+  name: string;
+  host: string;
+  port: number;
+  database: string;
+  user: string;
+  ssl: SslMode;
+  environment: Environment;
+  readOnly: boolean;
+}
+
+export type ErrorKind = "sql" | "cancelled" | "readOnly" | "connection" | "busy" | "other";
+
+export interface DbError {
+  kind: ErrorKind;
+  message: string;
+  detail: string | null;
+  hint: string | null;
+  line: number | null;
+}
+
+export type Cell = string | null;
+
+export type QueryEvent =
+  | { type: "columns"; names: string[] }
+  | { type: "rows"; rows: Cell[][] }
+  | { type: "statementEnd"; affected: number; truncated: boolean };
+
+export interface Risk {
+  kind: "deleteAll" | "updateAll" | "drop" | "truncate" | "unknown";
+  object: string | null;
+  rows: number | null;
+}
+
+export type RunOutcome = { status: "done" } | { status: "needsConfirmation"; risks: Risk[] };
+
+export interface NodeRef {
+  kind: string;
+  database?: string | null;
+  schema?: string | null;
+  name?: string | null;
+}
+
+export interface TreeNode {
+  label: string;
+  icon: string;
+  dir: boolean;
+  expandable: boolean;
+  node: NodeRef;
+}
+
+export interface TableColumns {
+  schema: string;
+  table: string;
+  columns: string[];
+}
+
+export function toDbError(error: unknown): DbError {
+  if (typeof error === "object" && error !== null && "kind" in error) return error as DbError;
+  return { kind: "other", message: String(error), detail: null, hint: null, line: null };
+}
+
+export const api = {
+  listConnections: () => invoke<Profile[]>("list_connections"),
+  testConnection: (profile: Profile, password: string | null) =>
+    invoke<void>("test_connection", { profile, password }),
+  /** `password: null` keeps the stored one. */
+  saveConnection: (profile: Profile, password: string | null) =>
+    invoke<Profile>("save_connection", { profile, password }),
+  duplicateConnection: (id: string) => invoke<Profile>("duplicate_connection", { id }),
+  deleteConnection: (id: string) => invoke<void>("delete_connection", { id }),
+  connect: (id: string, database: string | null = null) => invoke<void>("connect", { id, database }),
+  disconnect: (id: string) => invoke<void>("disconnect", { id }),
+  treeChildren: (id: string, node: NodeRef) => invoke<TreeNode[]>("tree_children", { id, node }),
+  completion: (id: string) => invoke<TableColumns[]>("completion", { id }),
+  runQuery(id: string, sql: string, limit: number, confirmed: boolean, onEvent: (e: QueryEvent) => void) {
+    const events = new Channel<QueryEvent>();
+    events.onmessage = onEvent;
+    return invoke<RunOutcome>("run_query", { id, sql, limit, confirmed, events });
+  },
+  cancelQuery: (id: string) => invoke<void>("cancel_query", { id }),
+  setWritable: (id: string, writable: boolean) => invoke<void>("set_writable", { id, writable }),
+};

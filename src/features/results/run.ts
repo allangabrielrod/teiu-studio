@@ -1,0 +1,36 @@
+import type { Cell, DbError, QueryEvent, Risk } from "../../ipc";
+
+export interface Run {
+  /** Tells apart events of this run from those of an older one. */
+  seq: number;
+  connectionId: string;
+  sql: string;
+  status: "running" | "done" | "failed" | "confirm" | "declined";
+  columns: string[] | null;
+  rows: Cell[][];
+  affected: number;
+  truncated: boolean;
+  startedAt: number;
+  elapsedMs: number;
+  error: DbError | null;
+  risks: Risk[];
+}
+
+export function startRun(seq: number, connectionId: string, sql: string, startedAt: number): Run {
+  return {
+    seq, connectionId, sql, startedAt,
+    status: "running", columns: null, rows: [], affected: 0, truncated: false, elapsedMs: 0, error: null, risks: [],
+  };
+}
+
+/** A script may hold several statements: the grid shows the last one that returned columns. */
+export function applyEvent(run: Run, event: QueryEvent): Run {
+  switch (event.type) {
+    case "columns":
+      return { ...run, columns: event.names, rows: [], truncated: false };
+    case "rows":
+      return { ...run, rows: run.rows.concat(event.rows) };
+    case "statementEnd":
+      return { ...run, affected: event.affected, truncated: run.truncated || event.truncated };
+  }
+}
