@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useApp, useT } from "../../app/store";
 import { api, toDbError, type Profile, type TreeNode } from "../../ipc";
 import { tableKey } from "../table/store";
+import { nodeKey, useTreeMemory } from "./memory";
 
 const server = { kind: "server" };
 
@@ -55,15 +56,17 @@ function Server({ profile, onMenu }: { profile: Profile; onMenu(id: string, e: R
   const active = useApp((s) => s.activeId === profile.id);
   const connected = useApp((s) => !!s.connected[profile.id]);
   const open = useApp((s) => s.open);
-  const [expanded, setExpanded] = useState(true);
+  // Until it is opened or closed here, only the current connection is open.
+  const [expanded, setExpanded] = useOpen(profile.id, nodeKey(server), active);
   const shown = connected && expanded;
+  const connect = () => { setExpanded(true); void open(profile.id); };
   return (
     <>
       <div className={`node ${active ? "on" : ""}`} onContextMenu={(e) => onMenu(profile.id, e)}>
-        <button className="tw" aria-expanded={shown} aria-label={profile.name} onClick={() => (connected ? setExpanded(!expanded) : void open(profile.id))}>
+        <button className="tw" aria-expanded={shown} aria-label={profile.name} onClick={() => (connected ? setExpanded(!expanded) : connect())}>
           {shown ? "▾" : "▸"}
         </button>
-        <button className="label" onClick={() => { setExpanded(true); void open(profile.id); }}>
+        <button className="label" onClick={connect}>
           <span className="ic srv db-PG" role="img" aria-label="PostgreSQL" />
           <span className="nm">{profile.name}</span>
         </button>
@@ -72,6 +75,13 @@ function Server({ profile, onMenu }: { profile: Profile; onMenu(id: string, e: R
       {shown && <Children connectionId={profile.id} parent={server} depth={1} />}
     </>
   );
+}
+
+/** Whether a node is open, remembered between runs. */
+function useOpen(connectionId: string, key: string, fallback = false) {
+  const open = useTreeMemory((s) => s.open[connectionId]?.[key] ?? fallback);
+  const setOpen = useTreeMemory((s) => s.setOpen);
+  return [open, (value: boolean) => setOpen(connectionId, key, value)] as const;
 }
 
 type Loaded = TreeNode[] | { error: string } | null;
@@ -90,7 +100,8 @@ function Children({ connectionId, parent, depth }: { connectionId: string; paren
 
 function Item({ connectionId, item, depth }: { connectionId: string; item: TreeNode; depth: number }) {
   const t = useT();
-  const [expanded, setExpanded] = useState(false);
+  const [open, setExpanded] = useOpen(connectionId, nodeKey(item.node));
+  const expanded = item.expandable && open;
   const toggle = () => item.expandable && setExpanded(!expanded);
   const openTable = useApp((s) => s.openTable);
   const { kind, database, schema, name } = item.node;

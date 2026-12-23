@@ -19,7 +19,7 @@ The interface never talks to a database and never receives a stored password.
 | `src/ipc` | the only calls to Rust, and their types |
 | `src/app/store.ts` | application state (Zustand) |
 | `src/features/connections` | welcome, connection form, delete dialog |
-| `src/features/tree` | object browser, loaded one level at a time |
+| `src/features/tree` | object browser, loaded one level at a time; remembers open nodes and picked databases |
 | `src/features/editor` | tabs and the CodeMirror editor |
 | `src/features/settings` | settings screen and locally stored preferences |
 | `src/features/results` | run state, virtualized grid, confirmation |

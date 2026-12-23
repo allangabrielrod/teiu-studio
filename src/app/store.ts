@@ -3,6 +3,7 @@ import { api, toDbError, type DbError, type Profile, type Risk, type SavedQuery,
 import { translate, type Language } from "../i18n";
 import { applyEvent, startRun, type Run } from "../features/results/run";
 import { useTables, type OpenTable } from "../features/table/store";
+import { readDatabases, useTreeMemory, writeDatabases } from "../features/tree/memory";
 
 export const ROW_LIMIT = 1000;
 
@@ -149,7 +150,7 @@ export const useApp = create<State>()((set, get) => {
     connectError: null,
     writable: {},
     completion: {},
-    databases: {},
+    databases: readDatabases(),
     treeVersion: {},
     tabs: [{ id: 1, label: "query_1.sql", sql: "" }],
     tabId: 1,
@@ -192,13 +193,21 @@ export const useApp = create<State>()((set, get) => {
       set({ activeId: id, screen: { name: "workspace" }, connectError: null });
       if (get().connected[id] || get().connecting === id) return;
       set({ connecting: id });
+      const picked = get().databases[id];
       try {
-        await api.connect(id, get().databases[id] ?? null);
+        try {
+          await api.connect(id, picked ?? null);
+        } catch (error) {
+          if (!picked) throw error;
+          // The picked database may be gone. It is forgotten only if the saved one opens,
+          // so that a server that is down does not lose it.
+          await api.connect(id, null);
+          set((s) => ({ databases: without(s.databases, id) }));
+          get().notify(translate(get().language, "Could not open {0}. Opened the default database.", picked));
+        }
         set((s) => ({ connected: { ...s.connected, [id]: true } }));
         void loadCompletion(id);
       } catch (error) {
-        // The picked database may be gone: the next try uses the saved one.
-        set((s) => ({ databases: without(s.databases, id) }));
         if (get().activeId === id) set({ connectError: toDbError(error) });
       } finally {
         if (get().connecting === id) set({ connecting: null });
@@ -268,7 +277,9 @@ export const useApp = create<State>()((set, get) => {
         await api.deleteConnection(id);
         dropSession(id);
         useTables.getState().forget(id);
+        useTreeMemory.getState().forget(id);
         set((s) => ({
+          databases: without(s.databases, id),
           deleting: null,
           activeId: s.activeId === id ? null : s.activeId,
           screen: { name: "workspace" },
@@ -443,6 +454,10 @@ export const useApp = create<State>()((set, get) => {
       }
     },
   };
+});
+
+useApp.subscribe((state, previous) => {
+  if (state.databases !== previous.databases) writeDatabases(state.databases);
 });
 
 export const useActive = () => useApp((s) => s.connections.find((c) => c.id === s.activeId) ?? null);
