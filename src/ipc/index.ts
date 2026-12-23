@@ -31,7 +31,25 @@ export type Cell = string | null;
 export type QueryEvent =
   | { type: "columns"; names: string[] }
   | { type: "rows"; rows: Cell[][] }
-  | { type: "statementEnd"; affected: number; truncated: boolean };
+  | { type: "statementEnd"; affected: number; truncated: boolean; clipped: boolean };
+
+export type ExportFormat = "csv" | "json" | "sql";
+
+export interface ExportOptions {
+  format: ExportFormat;
+  columnNames: boolean;
+  /** CSV only: keeps spreadsheets from reading a value as a formula. */
+  guardFormulas: boolean;
+}
+
+export type ExportSource =
+  | { kind: "results"; name: string; columns: string[]; rows: Cell[][] }
+  | { kind: "table"; schema: string; table: string };
+
+export interface Exported {
+  path: string;
+  rows: number;
+}
 
 export interface Risk {
   kind: "deleteAll" | "updateAll" | "drop" | "truncate" | "unknown";
@@ -166,6 +184,13 @@ export const api = {
   /** Runs `EXPLAIN ANALYZE`, which executes the statement. */
   explainQuery: (id: string, sql: string, confirmed: boolean) =>
     invoke<ExplainOutcome>("explain_query", { id, sql, confirmed }),
+  /** Resolves with `null` when the save dialog is dismissed. `onStart` runs once it has closed. */
+  exportData(id: string, source: ExportSource, options: ExportOptions, onStart: () => void) {
+    const started = new Channel<boolean>();
+    started.onmessage = onStart;
+    return invoke<Exported | null>("export_data", { id, source, options, started });
+  },
+  cancelExport: () => invoke<void>("cancel_export"),
   cancelQuery: (id: string) => invoke<void>("cancel_query", { id }),
   setWritable: (id: string, writable: boolean) => invoke<void>("set_writable", { id, writable }),
   /** Newest first. */

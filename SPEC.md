@@ -233,7 +233,7 @@ Screens `Main`, `Autocomplete`, `Running`, `QueryError`, `NoRows`, `Search`.
 
 ### Results
 
-**Partial**: Export and Profile tabs are **Planned**.
+**Partial**: the Profile tab is **Planned**.
 
 The History tab lists what was run on the current connection, as in [History](#history-history).
 
@@ -280,7 +280,8 @@ guards against mistakes, not against intent.
 
 ## Other screens
 
-All **Planned**, except History, the query planner and the table editor and structure.
+All **Planned**, except History, the query planner, the table editor and structure and where a
+status is given.
 
 ### Saved queries (`Saved`)
 
@@ -354,9 +355,20 @@ keys, **Auto arrange** and **Export PNG**.
 
 ### Import and export (`Transfer`)
 
+**Partial**: exporting is done; importing is **Planned** and disabled.
+
 - **Import** CSV, JSON or SQL into a table, by drag and drop or **Choose file**.
 - **Export** query results or a table as CSV, JSON or SQL inserts, with optional column
   names.
+  - **Export** in the results bar opens this screen with the current result selected.
+  - A query result is exported from the rows kept; the query is never run again. A result
+    cut at the row limit, or holding values cut at 10,000 characters, says so first.
+  - A table or view is read whole, in a read-only transaction of its own.
+  - `NULL` in CSV is an empty field and empty text is `""`. JSON and SQL keep every value as
+    the server's text (JSON strings, SQL literals) or `null`/`NULL`.
+  - CSV values that a spreadsheet would run as a formula get a leading `'`, unless
+    **Protect spreadsheet formulas** is turned off.
+  - The file replaces an existing one only when complete.
 
 File drop uses Tauri's drag-and-drop event, not HTML5 drop.
 

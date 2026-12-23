@@ -11,7 +11,7 @@ use rustls::crypto::{aws_lc_rs, verify_tls12_signature, verify_tls13_signature};
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::{ClientConfig, DigitallySignedStruct, SignatureScheme};
 use rustls_platform_verifier::BuilderVerifierExt;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, watch};
 use tokio_postgres::config::SslMode as PgSslMode;
 use tokio_postgres::error::{ErrorPosition, SqlState};
 use tokio_postgres::{CancelToken, Client, Config, SimpleQueryMessage};
@@ -19,8 +19,8 @@ use tokio_postgres_rustls::MakeRustlsConnect;
 
 use super::{
     Change, Column, ColumnDefinition, ColumnValue, DbError, ErrorKind, EventSink, Index, Node,
-    NodeRef, Profile, QueryEvent, Result, Session, SslMode, StructureColumn, TableColumns,
-    TableData, TableRef, TableStructure,
+    NodeRef, Profile, QueryEvent, ReadItem, Result, RowSink, Session, SslMode, StructureColumn,
+    TableColumns, TableData, TableRef, TableStructure,
 };
 use super::{postgres_edit, postgres_structure};
 
@@ -128,11 +128,21 @@ fn db_error(error: tokio_postgres::Error, sql: &str) -> DbError {
     }
 }
 
-fn clip(value: &str) -> String {
+/// The value to send to the interface, and whether it was cut.
+fn clip(value: &str) -> (String, bool) {
     match value.char_indices().nth(MAX_CELL_CHARS) {
-        Some((end, _)) => format!("{}…", &value[..end]),
-        None => value.to_owned(),
+        Some((end, _)) => (format!("{}…", &value[..end]), true),
+        None => (value.to_owned(), false),
     }
+}
+
+fn quote_identifier(name: &str) -> String {
+    format!("\"{}\"", name.replace('"', "\"\""))
+}
+
+/// `"schema"."table"`, safe to put in a statement.
+pub fn qualified_name(schema: &str, table: &str) -> String {
+    format!("{}.{}", quote_identifier(schema), quote_identifier(table))
 }
 
 pub struct PgSession {
@@ -638,7 +648,7 @@ impl Session for PgSession {
                 .map_err(|e| db_error(e, sql))?
         );
         let mut rows = Vec::new();
-        let (mut count, mut truncated) = (0, false);
+        let (mut count, mut truncated, mut clipped) = (0, false, false);
         let flush = |rows: &mut Vec<_>, sink: &mut dyn FnMut(QueryEvent)| {
             if !rows.is_empty() {
                 sink(QueryEvent::Rows {
@@ -657,7 +667,7 @@ impl Session for PgSession {
             };
             match message {
                 SimpleQueryMessage::RowDescription(columns) => {
-                    (count, truncated) = (0, false);
+                    (count, truncated, clipped) = (0, false, false);
                     sink(QueryEvent::Columns {
                         names: columns.iter().map(|c| c.name().to_owned()).collect(),
                     });
@@ -669,7 +679,11 @@ impl Session for PgSession {
                     let mut cells = Vec::with_capacity(row.len());
                     for index in 0..row.len() {
                         let value = row.try_get(index).map_err(|e| db_error(e, sql))?;
-                        cells.push(value.map(clip));
+                        cells.push(value.map(|v| {
+                            let (value, cut) = clip(v);
+                            clipped |= cut;
+                            value
+                        }));
                     }
                     rows.push(cells);
                     count += 1;
@@ -682,6 +696,7 @@ impl Session for PgSession {
                     sink(QueryEvent::StatementEnd {
                         affected,
                         truncated,
+                        clipped,
                     });
                 }
                 _ => {}
@@ -816,10 +831,11 @@ impl Session for PgSession {
                 (0..columns.len())
                     .map(|c| {
                         row.get::<_, Option<&str>>(c).map(|value| {
-                            if value.chars().nth(MAX_CELL_CHARS).is_some() {
+                            let (value, cut) = clip(value);
+                            if cut {
                                 clipped.push((r, c));
                             }
-                            clip(value)
+                            value
                         })
                     })
                     .collect()
@@ -878,5 +894,69 @@ impl Session for PgSession {
             .await
             .map_err(|e| db_error(e, &sql))?;
         commit(&client).await
+    }
+
+    async fn read_table(
+        &self,
+        schema: &str,
+        table: &str,
+        sink: RowSink<'_>,
+        mut cancel: watch::Receiver<bool>,
+    ) -> Result<()> {
+        // A session of its own: the editor's one may be busy or in a transaction.
+        let client = open(
+            &self.profile,
+            &self.password,
+            &self.profile.database,
+            &self.tls,
+        )
+        .await?;
+        let token = client.cancel_token();
+        let sql = format!("SELECT * FROM {}", qualified_name(schema, table));
+        let read = async {
+            // A view may call functions: the server must refuse any write.
+            client
+                .batch_execute("BEGIN READ ONLY")
+                .await
+                .map_err(|e| db_error(e, &sql))?;
+            let mut stream = pin!(
+                client
+                    .simple_query_raw(&sql)
+                    .await
+                    .map_err(|e| db_error(e, &sql))?
+            );
+            while let Some(message) = stream.try_next().await.map_err(|e| db_error(e, &sql))? {
+                match message {
+                    SimpleQueryMessage::RowDescription(columns) => sink(ReadItem::Columns(
+                        columns.iter().map(|c| c.name().to_owned()).collect(),
+                    ))?,
+                    SimpleQueryMessage::Row(row) => {
+                        let mut cells = Vec::with_capacity(row.len());
+                        for index in 0..row.len() {
+                            let value = row.try_get(index).map_err(|e| db_error(e, &sql))?;
+                            cells.push(value.map(str::to_owned));
+                        }
+                        sink(ReadItem::Row(cells))?;
+                    }
+                    _ => {}
+                }
+            }
+            Ok(())
+        };
+        let asked_to_stop = async move {
+            // Nobody left to ask is not a request to stop.
+            if cancel.wait_for(|cancelled| *cancelled).await.is_err() {
+                std::future::pending::<()>().await;
+            }
+        };
+        tokio::select! {
+            biased;
+            _ = asked_to_stop => {
+                // Without this the server would go on with the query.
+                let _ = token.cancel_query(self.tls.clone()).await;
+                Err(DbError::new(ErrorKind::Cancelled, "Export cancelled"))
+            }
+            result = read => result,
+        }
     }
 }

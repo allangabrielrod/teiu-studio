@@ -27,3 +27,4 @@ All notable changes are listed here. The format follows
   the SQL before it runs in one transaction.
 - Table structure: columns with their keys, indexes, and **Add column**, which shows the SQL before
   it runs.
+- Export of query results and tables as CSV, JSON or SQL inserts.
