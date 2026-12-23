@@ -1,5 +1,6 @@
 mod commands;
 pub mod drivers;
+pub mod export;
 pub mod guard;
 mod history;
 mod json_file;
@@ -12,6 +13,7 @@ use tauri::Manager;
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let dir = app.path().app_config_dir()?;
             let history = history::History::new(dir.clone());
@@ -42,6 +44,8 @@ pub fn run() {
             commands::table_rows,
             commands::preview_changes,
             commands::apply_changes,
+            commands::export_data,
+            commands::cancel_export,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

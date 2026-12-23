@@ -3,6 +3,7 @@ import { Workspace } from "../features/editor/Workspace";
 import { Settings } from "../features/settings/Settings";
 import { PlanScreen } from "../features/plan/PlanScreen";
 import { HistoryScreen } from "../features/history/HistoryScreen";
+import { TransferScreen } from "../features/transfer/TransferScreen";
 import { ObjectTree } from "../features/tree/ObjectTree";
 import { SavedScreen } from "../features/saved/SavedScreen";
 import { TableScreen } from "../features/table/TableScreen";
@@ -33,4 +34,5 @@ export const screens: Partial<Record<ToolName, ScreenEntry>> = {
   plan: { title: "Query planner", component: PlanScreen },
   history: { title: "Query history", component: HistoryScreen },
   saved: { title: "Saved queries", component: SavedScreen },
+  transfer: { title: "Import and export", component: TransferScreen },
 };
