@@ -8,6 +8,8 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- Command search with `⌘/Ctrl K` or the field in the top bar: connections, tables, saved
+  queries and commands.
 - Saved queries: save a tab with the Save button or `⌘/Ctrl S`, and find it in a screen with
   folders, search, favorites and a preview. A query that may contain a password is not saved.
 - Desktop app for PostgreSQL built with Tauri 2, Rust and React.

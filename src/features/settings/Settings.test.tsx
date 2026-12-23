@@ -75,12 +75,12 @@ describe("Settings", () => {
     ]);
   });
 
-  it("marks the shortcuts that do not work yet", () => {
+  it("lists every shortcut as working", () => {
     // Act
     const html = render("shortcuts");
 
     // Assert
-    expect(html).toContain("From any screen · Not available yet");
+    expect(html).not.toContain("Not available yet");
   });
 
   it("claims only the database that is supported", () => {

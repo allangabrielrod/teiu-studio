@@ -25,6 +25,8 @@ button:disabled, input:disabled { cursor: default; }
 .type-button:disabled { opacity: .45; }
 .banner { flex: none; display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 2px solid var(--danger); }
 
+.palbox a { cursor: pointer; }
+
 /* SQL editor */
 .sql { flex: 1; min-height: 0; background: var(--bg); }
 .sql .cm-editor { height: 100%; font-size: 13px; }
