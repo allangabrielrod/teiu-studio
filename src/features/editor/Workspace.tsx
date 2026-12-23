@@ -37,7 +37,7 @@ export function Workspace() {
                 {tabs.length > 1 && <button className="x" aria-label={`Close ${tab.label}`} onClick={() => closeTab(tab.id)}>×</button>}
               </div>
             ))}
-            <button className="addtab" aria-label={t("New query tab")} title={t("New query")} onClick={newTab}>+</button>
+            <button className="addtab" aria-label={t("New query tab")} title={`${t("New query")} (${modKey}T)`} onClick={newTab}>+</button>
           </div>
           <button className="btn sp" disabled title={t("Not available yet")} aria-label={t("Save")}><Icon name="bookmark" size={14} /></button>
           <button className="btn" disabled={!active} title={`${t("Explain query")} (${modKey}E)`} aria-label={t("Explain query")} onClick={() => show({ name: "plan" })}><Icon name="plan" size={14} /></button>

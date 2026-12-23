@@ -48,7 +48,7 @@ export function ReviewPanel({ table }: { table: OpenTable }) {
             {applyError.kind !== "connection" && <b>{t("Nothing was applied. Your edits are kept.")}</b>}
             <div className="mono">{t(applyError.message)}</div>
             {applyError.detail && <div className="mono">{applyError.detail}</div>}
-            {applyError.hint && <div>{applyError.hint}</div>}
+            {applyError.hint && <div>{t(applyError.hint)}</div>}
           </div>
         </div>
       )}

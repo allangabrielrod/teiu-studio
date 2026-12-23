@@ -122,7 +122,15 @@ pub struct Node {
 pub struct TableColumns {
     pub schema: String,
     pub table: String,
-    pub columns: Vec<String>,
+    pub columns: Vec<ColumnType>,
+}
+
+/// A column offered as a suggestion.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ColumnType {
+    pub name: String,
+    pub data_type: String,
 }
 
 /// A table of the database the session is on.

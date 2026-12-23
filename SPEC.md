@@ -221,12 +221,13 @@ Screens `Main`, `Autocomplete`, `Running`, `QueryError`, `NoRows`, `Search`.
 
 **Partial**: saving is **Planned**.
 
-- Document tabs with a `+` for a new query, line numbers and SQL highlighting.
+- Document tabs with a `+` for a new query (`⌘/Ctrl T`), line numbers and SQL highlighting.
+  Each tab keeps its selection and undo history while another tab or screen is shown.
 - Toolbar: **Format** and **Run**. `⌘/Ctrl Enter` runs the selection, or the whole editor.
 - **Format** (`⌘/Ctrl Shift F`) formats the selection, or the whole editor, as one undoable
   edit with uppercase keywords. A script that cannot be formatted without changing its meaning
   stays unchanged.
-- Suggestions show name and type. Arrows choose, Enter or Tab inserts, Esc closes,
+- Suggestions show name and type (the data type, for a column). Arrows choose, Enter or Tab inserts, Esc closes,
   `Ctrl Space` reopens.
 - The divider between editor and results can be dragged or moved with the arrow keys, and
   double-click resets it. The results pane can be maximized or hidden.
@@ -462,7 +463,7 @@ access. Passwords and connection settings are never exposed.
 | Explain query | `E` | Done |
 | Save query | `S` | Planned |
 | Format query | `Shift F` | Done |
-| New query tab | `T` | Planned |
+| New query tab | `T` | Done |
 | Settings | `,` | Done |
 
 ## Storage and security

@@ -64,6 +64,7 @@ function Body({ run }: { run: Run | undefined }) {
         <div className="err" role="alert" style={{ maxWidth: 620 }}>
           <b>{t("Could not connect to {0}", active.name)}</b>
           <div className="mono" style={{ marginTop: 6 }}>{t(failedToConnect.message)}</div>
+          {failedToConnect.hint && <div style={{ marginTop: 6 }}>{t(failedToConnect.hint)}</div>}
         </div>
         <div style={{ display: "flex", gap: 8 }}>
           <button className="btn pri" onClick={() => void useApp.getState().close(active.id).then(() => open(active.id))}>{t("Retry")}</button>
@@ -141,7 +142,7 @@ export function Failure({ error }: { error: DbError }) {
         <b>{t("Query failed")}{error.line ? ` · ${t("Line {0}", error.line)}` : ""}</b>
         <div className="mono" style={{ marginTop: 6 }}>{t(error.message)}</div>
         {error.detail && <div style={{ marginTop: 6 }}>{error.detail}</div>}
-        {error.hint && <div style={{ marginTop: 6 }}>{error.hint}</div>}
+        {error.hint && <div style={{ marginTop: 6 }}>{t(error.hint)}</div>}
       </div>
     </div>
   );

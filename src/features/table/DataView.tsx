@@ -77,7 +77,7 @@ export function DataView({ table, tabs }: ViewProps) {
         <div className="note-line">
           <div className="err" role="alert">
             <span className="mono">{t(loadError.message)}</span>
-            {loadError.hint && <div>{loadError.hint}</div>}
+            {loadError.hint && <div>{t(loadError.hint)}</div>}
           </div>
         </div>
       )}

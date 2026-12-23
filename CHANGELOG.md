@@ -23,5 +23,9 @@ All notable changes are listed here. The format follows
   with `⌘/Ctrl ,`.
 - Query planner: `EXPLAIN ANALYZE` of one statement as a step tree with times and, in simple
   cases, an index suggestion. It asks and blocks as Run does.
+- Column suggestions show the data type, and Tab inserts the highlighted one.
+- A failed connection says what to check, under the server's error.
+- `⌘/Ctrl T` opens a new query tab.
+- The editor keeps each tab's selection and undo history when you switch screens.
 - Table editor: open a table from the tree, filter it, and add, edit or delete rows, reviewing
   the SQL before it runs in one transaction.
