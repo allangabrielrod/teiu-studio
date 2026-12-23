@@ -16,26 +16,44 @@ This first version supports **PostgreSQL**. Connections stay on your computer an
 
 > **This is an early version, tested by hand and automated tests on macOS only.** Read-only mode is enforced with a read-only transaction, but it is not a permission system: for a real guarantee, connect with a database user that cannot write.
 
-[Features](#features) · [Requirements](#requirements) · [Install the tools](#install-the-tools) · [Run](#run) · [First use](#first-use) · [Development](#development)
+[Features](#features) · [Install](#install) · [Requirements](#requirements) · [Install the tools](#install-the-tools) · [Run](#run) · [First use](#first-use) · [Development](#development)
 
 ## Features
 
-- Saved connections for development, staging and production
-- Object browser: databases, schemas, tables, columns, indexes, triggers and more
-- SQL editor with tabs and completion, run and cancel
-- Database selector to switch databases on the same server
-- Result grid with up to 1,000 rows per result
-- Confirmation before `DELETE` or `UPDATE` without `WHERE`, `DROP` and `TRUNCATE`
-- Production connections open read-only until you enable writing
+- Saved connections for development, staging and production, optionally through an SSH tunnel
+- Object browser and database selector
+- SQL editor with tabs, completion, formatting, run and cancel
+- Result grid with up to 1,000 rows per result, with export to CSV, JSON or SQL
+- Saved queries, query history and command search
+- Query plans, a profiler, and an ER diagram of each schema
+- Table editor and table structure; import of CSV, JSON and SQL files
+- Backup and restore, also scheduled, with `pg_dump` and `pg_restore`
+- Confirmation before destructive statements, and production read-only until you enable writing
 - Fifteen themes, in English, Português, Español or 简体中文
 
-Saved queries, history, query plans, diagrams, import and export, other databases and AI access are planned: see [TASKS.md](TASKS.md).
+Other databases and AI access are planned: see [TASKS.md](TASKS.md).
+
+## Install
+
+Download the installer for your system from the [releases](https://github.com/allangabrielrod/teiu-studio/releases) page: `arm64` for Apple silicon and other ARM computers, `x64` for the rest.
+
+| System | Files |
+|---|---|
+| macOS | `.dmg` |
+| Windows | `.exe` or `.msi` |
+| Linux | `.AppImage`, `.deb` or `.rpm` |
+
+The installers are not signed with a developer certificate, so the first opening is blocked:
+
+- **macOS:** open the app once, then allow it in *System Settings → Privacy & Security → Open Anyway*.
+- **Windows:** in the SmartScreen warning, choose *More info → Run anyway*.
+- **Linux:** make the AppImage executable with `chmod +x`.
+
+`SHA256SUMS`, in the same release, lets you check a download. Backup and restore also need the PostgreSQL client tools (`pg_dump` and `pg_restore`).
 
 ## Requirements
 
-A PostgreSQL server to connect to, and, to build the app: [Node.js](https://nodejs.org/) 24, [Rust](https://rustup.rs/) (stable) and the Tauri system libraries. [Docker](https://www.docker.com/) is only needed for the sample database and the tests.
-
-There are no installers yet, so the app is built from source.
+A PostgreSQL server to connect to. To build the app from source: [Node.js](https://nodejs.org/) 24, [Rust](https://rustup.rs/) (stable) and the Tauri system libraries. [Docker](https://www.docker.com/) is only needed for the sample database and the tests.
 
 ## Install the tools
 

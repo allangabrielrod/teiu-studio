@@ -1,0 +1,112 @@
+name: Release
+
+# A version tag builds the installers and creates a draft release. On a pull request that
+# changes this file, it only builds them, as a rehearsal.
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    branches: [development]
+    paths: [".github/workflows/release.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: Check the tag
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: The tag matches the version and is on master
+        if: github.ref_type == 'tag'
+        run: |
+          test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/master
+
+  build:
+    name: ${{ matrix.os }} ${{ matrix.arch }}
+    needs: check
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Both macOS builds run on Intel: ARM64 runners are often not assigned.
+          - { os: macos, arch: x64, runner: macos-15-intel, target: x86_64-apple-darwin, bundles: dmg }
+          - { os: macos, arch: arm64, runner: macos-15-intel, target: aarch64-apple-darwin, bundles: dmg }
+          - { os: windows, arch: x64, runner: windows-latest, target: x86_64-pc-windows-msvc, bundles: "nsis,msi" }
+          - { os: windows, arch: arm64, runner: windows-latest, target: aarch64-pc-windows-msvc, bundles: "nsis,msi" }
+          # The oldest supported Ubuntu, so the packages also run on newer systems.
+          - { os: linux, arch: x64, runner: ubuntu-22.04, target: x86_64-unknown-linux-gnu, bundles: "deb,rpm,appimage" }
+          - { os: linux, arch: arm64, runner: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, bundles: "deb,rpm,appimage" }
+    runs-on: ${{ matrix.runner }}
+    env:
+      # Lets aws-lc-sys build on Windows without installing NASM.
+      AWS_LC_SYS_PREBUILT_NASM: 1
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install system libraries
+        if: matrix.os == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf rpm xdg-utils
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: rustup toolchain install stable --profile minimal --target ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: ${{ matrix.target }}
+      - run: npm ci
+      - run: npm run tauri build -- --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
+      # Release assets cannot keep the accent in the app's name.
+      - name: Name the installers
+        shell: bash
+        run: |
+          version=$(node -p "require('./package.json').version")
+          mkdir dist-release
+          shopt -s nullglob
+          for file in src-tauri/target/${{ matrix.target }}/release/bundle/*/*.{dmg,exe,msi,deb,rpm,AppImage}; do
+            cp "$file" "dist-release/teiu-studio_${version}_${{ matrix.os }}_${{ matrix.arch }}.${file##*.}"
+          done
+          ls -l dist-release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.os }}-${{ matrix.arch }}
+          path: dist-release/
+          if-no-files-found: error
+          retention-days: 7
+
+  draft:
+    name: Draft release
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+      - name: Create the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          awk -v title="## [$version]" 'index($0, title) == 1 { found = 1; next } /^## / { found = 0 } found' CHANGELOG.md > notes.md
+          test -s notes.md
+          (cd assets && sha256sum -- * > SHA256SUMS)
+          gh release create "$GITHUB_REF_NAME" assets/* --draft --verify-tag --title "Teiú Studio $version" --notes-file notes.md

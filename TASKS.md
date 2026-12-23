@@ -74,11 +74,12 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 
 - [x] Rewrite the existing tests to follow the testing rules in AGENTS.md
 
-## Release (deferred until the app is mature)
+## Release
 
-- [ ] Release workflow on version tags, creating a draft GitHub release
-- [ ] x64 and ARM64 builds for macOS, Linux and Windows, also covered by the CI build
-- [ ] Decide on code signing for macOS and Windows
+- [x] Release workflow on version tags, creating a draft GitHub release
+- [x] x64 and ARM64 builds for macOS, Linux and Windows, built by the release workflow
+- [ ] Cover the same targets in the CI build
+- [x] Decide on code signing for macOS and Windows: 0.1.0 has no certificate (macOS ad-hoc)
 
 ## Ideas and debts
 

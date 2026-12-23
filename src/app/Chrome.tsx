@@ -4,6 +4,7 @@ import { Icon } from "./icons";
 import { modKey } from "./platform";
 import { screens } from "./screens";
 import { useActive, useApp, useT } from "./store";
+import { version } from "../../package.json";
 
 const environments = { development: "Development", staging: "Staging", production: "Production" };
 
@@ -90,7 +91,7 @@ export function StatusBar() {
       <span>{status}</span>
       {open && <span>{t(readOnly ? "Read-only" : "Read and write")}</span>}
       <span className="sp">UTF-8</span>
-      <span>Teiú Studio 0.1</span>
+      <span>Teiú Studio {version}</span>
     </div>
   );
 }

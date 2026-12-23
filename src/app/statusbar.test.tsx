@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { version } from "../../package.json";
 import type { Profile } from "../ipc";
 
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
@@ -27,6 +28,14 @@ describe("status bar", () => {
   afterEach(() => {
     act(() => root.unmount());
     host.remove();
+  });
+
+  it("shows the app's version", async () => {
+    // Act
+    await render();
+
+    // Assert
+    expect(host.textContent).toContain(`Teiú Studio ${version}`);
   });
 
   it("offers no theme or language picker", async () => {
