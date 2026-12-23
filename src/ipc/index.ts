@@ -260,16 +260,19 @@ export const api = {
   deleteConnection: (id: string) => invoke<void>("delete_connection", { id }),
   connect: (id: string, database: string | null = null) => invoke<void>("connect", { id, database }),
   disconnect: (id: string) => invoke<void>("disconnect", { id }),
+  /** Closes only if no work would be lost. Resolves with whether it closed. */
+  disconnectIfIdle: (id: string) => invoke<boolean>("disconnect_if_idle", { id }),
   treeChildren: (id: string, node: NodeRef) => invoke<TreeNode[]>("tree_children", { id, node }),
   completion: (id: string) => invoke<TableColumns[]>("completion", { id }),
-  runQuery(id: string, sql: string, limit: number, confirmed: boolean, onEvent: (e: QueryEvent) => void) {
+  /** `timeout` is in seconds; `null` leaves the server's own. */
+  runQuery(id: string, sql: string, limit: number, confirmed: boolean, timeout: number | null, onEvent: (e: QueryEvent) => void) {
     const events = new Channel<QueryEvent>();
     events.onmessage = onEvent;
-    return invoke<RunOutcome>("run_query", { id, sql, limit, confirmed, events });
+    return invoke<RunOutcome>("run_query", { id, sql, limit, confirmed, timeout, events });
   },
   /** Runs `EXPLAIN ANALYZE`, which executes the statement. */
-  explainQuery: (id: string, sql: string, confirmed: boolean) =>
-    invoke<ExplainOutcome>("explain_query", { id, sql, confirmed }),
+  explainQuery: (id: string, sql: string, confirmed: boolean, timeout: number | null) =>
+    invoke<ExplainOutcome>("explain_query", { id, sql, confirmed, timeout }),
   /** Resolves with `null` when the save dialog is dismissed. `onStart` runs once it has closed. */
   exportData(id: string, source: ExportSource, options: ExportOptions, onStart: () => void) {
     const started = new Channel<boolean>();

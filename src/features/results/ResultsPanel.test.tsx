@@ -46,3 +46,23 @@ it("shows what to check under a failed connection", async () => {
   // Assert
   expect(document.body.textContent).toContain("Verifique o nome do servidor.");
 });
+
+it("says when the query timeout cancelled a query", async () => {
+  // Arrange
+  const error = { kind: "cancelled", message: "ERROR", detail: null, hint: "It ran longer than the query timeout in Settings.", line: null };
+  useApp.setState({
+    connectError: null,
+    connected: { a: true },
+    runs: { 1: { seq: 1, connectionId: "a", sql: "s", status: "failed", error, rows: [], elapsedMs: 0 } as never },
+    tabId: 1,
+    language: "en-US",
+  });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+
+  // Act
+  await act(async () => root.render(<ResultsPanel mode="split" setMode={() => {}} />));
+
+  // Assert
+  expect(host.textContent).toContain("longer than the query timeout");
+});

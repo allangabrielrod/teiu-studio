@@ -330,6 +330,12 @@ pub trait Session: Send + Sync {
     async fn statement_stats(&self) -> Result<StatsSnapshot>;
     async fn cancel(&self) -> Result<()>;
     async fn set_writable(&self, writable: bool) -> Result<()>;
+    /// Limits how long the statements of `execute` and `explain` may take;
+    /// `None` leaves the server's own limit. It waits until no transaction is open.
+    async fn set_query_timeout(&self, seconds: Option<u32>) -> Result<()>;
+    /// Whether dropping the session loses no work: nothing runs in the editor and
+    /// no transaction is open.
+    async fn can_close(&self) -> bool;
     /// The planner's row estimate for a table, if it has one.
     async fn estimate_rows(&self, table: &str) -> Result<Option<i64>>;
     async fn completion(&self) -> Result<Vec<TableColumns>>;

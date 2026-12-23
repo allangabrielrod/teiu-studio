@@ -188,4 +188,6 @@ export const extra: Record<string, [string, string, string]> = {
   "since the server's statistics were reset": ["desde o reset das estatísticas do servidor", "desde el reinicio de las estadísticas del servidor", "自服务器统计信息重置起"],
   "whole server": ["servidor inteiro", "todo el servidor", "整个服务器"],
   "{0} min ago": ["há {0} min", "hace {0} min", "{0} 分钟前"],
+  "It ran longer than the query timeout in Settings.": ["Ela passou do tempo limite de consulta definido nas Configurações.", "Superó el tiempo límite de consulta definido en los Ajustes.", "查询超过了设置中的超时时间。"],
+  "{0} was disconnected after being idle": ["{0} foi desconectada por inatividade", "{0} se desconectó por inactividad", "{0} 因空闲已断开连接"],
 };

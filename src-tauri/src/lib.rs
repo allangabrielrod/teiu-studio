@@ -36,6 +36,7 @@ pub fn run() {
             commands::delete_connection,
             commands::connect,
             commands::disconnect,
+            commands::disconnect_if_idle,
             commands::tree_children,
             commands::completion,
             commands::run_query,
