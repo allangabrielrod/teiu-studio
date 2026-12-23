@@ -286,8 +286,8 @@ guards against mistakes, not against intent.
 
 ## Other screens
 
-All **Planned**, except saved queries, History, the query planner, the profiler, the table editor and structure and
-where a status is given.
+All **Planned**, except saved queries, History, the query planner, the profiler, the table editor and structure, the ER
+diagram, command search and where a status is given.
 
 ### Saved queries (`Saved`)
 
@@ -379,8 +379,19 @@ current database. When the server does not have it, the screen says so and how t
 
 ### ER diagram (`Diagram`)
 
+**Done.**
+
 One schema at a time: a box per table with columns, types and PK/FK marks, lines for foreign
-keys, **Auto arrange** and **Export PNG**.
+keys, **Auto arrange** and **Export PNG**. It opens from the rail, with a schema selector, or
+as the **Diagram** view of a table, which points that table out.
+
+- Tables can be dragged; **Auto arrange** puts them back, referenced tables to the left.
+  Positions are not remembered after leaving the screen.
+- Zoom goes from 25% to 200%; larger schemas are scrolled.
+- Partitions are shown as their parent table. Views are left out. A foreign key to another
+  schema keeps its **FK** mark but has no line.
+- The PNG holds the whole schema in the current theme and arrangement, at up to twice the
+  size on screen. The save dialog chooses where it goes.
 
 ### Import and export (`Transfer`)
 
@@ -424,8 +435,14 @@ File drop uses Tauri's drag-and-drop event, not HTML5 drop.
 
 ### Command search (`Search`)
 
-`⌘/Ctrl K` opens one search over connections, tables, saved queries and commands, with up to
-nine results. Arrows choose, Enter opens, Esc closes.
+**Done.** `⌘/Ctrl K` or the field in the top bar opens one search over connections, tables,
+saved queries and commands, with up to nine results. Arrows choose, Enter opens, Esc closes.
+
+- Typed text is matched against the name and the kind of each result.
+- Tables are those of the current connection's database, once it is connected. Views are not
+  listed.
+- A command is offered only when its screen exists.
+- It does not open over a dialog or a waiting overlay.
 
 ## NoSQL screens
 
@@ -516,7 +533,7 @@ access. Passwords and connection settings are never exposed.
 | Action | Keys (`⌘` or `Ctrl`) | Status |
 |---|---|---|
 | Run query or selection | `Enter` | Done |
-| Command search | `K` | Planned |
+| Command search | `K` | Done |
 | Explain query | `E` | Done |
 | Save query | `S` | Done |
 | Format query | `Shift F` | Done |

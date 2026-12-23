@@ -51,6 +51,8 @@ interface State {
   historyVersion: number;
   /** The tab the save dialog is open for. */
   saving: number | null;
+  /** Whether the command search is open. */
+  searching: boolean;
   /** Bumped when the saved queries on disk change. */
   savedVersion: number;
   theme: string;
@@ -59,6 +61,7 @@ interface State {
 
   load(): Promise<void>;
   show(screen: Screen): void;
+  setSearching(searching: boolean): void;
   setTheme(theme: string): void;
   setLanguage(language: Language): void;
   notify(message: string): void;
@@ -160,6 +163,7 @@ export const useApp = create<State>()((set, get) => {
     deleting: null,
     historyVersion: 0,
     saving: null,
+    searching: false,
     savedVersion: 0,
     theme: stored("teiu-theme", "teiu"),
     language: stored("teiu-language", "en-US") as Language,
@@ -174,6 +178,7 @@ export const useApp = create<State>()((set, get) => {
       }
     },
     show: (screen) => set({ screen }),
+    setSearching: (searching) => set({ searching }),
     setTheme(theme) {
       localStorage.setItem("teiu-theme", theme);
       set({ theme });

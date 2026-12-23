@@ -11,6 +11,8 @@ All notable changes are listed here. The format follows
 - Profiler: queries per minute, mean latency, slow queries, connections, a latency chart,
   session recording and the slowest queries, from `pg_stat_statements`.
 - Profile tab next to the results, with the timing of the last run.
+- Command search with `⌘/Ctrl K` or the field in the top bar: connections, tables, saved
+  queries and commands.
 - The object browser remembers what was open, and each connection the last database picked,
   falling back to its default one if that cannot be opened.
 - Saved queries: save a tab with the Save button or `⌘/Ctrl S`, and find it in a screen with
@@ -38,6 +40,8 @@ All notable changes are listed here. The format follows
   the SQL before it runs in one transaction.
 - Table structure: columns with their keys, indexes, and **Add column**, which shows the SQL before
   it runs.
+- ER diagram of a schema, from the rail or a table's Diagram view: tables with their keys and
+  foreign key lines, dragging, zoom, **Auto arrange** and **Export PNG**.
 - Export of query results and tables as CSV, JSON or SQL inserts.
 - Import of CSV and JSON files into a table, and of SQL files, in one transaction, by file
   dialog or drag and drop.

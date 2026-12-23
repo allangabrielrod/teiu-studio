@@ -21,6 +21,7 @@ Progress of teiu studio. `[x]` done, `[ ]` to do.
 
 ## To verify
 
+- [ ] `⌘K` / `Ctrl K` and focus in the native window
 - [ ] The export save dialog, and exporting and cancelling from the native window
 - [ ] The import file dialog, file drop, and cancelling from the native window
 - [ ] Native window on macOS, including the position of the window buttons
@@ -35,11 +36,11 @@ Progress of teiu studio. `[x]` done, `[ ]` to do.
 - [x] Table structure
 - [x] Query planner
 - [x] Profiler
-- [ ] ER diagram
+- [x] ER diagram
 - [x] Export to CSV, JSON and SQL inserts
 - [x] Import from CSV, JSON and SQL files
 - [ ] Backup and restore
-- [ ] Search (`⌘K` / `Ctrl K`)
+- [x] Search (`⌘K` / `Ctrl K`)
 - [x] Settings screen: themes, language, shortcuts and about
 - [ ] Editor, safety and backup preferences (controls shown disabled in Settings)
 - [x] Format query

@@ -12,7 +12,7 @@ use tokio::sync::{Mutex, oneshot, watch};
 use crate::drivers::postgres::PgSession;
 use crate::drivers::{
     Change, ColumnDefinition, DbError, ErrorKind, Node, NodeRef, Profile, QueryEvent, Result,
-    Session, StatsSnapshot, TableColumns, TableData, TableRef, TableStructure,
+    SchemaDiagram, Session, StatsSnapshot, TableColumns, TableData, TableRef, TableStructure,
 };
 use crate::export::{self, ExportOptions, ExportSource};
 use crate::guard::{self, Risk, RiskKind};
@@ -678,6 +678,40 @@ pub async fn table_structure(
     table: TableRef,
 ) -> Result<TableStructure> {
     state.session(&id).await?.table_structure(&table).await
+}
+
+#[tauri::command]
+pub async fn schema_diagram(
+    state: State<'_, AppState>,
+    id: String,
+    database: String,
+    schema: String,
+) -> Result<SchemaDiagram> {
+    state
+        .session(&id)
+        .await?
+        .schema_diagram(&database, &schema)
+        .await
+}
+
+/// Asks where to save a picture of the diagram and writes it there; `None` if
+/// the dialog was dismissed. The path never comes from the interface.
+#[tauri::command]
+pub async fn export_diagram(app: AppHandle, name: String, png: Vec<u8>) -> Result<Option<String>> {
+    let (chosen, choice) = oneshot::channel();
+    app.dialog()
+        .file()
+        .set_file_name(export::png_file_name(&name))
+        .add_filter("PNG", &["png"])
+        .save_file(move |path| {
+            let _ = chosen.send(path);
+        });
+    let Some(path) = choice.await.map_err(DbError::other)? else {
+        return Ok(None);
+    };
+    let path = path.into_path().map_err(DbError::other)?;
+    export::write_png(&path, &png)?;
+    Ok(Some(path.display().to_string()))
 }
 
 #[tauri::command]

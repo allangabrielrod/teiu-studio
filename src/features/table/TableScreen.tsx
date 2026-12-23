@@ -1,5 +1,6 @@
 import type { ComponentType } from "react";
 import { useApp, useT } from "../../app/store";
+import { DiagramView } from "../diagram/DiagramView";
 import { DataView } from "./DataView";
 import { StructureView } from "./StructureView";
 import { tableKey, useTables, type OpenTable, type TableView } from "./store";
@@ -10,11 +11,11 @@ export interface ViewProps {
   tabs: React.ReactNode;
 }
 
-/** The views of a table. A tab is enabled once it has a component. */
-const views: { id: TableView; label: string; title: string; component?: ComponentType<ViewProps> }[] = [
+/** The views of a table. */
+const views: { id: TableView; label: string; title: string; component: ComponentType<ViewProps> }[] = [
   { id: "data", label: "Data", title: "Table editor", component: DataView },
   { id: "structure", label: "Structure", title: "Table structure", component: StructureView },
-  { id: "diagram", label: "Diagram", title: "ER diagram" },
+  { id: "diagram", label: "Diagram", title: "ER diagram", component: DiagramView },
 ];
 
 const useView = (table: OpenTable | null) => {
@@ -28,7 +29,7 @@ export const useTableTitle = (table: OpenTable | null) => useView(table).title;
 export function TableScreen({ table }: { table: OpenTable }) {
   const t = useT();
   const current = useView(table);
-  const View = current.component!;
+  const View = current.component;
   const setView = useTables((s) => s.setView);
   const database = useApp((s) => s.databases[table.connectionId] ?? s.connections.find((c) => c.id === table.connectionId)?.database);
   const connected = useApp((s) => !!s.connected[table.connectionId]);
@@ -42,8 +43,6 @@ export function TableScreen({ table }: { table: OpenTable }) {
           key={view.id}
           className={`tab ${view.id === current.id ? "on" : ""}`}
           aria-current={view.id === current.id ? "page" : undefined}
-          disabled={!view.component}
-          title={view.component ? undefined : t("Not available yet")}
           onClick={() => setView(table, view.id)}
         >
           {t(view.label)}

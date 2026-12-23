@@ -20,10 +20,10 @@ use tokio_postgres_rustls::MakeRustlsConnect;
 
 use super::{
     Change, Column, ColumnDefinition, ColumnType, ColumnValue, DbError, ErrorKind, EventSink,
-    Index, Node, NodeRef, Profile, QueryEvent, ReadItem, Result, RowSink, Session, SslMode,
-    StatsSnapshot, StructureColumn, TableColumns, TableData, TableRef, TableStructure,
+    Index, Node, NodeRef, Profile, QueryEvent, ReadItem, Result, RowSink, SchemaDiagram, Session,
+    SslMode, StatsSnapshot, StructureColumn, TableColumns, TableData, TableRef, TableStructure,
 };
-use super::{postgres_edit, postgres_profile, postgres_structure};
+use super::{postgres_diagram, postgres_edit, postgres_profile, postgres_structure};
 use crate::import::{self, ImportData, Imported};
 
 const ROWS_PER_EVENT: usize = 200;
@@ -884,18 +884,19 @@ impl Session for PgSession {
     async fn completion(&self) -> Result<Vec<TableColumns>> {
         let client = self.meta(None).await?;
         let sql = "SELECT n.nspname::text, c.relname::text, array_agg(a.attname::text ORDER BY a.attnum), \
-                   array_agg(format_type(a.atttypid, a.atttypmod) ORDER BY a.attnum) \
+                   array_agg(format_type(a.atttypid, a.atttypmod) ORDER BY a.attnum), c.relkind IN ('v', 'm') \
                    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
                    JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped \
                    WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f') \
                    AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema' \
-                   GROUP BY 1, 2 ORDER BY 1, 2";
+                   GROUP BY 1, 2, c.relkind ORDER BY 1, 2";
         let rows = client.query(sql, &[]).await.map_err(|e| db_error(e, sql))?;
         Ok(rows
             .iter()
             .map(|r| TableColumns {
                 schema: r.get(0),
                 table: r.get(1),
+                view: r.get(4),
                 columns: r
                     .get::<_, Vec<String>>(2)
                     .into_iter()
@@ -989,6 +990,13 @@ impl Session for PgSession {
 
     async fn table_structure(&self, table: &TableRef) -> Result<TableStructure> {
         structure(&*self.meta(Some(&table.database)).await?, table).await
+    }
+
+    async fn schema_diagram(&self, database: &str, schema: &str) -> Result<SchemaDiagram> {
+        let client = self.meta(Some(database)).await?;
+        postgres_diagram::read(&client, schema)
+            .await
+            .map_err(|(error, sql)| db_error(error, sql))
     }
 
     fn add_column_statement(&self, table: &TableRef, column: &ColumnDefinition) -> Result<String> {
@@ -1265,5 +1273,118 @@ mod tests {
         // Assert
         let id = &tables.iter().find(|t| t.table == "orders").unwrap().columns[0];
         assert_eq!((id.name.as_str(), id.data_type.as_str()), ("id", "bigint"));
+    }
+
+    /// The diagram of a schema made for the test by `ddl`, where `{s}` is its
+    /// name. The schema is gone when this returns.
+    async fn diagram_of(ddl: &str) -> SchemaDiagram {
+        let session = PgSession::connect(sample(), "teiu".into())
+            .await
+            .expect("is the compose database up?");
+        let schema = format!("teiu_er_{}", uuid::Uuid::new_v4().simple());
+        let setup = format!("CREATE SCHEMA {schema}; {}", ddl.replace("{s}", &schema));
+        session.execute(&setup, 1, &mut |_| {}).await.unwrap();
+        let diagram = session.schema_diagram("shop_dev", &schema).await;
+        let drop = format!("DROP SCHEMA {schema} CASCADE");
+        session.execute(&drop, 1, &mut |_| {}).await.unwrap();
+        diagram.unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_diagram_marks_primary_and_foreign_key_columns() {
+        // Arrange
+        let ddl = "CREATE TABLE {s}.a (id bigint PRIMARY KEY); \
+                   CREATE TABLE {s}.b (id int PRIMARY KEY, a_id bigint REFERENCES {s}.a, note text)";
+
+        // Act
+        let diagram = diagram_of(ddl).await;
+
+        // Assert
+        let marks: Vec<_> = diagram.tables[1]
+            .columns
+            .iter()
+            .map(|c| (c.name.as_str(), c.data_type.as_str(), c.primary, c.foreign))
+            .collect();
+        assert_eq!(
+            marks,
+            [
+                ("id", "integer", true, false),
+                ("a_id", "bigint", false, true),
+                ("note", "text", false, false),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_diagram_pairs_the_columns_of_a_composite_foreign_key_in_order() {
+        // Arrange
+        let ddl = "CREATE TABLE {s}.a (x int, y int, PRIMARY KEY (x, y)); \
+                   CREATE TABLE {s}.b (p int, q int, FOREIGN KEY (q, p) REFERENCES {s}.a (x, y))";
+
+        // Act
+        let diagram = diagram_of(ddl).await;
+
+        // Assert
+        let relation = &diagram.relations[0];
+        assert_eq!(
+            (&relation.columns[..], &relation.target_columns[..]),
+            (
+                &["q".to_owned(), "p".to_owned()][..],
+                &["x".to_owned(), "y".to_owned()][..]
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn a_diagram_has_no_line_to_a_table_of_another_schema() {
+        // Arrange
+        let ddl = "CREATE TABLE {s}.a (id bigint REFERENCES public.customers)";
+
+        // Act
+        let diagram = diagram_of(ddl).await;
+
+        // Assert
+        assert!(diagram.relations.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_diagram_shows_a_partitioned_table_once() {
+        // Arrange
+        let ddl = "CREATE TABLE {s}.a (id int) PARTITION BY RANGE (id); \
+                   CREATE TABLE {s}.a_1 PARTITION OF {s}.a FOR VALUES FROM (0) TO (10)";
+
+        // Act
+        let diagram = diagram_of(ddl).await;
+
+        // Assert
+        let names: Vec<_> = diagram.tables.iter().map(|t| t.name.as_str()).collect();
+        assert_eq!(names, ["a"]);
+    }
+
+    #[tokio::test]
+    async fn a_diagram_keeps_a_table_without_columns() {
+        // Act
+        let diagram = diagram_of("CREATE TABLE {s}.empty ()").await;
+
+        // Assert
+        assert_eq!(diagram.tables[0].columns.len(), 0);
+    }
+
+    #[tokio::test]
+    async fn suggestions_mark_views_apart_from_tables() {
+        // Arrange
+        let session = PgSession::connect(sample(), "teiu".into())
+            .await
+            .expect("is the compose database up?");
+
+        // Act
+        let tables = session.completion().await.unwrap();
+
+        // Assert
+        let view = |name: &str| tables.iter().find(|t| t.table == name).unwrap().view;
+        assert_eq!(
+            (view("orders"), view("paid_orders"), view("sales_by_month")),
+            (false, true, true)
+        );
     }
 }
