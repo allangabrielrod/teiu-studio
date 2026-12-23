@@ -1,6 +1,7 @@
 [package]
 name = "teiu-studio"
 version = "0.1.0"
+license = "MIT"
 description = "Connect, query and manage databases"
 authors = []
 edition = "2024"
