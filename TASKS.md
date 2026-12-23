@@ -72,7 +72,7 @@ Progress of teiu studio. `[x]` done, `[ ]` to do.
 
 ## Tests
 
-- [ ] Rewrite the existing tests to follow the testing rules in AGENTS.md
+- [x] Rewrite the existing tests to follow the testing rules in AGENTS.md
 
 ## Release (deferred until the app is mature)
 

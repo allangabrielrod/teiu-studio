@@ -6,6 +6,24 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Security
+
+- A script could write on a read-only connection, for example with `BEGIN READ WRITE`. Each
+  read-only run now happens in a transaction it cannot leave.
+- `EXPLAIN ANALYZE` no longer keeps what the statement changed.
+- The table editor no longer overwrites or deletes a row that someone else changed.
+- `MERGE` statements that delete, and column type changes with `USING`, ask for confirmation.
+- A stored password is not sent over weaker encryption than it was saved with.
+- Secrets such as tokens and API keys are also removed from the history.
+
+### Fixed
+
+- Dates and times are written the same way on every screen, and the row estimate of a
+  confirmation follows the language.
+- The status bar shows whether the connection can write.
+- Checkboxes take the theme's color, the backup folder is readable in a small window, and the
+  profiler's empty chart says it is measuring.
+
 ### Removed
 
 - The theme and language pickers in the status bar. Both are in Settings.

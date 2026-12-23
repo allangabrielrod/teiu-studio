@@ -294,6 +294,8 @@ stop for confirmation. A script that cannot be parsed but names one of these com
 stops. The dialog names the statement, the database and, when the server has an estimate,
 the number of rows. In production the user types the connection name to continue.
 
+A `MERGE` that deletes, and a column type change with `USING`, are confirmed too.
+
 The check reads the script's text: it does not see inside functions or `DO` blocks. It
 guards against mistakes, not against intent.
 
@@ -302,8 +304,11 @@ guards against mistakes, not against intent.
 - Production connections open read-only, with a banner and **Enable writing** for the
   current session.
 - A connection marked read-only never offers writing.
-- This uses `default_transaction_read_only`, which a script can turn off. The real guarantee
-  is a database user without write permission.
+- While read-only, each script runs inside a read-only transaction that it cannot leave:
+  transaction commands (`BEGIN`, `COMMIT`, `ROLLBACK`…) are refused, and writing cannot be
+  disabled while a transaction is open. This does not stop what a role can do outside the
+  database, such as `COPY … TO PROGRAM`. The real guarantee is a database user without write
+  permission.
 
 ## Other screens
 
@@ -322,7 +327,7 @@ a star that toggles them, and a read-only preview of the selected query.
   connection if it still exists.
 - Last run is updated when a run from the query's tab succeeds, even if the text was edited.
 - Queries stay on this computer and survive deleting their connection. A query that may
-  contain a password is not saved.
+  contain a password or secret is not saved.
 - Deleting or renaming queries and folders is not designed.
 
 ### History (`History`)
@@ -336,8 +341,9 @@ Search and a filter by connection. Each entry has the query, connection, time, d
 - Every script sent to the server is recorded, including failed and cancelled runs.
 - History stays on this computer and is never logged. It keeps the last 1,000 runs; scripts
   over 100 KB are not recorded.
-- In a statement that mentions a password, string literals are stored as `<redacted>` and
-  comments are dropped. A secret in a statement that never says "password" is not detected.
+- In a statement that mentions a password, secret, token, key or credential, string literals
+  are stored as `<redacted>` and comments are dropped. A secret in a statement with none of
+  those words is not detected.
 - History survives deleting its connection.
 
 ### Query planner (`Plan`)
@@ -350,9 +356,10 @@ its time, share of the total and a bar. The selected step explains itself in pla
 may suggest an index, with **Copy to editor** and the advice to try it on a copy of the data.
 
 `EXPLAIN ANALYZE` executes the statement, so it goes through the same checks as Run: risky
-statements are confirmed, and read-only sessions block writes. A script with several
+statements are confirmed, and read-only sessions block writes. What the statement changed is
+rolled back, though sequences still advance. A script with several
 statements is refused, and the statement is sent prepared, so the server runs one command at
-most. As with Run, the confirmation does not see inside functions, and the writes are kept.
+most. As with Run, the confirmation does not see inside functions.
 
 An index is suggested only for a sequential scan that discards at least 1,000 rows and 90% of
 what it reads, filtered by equalities joined by `AND` or by one range.
@@ -388,8 +395,8 @@ current database. When the server does not have it, the screen says so and how t
     or on any error, everything is rolled back and the edits are kept.
   - Without a primary key the table cannot be edited, rows cannot be added either. Read-only
     connections cannot edit; production needs **Enable writing** to apply.
-  - Rows are matched by primary key only: a change made by someone else since the load is
-    overwritten.
+  - A row is matched by its primary key and by the values loaded for the changed columns (all
+    of them for a delete), so a change made by someone else since the load is not overwritten.
 - **Structure** (**Done**): columns with type, nullability, default and key, indexes with their columns
   and uniqueness, and **Add column**.
   - A column is marked unique only when it is unique by itself; composite keys show in Indexes.

@@ -14,7 +14,7 @@ A desktop tool to connect, query and manage databases, built with Tauri 2, Rust 
 
 This first version supports **PostgreSQL**. Connections stay on your computer and passwords go to the system password store. No account is needed.
 
-> **This is an early version, tested by hand and automated tests on macOS only.** Read-only mode guards against mistakes, not against a determined script: for a real guarantee, connect with a database user that cannot write.
+> **This is an early version, tested by hand and automated tests on macOS only.** Read-only mode is enforced with a read-only transaction, but it is not a permission system: for a real guarantee, connect with a database user that cannot write.
 
 [Features](#features) · [Requirements](#requirements) · [Install the tools](#install-the-tools) · [Run](#run) · [First use](#first-use) · [Development](#development)
 

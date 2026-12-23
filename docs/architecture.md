@@ -74,7 +74,8 @@ without the user knowing.
 `explain_query` executes the statement through `EXPLAIN ANALYZE`, so it shares the
 confirmation of `run_query`. It refuses a script with more than one statement and, unlike
 Run, prepares the statement: the server then accepts a single command, even if the parser
-here and the server's disagree. The plan reaches the interface as PostgreSQL's JSON.
+here and the server's disagree. The statement runs in a transaction, or a savepoint inside
+the user's own, that is always rolled back. The plan reaches the interface as PostgreSQL's JSON.
 
 ## Profiling
 
@@ -125,9 +126,11 @@ client has to be installed and its version matches the server.
 
 ## Safety limits
 
-`guard.rs` warns about mistakes: it cannot see inside functions or `DO` blocks. Read-only
-sessions set `default_transaction_read_only`, which a script can turn off. Only the database
-user's permissions are a real guarantee.
+`guard.rs` warns about mistakes: it cannot see inside functions or `DO` blocks. A read-only
+session runs each script between `BEGIN READ ONLY; SELECT 1` and `COMMIT`: after that query
+the server refuses to make the transaction writable, and the script's own transaction
+commands are refused before it is sent. Only the database user's permissions are a real
+guarantee.
 
 ## TLS
 
