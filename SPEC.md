@@ -181,7 +181,9 @@ A connection that fails (`Offline`) shows the server's error, a hint, **Retry** 
 **Partial.**
 
 - The tree starts at the connections. Only the current one opens by default, and what is
-  open is remembered (remembering is **Planned**).
+  open is remembered. No connection is opened at startup: its nodes come back when it is.
+- Each connection remembers the database last picked. If it cannot be opened, the saved one
+  is used.
 - Folders use the icon of their contents in `muted`, with a count; objects take `accent`,
   `string` or `text`. Primary key columns use the key icon.
 - Children load when a node opens.

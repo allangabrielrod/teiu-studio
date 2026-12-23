@@ -44,6 +44,7 @@ Progress of teiu studio. `[x]` done, `[ ]` to do.
 - [ ] Editor, safety and backup preferences (controls shown disabled in Settings)
 - [x] Format query
 - [x] Workspace gaps: column types in suggestions, connection hint, new tab shortcut
+- [x] Object browser remembers open nodes and the last database of each connection
 
 ## Phase 3 — More engines
 
@@ -69,7 +70,6 @@ Progress of teiu studio. `[x]` done, `[ ]` to do.
 ## Ideas and debts
 
 - [ ] SSH tunnel
-- [ ] Remember the last database picked for each connection
 - [ ] App icon that follows the theme
 - [ ] Windows and Linux icon that fills the tile
 - [ ] Split the frontend bundle

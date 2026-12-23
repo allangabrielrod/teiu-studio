@@ -5,6 +5,7 @@ export const extra: Record<string, [string, string, string]> = {
   "Triggers": ["Gatilhos", "Disparadores", "触发器"],
   "Connect": ["Conectar", "Conectar", "连接"],
   "Refresh": ["Atualizar", "Actualizar", "刷新"],
+  "Could not open {0}. Opened the default database.": ["Não foi possível abrir {0}. O banco de dados padrão foi aberto.", "No se pudo abrir {0}. Se abrió la base de datos predeterminada.", "无法打开 {0}。已打开默认数据库。"],
   "Not connected": ["Não conectado", "Sin conexión", "未连接"],
   "Connected": ["Conectado", "Conectado", "已连接"],
   "Connecting…": ["Conectando…", "Conectando…", "正在连接…"],
