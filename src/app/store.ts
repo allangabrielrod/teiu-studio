@@ -4,12 +4,13 @@ import { translate, type Language } from "../i18n";
 import { applyEvent, startRun, type Run } from "../features/results/run";
 import { useTables, type OpenTable } from "../features/table/store";
 import { usePreferences } from "../features/settings/preferences";
+import { forgetUsed, markUsed } from "../features/home/lastUsed";
 import { readDatabases, useTreeMemory, writeDatabases } from "../features/tree/memory";
 
 export type ToolName =
   | "workspace" | "saved" | "history" | "plan" | "profiler"
   | "diagram" | "transfer" | "backup" | "mcp" | "settings";
-export type Screen = { name: ToolName } | { name: "form"; id: string | null } | { name: "table"; table: OpenTable };
+export type Screen = { name: "home" } | { name: ToolName } | { name: "form"; id: string | null } | { name: "table"; table: OpenTable };
 /** `savedId` links the tab to the saved query it was opened from or saved as. */
 export interface Tab { id: number; label: string; sql: string; savedId?: string }
 /** The last EXPLAIN ANALYZE of a tab. */
@@ -68,6 +69,8 @@ interface State {
   useDatabase(database: string): Promise<void>;
   /** Records a confirmed SSH host key and connects again. */
   trustHostKey(id: string, hostKey: HostKey): Promise<void>;
+  /** Connects and switches to the database. Tells whether it is now the current one. */
+  openOn(connectionId: string, database: string): Promise<boolean>;
   /** Shows a table, first switching to its database if needed. */
   openTable(table: OpenTable): Promise<void>;
   close(id: string): Promise<void>;
@@ -149,7 +152,7 @@ export const useApp = create<State>()((set, get) => {
   return {
     loaded: false,
     connections: [],
-    screen: { name: "workspace" },
+    screen: { name: "home" },
     activeId: null,
     connected: {},
     connecting: null,
@@ -199,6 +202,7 @@ export const useApp = create<State>()((set, get) => {
 
     async open(id) {
       set({ activeId: id, screen: { name: "workspace" }, connectError: null });
+      if (get().connected[id]) markUsed(id);
       if (get().connected[id] || get().connecting === id) return;
       set({ connecting: id });
       const picked = get().databases[id];
@@ -214,6 +218,7 @@ export const useApp = create<State>()((set, get) => {
           get().notify(translate(get().language, "Could not open {0}. Opened the default database.", picked));
         }
         set((s) => ({ connected: { ...s.connected, [id]: true } }));
+        markUsed(id);
         void loadCompletion(id);
       } catch (error) {
         if (get().activeId === id) set({ connectError: toDbError(error) });
@@ -260,14 +265,16 @@ export const useApp = create<State>()((set, get) => {
       await get().close(id);
       await get().open(id);
     },
-    async openTable(table) {
-      const id = table.connectionId;
+    async openOn(id, database) {
       // Connecting keeps the current screen's place in the tree, then picks the database.
       await get().open(id);
       const current = () => get().databases[id] ?? get().connections.find((c) => c.id === id)?.database;
-      if (get().activeId !== id || !get().connected[id]) return;
-      if (current() !== table.database) await get().useDatabase(table.database);
-      if (get().activeId === id && current() === table.database) set({ screen: { name: "table", table } });
+      if (get().activeId !== id || !get().connected[id]) return false;
+      if (current() !== database) await get().useDatabase(database);
+      return get().activeId === id && current() === database;
+    },
+    async openTable(table) {
+      if (await get().openOn(table.connectionId, table.database)) set({ screen: { name: "table", table } });
     },
     async close(id) {
       await api.disconnect(id).catch(report);
@@ -308,6 +315,7 @@ export const useApp = create<State>()((set, get) => {
         dropSession(id);
         useTables.getState().forget(id);
         useTreeMemory.getState().forget(id);
+        forgetUsed(id);
         set((s) => ({
           databases: without(s.databases, id),
           deleting: null,
@@ -406,6 +414,7 @@ export const useApp = create<State>()((set, get) => {
         get().notify("A query is already running");
         return;
       }
+      markUsed(id);
       const savedId = get().tabs.find((t) => t.id === tabId)?.savedId;
       const number = ++seq;
       set((s) => ({ runs: { ...s.runs, [tabId]: { ...startRun(number, id, sql, performance.now()), destructive: confirmed } } }));
@@ -445,6 +454,7 @@ export const useApp = create<State>()((set, get) => {
         get().notify("A query is already running");
         return;
       }
+      markUsed(id);
       const number = ++seq;
       const started: Explain = { seq: number, connectionId: id, sql, status: "running" };
       set((s) => ({ plans: { ...s.plans, [tabId]: started } }));
