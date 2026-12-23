@@ -13,6 +13,7 @@ vi.mock("../../ipc", () => ({
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 
+const { useApp } = await import("../../app/store");
 const { HistoryScreen } = await import("./HistoryScreen");
 
 const entry: HistoryEntry = {
@@ -55,6 +56,18 @@ describe("HistoryScreen", () => {
 
     // Assert
     expect(host.querySelector("tbody")!.textContent).toContain("old_shop");
+  });
+
+  it("opens the query of the chosen row", async () => {
+    // Arrange
+    await render();
+
+    // Act
+    await click(button("Open"));
+
+    // Assert
+    const { tabs, tabId } = useApp.getState();
+    expect(tabs.find((t) => t.id === tabId)?.sql).toBe("SELECT 1");
   });
 
   it("asks before clearing the history", async () => {
