@@ -77,6 +77,26 @@ export interface HistoryEntry {
   durationMs: number;
 }
 
+export interface SavedQuery {
+  /** Empty for a query not saved yet. */
+  id: string;
+  name: string;
+  /** Empty when the query is in no folder. */
+  folder: string;
+  connectionId: string;
+  /** The name when it was saved; the connection may be gone. */
+  connectionName: string;
+  sql: string;
+  favorite: boolean;
+  /** Milliseconds since the Unix epoch. */
+  lastRunAt: number | null;
+}
+
+export interface Library {
+  queries: SavedQuery[];
+  folders: string[];
+}
+
 export interface TableRef {
   database: string;
   schema: string;
@@ -140,6 +160,11 @@ export const api = {
   /** Newest first. */
   listHistory: () => invoke<HistoryEntry[]>("list_history"),
   clearHistory: () => invoke<void>("clear_history"),
+  listSaved: () => invoke<Library>("list_saved"),
+  /** Adds the query, or replaces the one with the same id. */
+  saveQuery: (query: SavedQuery) => invoke<SavedQuery>("save_query", { query }),
+  createFolder: (name: string) => invoke<void>("create_folder", { name }),
+  markSavedRun: (id: string) => invoke<void>("mark_saved_run", { id }),
   tableRows: (id: string, table: TableRef, filter: string, limit: number) =>
     invoke<TableData>("table_rows", { id, table, filter, limit }),
   previewChanges: (id: string, table: TableRef, changes: Change[]) =>
