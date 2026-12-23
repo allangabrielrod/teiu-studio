@@ -89,21 +89,27 @@ async fn returns_columns_for_an_empty_result() {
 
 #[tokio::test]
 async fn stops_sending_rows_at_the_limit_without_undoing_writes() {
+    // Arrange
     let session = connect(profile()).await;
     let sql =
         "CREATE TEMP TABLE t (n int); INSERT INTO t SELECT generate_series(1, 500) RETURNING n";
+
+    // Act
     let (result, events) = run(&session, sql, 100).await;
+    let (_, kept) = run(&session, "SELECT count(*) FROM t", 10).await;
+
+    // Assert
     result.unwrap();
     assert_eq!(rows(&events).len(), 100);
     assert!(matches!(
         events.last(),
         Some(QueryEvent::StatementEnd {
             affected: 500,
-            truncated: true
+            truncated: true,
+            ..
         })
     ));
-    let (_, events) = run(&session, "SELECT count(*) FROM t", 10).await;
-    assert_eq!(rows(&events)[0][0], Some("500".into()));
+    assert_eq!(rows(&kept)[0][0], Some("500".into()));
 }
 
 #[tokio::test]
@@ -316,4 +322,19 @@ async fn explain_refuses_placeholders_as_a_query_error() {
 
     // Assert
     assert_eq!(result.unwrap_err().kind, ErrorKind::Sql);
+}
+
+#[tokio::test]
+async fn says_when_a_value_was_cut() {
+    // Arrange
+    let session = connect(profile()).await;
+
+    // Act
+    let (_, events) = run(&session, "SELECT repeat('x', 10001)", 10).await;
+
+    // Assert
+    assert!(matches!(
+        events.last(),
+        Some(QueryEvent::StatementEnd { clipped: true, .. })
+    ));
 }
