@@ -383,7 +383,7 @@ export const useApp = create<State>()((set, get) => {
       }
       const savedId = get().tabs.find((t) => t.id === tabId)?.savedId;
       const number = ++seq;
-      set((s) => ({ runs: { ...s.runs, [tabId]: startRun(number, id, sql, performance.now()) } }));
+      set((s) => ({ runs: { ...s.runs, [tabId]: { ...startRun(number, id, sql, performance.now()), destructive: confirmed } } }));
       const finish = (change: Partial<Run>) =>
         updateRun(tabId, number, (run) => ({ ...run, ...change, elapsedMs: performance.now() - run.startedAt }));
       try {

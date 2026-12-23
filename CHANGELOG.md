@@ -8,6 +8,9 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- Backup and restore, using the installed `pg_dump` and `pg_restore`: back up a database, with
+  optional compression and password encryption, and restore into a new database or over an
+  existing one. A confirmed destructive statement offers to open the backups.
 - Command search with `⌘/Ctrl K` or the field in the top bar: connections, tables, saved
   queries and commands.
 - The object browser remembers what was open, and each connection the last database picked,

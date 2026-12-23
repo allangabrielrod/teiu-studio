@@ -45,7 +45,7 @@ impl AppState {
         }
     }
 
-    async fn session(&self, id: &str) -> Result<Arc<dyn Session>> {
+    pub(crate) async fn session(&self, id: &str) -> Result<Arc<dyn Session>> {
         self.sessions
             .lock()
             .await
