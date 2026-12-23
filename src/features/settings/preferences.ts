@@ -1,6 +1,6 @@
 /**
- * Editor, safety and backup preferences, kept on this computer. Nothing reads them yet: each
- * control in Settings stays disabled until the feature behind it works. The confirmation of
+ * Editor, safety and backup preferences, kept on this computer. A control in Settings stays
+ * disabled until the feature behind it works. The confirmation of
  * destructive statements and the read-only default of production are not preferences.
  */
 import { create } from "zustand";
@@ -13,8 +13,8 @@ export interface Preferences {
   autocomplete: boolean;
   uppercaseKeywords: boolean;
   wrapLines: boolean;
-  /** `null` adds no limit. */
-  rowLimit: number | null;
+  /** Rows kept from each result of a query. The SQL is never changed. */
+  rowLimit: number;
   reviewEdits: boolean;
   /** In seconds; `null` is off. */
   queryTimeout: number | null;
@@ -34,7 +34,7 @@ export const defaults: Preferences = {
   autocomplete: true,
   uppercaseKeywords: true,
   wrapLines: false,
-  rowLimit: 100,
+  rowLimit: 1000,
   reviewEdits: true,
   queryTimeout: 30,
   idleDisconnect: 30,
