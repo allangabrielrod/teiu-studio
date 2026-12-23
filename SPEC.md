@@ -443,8 +443,8 @@ All **Planned**.
 ## Settings
 
 Screen `Settings`. **Partial**: it opens from the rail and with `⌘/Ctrl ,`. Themes, Language,
-Shortcuts, Editor and About are done, and theme and language are also in the status bar. The
-Connections and safety, and Backups controls are shown disabled. About lists only PostgreSQL, the engine that works. Defaults in bold.
+Shortcuts, Editor, Connections and safety, and About are done, and theme and language are also in the
+status bar. The Backups controls are shown disabled. About lists only PostgreSQL, the engine that works. Defaults in bold.
 
 | Section | Setting | Values |
 |---|---|---|
@@ -456,9 +456,9 @@ Connections and safety, and Backups controls are shown disabled. About lists onl
 | | uppercase keywords when formatting | **on** |
 | | wrap long lines | **off** |
 | | row limit: rows kept from each query result | 100, 500, **1000** |
-| Connections and safety | confirm risky statements | **on** |
-| | production opens read-only | **on** |
-| | review table edits before saving | **on** |
+| Connections and safety | confirm risky statements | **on**, locked |
+| | production opens read-only | **on**, locked |
+| | review table edits before saving | **on**, locked |
 | | query timeout | 10 s, **30 s**, 5 min, off |
 | | disconnect when idle | 10 min, **30 min**, never |
 | Backups | folder | `Documents/teiu studio/backups` |
@@ -469,7 +469,14 @@ Connections and safety, and Backups controls are shown disabled. About lists onl
 | Shortcuts | read-only list | see below |
 | About | version, platforms, databases | |
 
-The implementation has no query timeout and no idle disconnect yet.
+- **Query timeout** is a `statement_timeout` on the editor's server session, for Run and
+  Explain. Export, import and the table editor use sessions of their own and are not limited
+  by it. A new value waits until no transaction is open. **Off** leaves the server's own
+  limit, and a script can change it.
+- **Disconnect when idle** closes a connection not used for that long: no input while it is
+  active and nothing running. It never closes one with an open transaction, an operation
+  running or waiting for confirmation, or unsaved table edits, nor during an export or
+  import. Results stay. Temporary tables and session settings are lost with the session.
 
 ## AI access (MCP)
 

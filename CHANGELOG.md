@@ -10,6 +10,9 @@ All notable changes are listed here. The format follows
 
 - The dock or taskbar icon takes the colors of the selected theme while the app is running, and
   the Windows and Linux icons now fill the tile.
+- Query timeout (30 seconds by default) for Run and Explain, and disconnection of idle
+  connections (after 30 minutes by default) that never drops an open transaction or unsaved
+  edits. Both are set in Settings.
 - Editor settings, with a live preview: code font size, tab width, autocomplete, uppercase
   keywords, line wrapping, and how many rows of each result are kept (up to 1,000).
 - Command search with `⌘/Ctrl K` or the field in the top bar: connections, tables, saved
