@@ -55,12 +55,12 @@ describe("Settings", () => {
     expect(buttons(html)).toHaveLength(4);
   });
 
-  it("keeps the editor controls disabled", () => {
+  it("enables every editor control", () => {
     // Act
     const html = render("editor");
 
     // Assert
-    expect(buttons(html).filter((b) => !b.includes("disabled"))).toEqual([]);
+    expect(buttons(html).filter((b) => b.includes("disabled"))).toEqual([]);
   });
 
   it("does not let the safety guards be switched off", () => {

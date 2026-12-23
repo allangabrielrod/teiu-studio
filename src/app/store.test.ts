@@ -13,6 +13,7 @@ vi.mock("../ipc", () => ({
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
 
 const { useApp } = await import("./store");
+const { defaults, usePreferences } = await import("../features/settings/preferences");
 
 describe("useDatabase", () => {
   beforeEach(() => {
@@ -31,6 +32,33 @@ describe("useDatabase", () => {
     connect.mockRejectedValue("denied");
     await useApp.getState().useDatabase("other");
     expect(useApp.getState()).toMatchObject({ databases: {}, connected: { a: true }, writable: { a: true }, connecting: null });
+  });
+});
+
+describe("run", () => {
+  beforeEach(() => {
+    runQuery.mockClear();
+    usePreferences.setState({ values: defaults });
+    useApp.setState({ activeId: "a", connected: { a: true }, runs: {}, plans: {}, tabId: 1 });
+  });
+
+  it("keeps as many rows as the row limit says", async () => {
+    // Arrange
+    usePreferences.getState().set("rowLimit", 100);
+
+    // Act
+    await useApp.getState().run("select 1");
+
+    // Assert
+    expect(runQuery).toHaveBeenCalledWith("a", "select 1", 100, false, expect.any(Function));
+  });
+
+  it("sends the SQL as written", async () => {
+    // Act
+    await useApp.getState().run("select * from orders");
+
+    // Assert
+    expect(runQuery).toHaveBeenCalledWith("a", "select * from orders", 1000, false, expect.any(Function));
   });
 });
 
