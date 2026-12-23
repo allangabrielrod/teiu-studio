@@ -507,8 +507,7 @@ All **Planned**.
 ## Settings
 
 Screen `Settings`. **Partial**: it opens from the rail and with `⌘/Ctrl ,`. Themes, Language,
-Shortcuts, Editor, Connections and safety, and About are done, and theme and language are also in the
-status bar. Backups has the defaults for new backups, and verification is locked on. About lists only PostgreSQL, the engine that works. Defaults in bold.
+Shortcuts, Editor, Connections and safety, and About are done. Backups has the defaults for new backups, and verification is locked on. About lists only PostgreSQL, the engine that works. Defaults in bold.
 
 | Section | Setting | Values |
 |---|---|---|

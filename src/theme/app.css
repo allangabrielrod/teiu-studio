@@ -10,7 +10,6 @@ button:disabled, input:disabled { cursor: default; }
 .tab:disabled { opacity: .45; }
 .titlebar .tt, .titlebar .tt * { pointer-events: none; }
 .lights button { width: 12px; height: 12px; padding: 0; border: 0; border-radius: 99px; }
-.status select { height: 20px; padding: 0 4px; font-size: 11px; }
 .ic { display: inline-block; }
 .node button.label { display: flex; flex: 1; min-width: 0; height: 100%; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; }
 .node .note { color: var(--muted); font-style: italic; }

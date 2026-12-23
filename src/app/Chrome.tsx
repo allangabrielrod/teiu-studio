@@ -1,4 +1,3 @@
-import { languages, type Language } from "../i18n";
 import { mascot, themes } from "../theme";
 import { DatabaseSelect } from "./DatabaseSelect";
 import { Icon } from "./icons";
@@ -80,16 +79,12 @@ export function ThemeSelect() {
 
 export function StatusBar() {
   const t = useT();
-  const { language, setLanguage, activeId, connected, connecting } = useApp();
+  const { activeId, connected, connecting } = useApp();
   const status = activeId && connected[activeId] ? `● ${t("Connected")}` : connecting ? t("Connecting…") : t("Not connected");
   return (
     <div className="status">
       <span>{status}</span>
-      <span className="sp"><ThemeSelect /></span>
-      <select aria-label={t("Language")} value={language} onChange={(e) => setLanguage(e.target.value as Language)}>
-        {languages.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
-      </select>
-      <span>UTF-8</span>
+      <span className="sp">UTF-8</span>
       <span>teiu studio 0.1</span>
     </div>
   );

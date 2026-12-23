@@ -106,7 +106,7 @@ docker compose -f dev/docker-compose.yml up -d
 3. **Test and save:** *Save and connect* stores the password in the macOS Keychain, Windows Credential Manager or the Linux keyring.
 4. **Run a query:** write it in the editor and press `⌘ Enter` (macOS) or `Ctrl Enter`. With text selected, only the selection runs.
 
-The theme and language are in the status bar. SSH tunnels are not supported yet: open one yourself and connect to `localhost`.
+The theme and language are in Settings.
 
 ## Development
 

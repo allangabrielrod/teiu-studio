@@ -6,6 +6,10 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Removed
+
+- The theme and language pickers in the status bar. Both are in Settings.
+
 ### Added
 
 - Scheduled backups for each connection, daily or weekly at 02:00 while the app is open, off
