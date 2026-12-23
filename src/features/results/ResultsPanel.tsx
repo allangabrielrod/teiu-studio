@@ -138,7 +138,9 @@ function Running({ run }: { run: Run }) {
 export function Failure({ error }: { error: DbError }) {
   const t = useT();
   const active = useActive()!;
-  if (error.kind === "cancelled") return <div className="state"><b>{t("Query cancelled")}</b></div>;
+  if (error.kind === "cancelled") {
+    return <div className="state"><b>{t("Query cancelled")}</b>{error.hint && <span className="mu">{t(error.hint)}</span>}</div>;
+  }
   if (error.kind === "readOnly") {
     return (
       <div className="state">

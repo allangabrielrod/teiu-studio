@@ -229,8 +229,8 @@ Screens `Main`, `Autocomplete`, `Running`, `QueryError`, `NoRows`, `Search`.
   connection (the form is not in the design). Saving the same tab again replaces the query.
 - Toolbar: **Format** and **Run**. `⌘/Ctrl Enter` runs the selection, or the whole editor.
 - **Format** (`⌘/Ctrl Shift F`) formats the selection, or the whole editor, as one undoable
-  edit with uppercase keywords. A script that cannot be formatted without changing its meaning
-  stays unchanged.
+  edit, with the keyword case and tab width chosen in Settings. A script that cannot be
+  formatted without changing its meaning stays unchanged.
 - Suggestions show name and type (the data type, for a column). Arrows choose, Enter or Tab inserts, Esc closes,
   `Ctrl Space` reopens.
 - The divider between editor and results can be dragged or moved with the arrow keys, and
@@ -244,8 +244,8 @@ The History tab lists what was run on the current connection, as in [History](#h
 
 - View tabs: Results, History, Profile. A summary shows rows and time, then **Export**.
 - A virtualized grid; `NULL` is distinct from empty text.
-- At most 1,000 rows per result are kept; the rest is read and discarded, and the cut is
-  announced.
+- Each result keeps as many rows as the row limit in Settings says, at most 1,000; the rest is
+  read and discarded, and the cut is announced. The SQL is never changed.
 
 | State | What the user sees |
 |---|---|
@@ -461,9 +461,8 @@ All **Planned**.
 ## Settings
 
 Screen `Settings`. **Partial**: it opens from the rail and with `⌘/Ctrl ,`. Themes, Language,
-Shortcuts and About are done, and theme and language are also in the status bar. The Editor,
-Connections and safety, and Backups controls are shown disabled, and the editor preview is
-**Planned**. About lists only PostgreSQL, the engine that works. Defaults in bold.
+Shortcuts, Editor, Connections and safety, and About are done, and theme and language are also in the
+status bar. The Backups controls are shown disabled. About lists only PostgreSQL, the engine that works. Defaults in bold.
 
 | Section | Setting | Values |
 |---|---|---|
@@ -474,10 +473,10 @@ Connections and safety, and Backups controls are shown disabled, and the editor 
 | | autocomplete | **on** |
 | | uppercase keywords when formatting | **on** |
 | | wrap long lines | **off** |
-| | row limit added to `SELECT` without one | **100**, 500, 1000, none |
-| Connections and safety | confirm risky statements | **on** |
-| | production opens read-only | **on** |
-| | review table edits before saving | **on** |
+| | row limit: rows kept from each query result | 100, 500, **1000** |
+| Connections and safety | confirm risky statements | **on**, locked |
+| | production opens read-only | **on**, locked |
+| | review table edits before saving | **on**, locked |
 | | query timeout | 10 s, **30 s**, 5 min, off |
 | | disconnect when idle | 10 min, **30 min**, never |
 | Backups | folder | `Documents/teiu studio/backups` |
@@ -488,7 +487,14 @@ Connections and safety, and Backups controls are shown disabled, and the editor 
 | Shortcuts | read-only list | see below |
 | About | version, platforms, databases | |
 
-The implementation has no query timeout and no idle disconnect yet.
+- **Query timeout** is a `statement_timeout` on the editor's server session, for Run and
+  Explain. Export, import and the table editor use sessions of their own and are not limited
+  by it. A new value waits until no transaction is open. **Off** leaves the server's own
+  limit, and a script can change it.
+- **Disconnect when idle** closes a connection not used for that long: no input while it is
+  active and nothing running. It never closes one with an open transaction, an operation
+  running or waiting for confirmation, or unsaved table edits, nor during an export or
+  import. Results stay. Temporary tables and session settings are lost with the session.
 
 ## AI access (MCP)
 
@@ -571,8 +577,9 @@ Controls for later phases stay disabled until they work. Progress is in [TASKS.m
 
 To decide before building the screen concerned:
 
-1. **Row limit:** the design adds `LIMIT 100` to queries without one; the app keeps up to
-   1,000 rows and does not change the SQL.
+1. **Row limit:** decided. The design adds `LIMIT 100` to queries without one; the app does not
+   change the SQL, and the setting only says how many rows of a result are kept. There is no
+   "none".
 2. **Profiler source:** the design does not say where the numbers come from. In PostgreSQL it
    could be `pg_stat_statements`, which the server must have enabled, or only the queries run
    in teiu studio.

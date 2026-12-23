@@ -3,9 +3,8 @@ import { api, toDbError, type DbError, type Profile, type Risk, type SavedQuery,
 import { translate, type Language } from "../i18n";
 import { applyEvent, startRun, type Run } from "../features/results/run";
 import { useTables, type OpenTable } from "../features/table/store";
+import { usePreferences } from "../features/settings/preferences";
 import { readDatabases, useTreeMemory, writeDatabases } from "../features/tree/memory";
-
-export const ROW_LIMIT = 1000;
 
 export type ToolName =
   | "workspace" | "saved" | "history" | "plan" | "profiler"
@@ -70,6 +69,8 @@ interface State {
   /** Shows a table, first switching to its database if needed. */
   openTable(table: OpenTable): Promise<void>;
   close(id: string): Promise<void>;
+  /** Closes an unused connection, unless that would lose work. Results stay. */
+  disconnectIdle(id: string): Promise<void>;
   refresh(id: string): void;
   saved(profile: Profile): Promise<void>;
   duplicate(id: string): Promise<void>;
@@ -260,6 +261,18 @@ export const useApp = create<State>()((set, get) => {
       await api.disconnect(id).catch(report);
       dropSession(id);
     },
+    async disconnectIdle(id) {
+      const closed = await api.disconnectIfIdle(id).catch(() => false);
+      if (!closed) return;
+      set((s) => ({
+        connected: without(s.connected, id),
+        writable: without(s.writable, id),
+        completion: without(s.completion, id),
+        treeVersion: { ...s.treeVersion, [id]: (s.treeVersion[id] ?? 0) + 1 },
+      }));
+      const name = get().connections.find((c) => c.id === id)?.name ?? id;
+      get().notify(translate(get().language, "{0} was disconnected after being idle", name));
+    },
     refresh(id) {
       set((s) => ({ treeVersion: { ...s.treeVersion, [id]: (s.treeVersion[id] ?? 0) + 1 } }));
       void loadCompletion(id);
@@ -387,7 +400,8 @@ export const useApp = create<State>()((set, get) => {
       const finish = (change: Partial<Run>) =>
         updateRun(tabId, number, (run) => ({ ...run, ...change, elapsedMs: performance.now() - run.startedAt }));
       try {
-        const outcome = await api.runQuery(id, sql, ROW_LIMIT, confirmed, (event) =>
+        const { rowLimit, queryTimeout } = usePreferences.getState().values;
+        const outcome = await api.runQuery(id, sql, rowLimit, confirmed, queryTimeout, (event) =>
           updateRun(tabId, number, (run) => applyEvent(run, event)),
         );
         if (outcome.status === "needsConfirmation") finish({ status: "confirm", risks: outcome.risks });
@@ -426,7 +440,7 @@ export const useApp = create<State>()((set, get) => {
       const finish = (change: Partial<Explain>) =>
         set((s) => (s.plans[tabId]?.seq === number ? { plans: { ...s.plans, [tabId]: { ...started, ...change } } } : {}));
       try {
-        const outcome = await api.explainQuery(id, sql, confirmed);
+        const outcome = await api.explainQuery(id, sql, confirmed, usePreferences.getState().values.queryTimeout);
         if (outcome.status === "needsConfirmation") finish({ status: "confirm", risks: outcome.risks });
         else finish({ status: "done", plan: outcome.plan });
       } catch (error) {

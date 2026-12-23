@@ -30,6 +30,8 @@ interface BackupState {
   /** Why this computer cannot back up or restore the connected server. */
   problem: DbError | null;
   running: "backup" | "restore" | null;
+  /** The connection of what is running. */
+  runningOn: string | null;
   startedAt: number;
   picked: Picked | null;
   /** The last backup or restore that failed, on its connection. */
@@ -54,14 +56,15 @@ export const useBackup = create<BackupState>()((set, get) => {
     if (found.kind === "cancelled") useApp.getState().notify(found.message);
     else set({ failure: { connectionId, error: found } });
   };
-  const start = (running: "backup" | "restore") =>
-    set({ running, startedAt: performance.now(), failure: null, restored: null });
+  const start = (running: "backup" | "restore", runningOn: string) =>
+    set({ running, runningOn, startedAt: performance.now(), failure: null, restored: null });
 
   return {
     folder: "",
     backups: [],
     problem: null,
     running: null,
+    runningOn: null,
     startedAt: 0,
     picked: null,
     failure: null,
@@ -92,14 +95,14 @@ export const useBackup = create<BackupState>()((set, get) => {
     },
     async backUp(connectionId, { database, contents, compress, encryption }) {
       if (get().running) return;
-      start("backup");
+      start("backup", connectionId);
       try {
         await api.backUp(connectionId, database, contents, compress, encryption);
         useApp.getState().notify("Backup saved");
       } catch (error) {
         failed(connectionId, error);
       } finally {
-        set({ running: null });
+        set({ running: null, runningOn: null });
         // A failed backup is listed too.
         await get().load();
       }
@@ -119,14 +122,14 @@ export const useBackup = create<BackupState>()((set, get) => {
       const { picked, running } = get();
       if (!picked || running) return;
       const { connectionId, source } = picked;
-      start("restore");
+      start("restore", connectionId);
       try {
         await api.restoreBackup(connectionId, source, target, encryption);
         set({ picked: null, restored: connectionId });
       } catch (error) {
         failed(connectionId, error);
       } finally {
-        set({ running: null });
+        set({ running: null, runningOn: null });
         // The tree and the list of databases may have changed.
         useApp.getState().refresh(connectionId);
       }

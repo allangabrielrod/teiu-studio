@@ -5,6 +5,8 @@ import { isMac, keyLabel, shortcuts } from "../../app/shortcuts";
 import { useApp, useT } from "../../app/store";
 import { languages } from "../../i18n";
 import { mascot, themes } from "../../theme";
+import { formatSql } from "../editor/format";
+import { Preview } from "../saved/Preview";
 import { usePreferences, type Preferences } from "./preferences";
 
 export const sections = [
@@ -151,15 +153,27 @@ function Choice<K extends keyof Preferences>({ id, name, help, ready = false, op
   );
 }
 
+// The long comment shows whether lines wrap.
+const sample = `-- Orders that still count. This line is long on purpose, to show what happens to text that does not fit in the width of the editor: it scrolls or wraps.
+select id, total from orders where status <> 'void';`;
+
 function Editor() {
+  const t = useT();
+  const { uppercaseKeywords, tabWidth } = usePreferences((s) => s.values);
   return (
     <>
-      <Choice id="fontSize" name="Code font size" help="Fira Code" options={[[12, "12 px"], [13, "13 px"], [15, "15 px"], [17, "17 px"]]} />
-      <Choice id="tabWidth" name="Tab width" help="Spaces per indent" options={[[2, "2"], [4, "4"]]} />
-      <Toggle id="autocomplete" name="Autocomplete" help="Suggest tables, columns and keywords" />
-      <Toggle id="uppercaseKeywords" name="Uppercase keywords" help="Applied when you press Format" />
-      <Toggle id="wrapLines" name="Wrap long lines" help="Instead of scrolling sideways" />
-      <Choice id="rowLimit" name="Row limit" help="Added to SELECT queries that have none" options={[[100, "100"], [500, "500"], [1000, "1000"], [null, "None"]]} />
+      <Choice ready id="fontSize" name="Code font size" help="Fira Code" options={[[12, "12 px"], [13, "13 px"], [15, "15 px"], [17, "17 px"]]} />
+      <Choice ready id="tabWidth" name="Tab width" help="Spaces per indent" options={[[2, "2"], [4, "4"]]} />
+      <Toggle ready id="autocomplete" name="Autocomplete" help="Suggest tables, columns and keywords" />
+      <Toggle ready id="uppercaseKeywords" name="Uppercase keywords" help="Applied when you press Format" />
+      <Toggle ready id="wrapLines" name="Wrap long lines" help="Instead of scrolling sideways" />
+      <Choice ready id="rowLimit" name="Row limit" help="Rows kept from each query result. The SQL is not changed." options={[[100, "100"], [500, "500"], [1000, "1000"]]} />
+      <div style={{ padding: 14 }}>
+        <div className="cap" style={{ paddingLeft: 0 }}>{t("Preview")}</div>
+        <div className="editor-preview">
+          <Preview text={formatSql(sample, { uppercase: uppercaseKeywords, tabWidth }) ?? sample} />
+        </div>
+      </div>
     </>
   );
 }
@@ -180,9 +194,9 @@ function Safety() {
     <>
       <Guard name="Confirm risky statements" help="DROP, TRUNCATE, and UPDATE or DELETE without WHERE" />
       <Guard name="Production opens read-only" help="You switch to writing for one session at a time" />
-      <Toggle id="reviewEdits" name="Review table edits before saving" help="Show the SQL that will run" />
-      <Choice id="queryTimeout" name="Query timeout" help="Cancel queries that run longer" options={[[10, "10 s"], [30, "30 s"], [300, "5 min"], [null, "Off"]]} />
-      <Choice id="idleDisconnect" name="Disconnect when idle" help="Close unused connections" options={[[10, "10 min"], [30, "30 min"], [null, "Never"]]} />
+      <Guard name="Review table edits before saving" help="Show the SQL that will run" />
+      <Choice id="queryTimeout" name="Query timeout" help="Cancel queries that run longer" ready options={[[10, "10 s"], [30, "30 s"], [300, "5 min"], [null, "Off"]]} />
+      <Choice id="idleDisconnect" name="Disconnect when idle" help="Close unused connections" ready options={[[10, "10 min"], [30, "30 min"], [null, "Never"]]} />
       <Row name="Passwords" help="Kept by your system, never in a teiu studio file">
         <span className="mono">{isMac ? "macOS Keychain" : t("Credential Manager or keyring")}</span>
       </Row>

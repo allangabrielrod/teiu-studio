@@ -1,5 +1,6 @@
 /** Strings the app has that the design catalogs do not: [pt-BR, es, zh-CN]. */
 export const extra: Record<string, [string, string, string]> = {
+  "Rows kept from each query result. The SQL is not changed.": ["Linhas mantidas de cada resultado de consulta. O SQL não é alterado.", "Filas que se conservan de cada resultado de consulta. El SQL no se modifica.", "每个查询结果保留的行数。SQL 不会被修改。"],
   "Nothing matches.": ["Nada encontrado.", "No hay coincidencias.", "没有匹配项。"],
   "Columns": ["Colunas", "Columnas", "列"],
   "Constraints": ["Restrições", "Restricciones", "约束"],
@@ -196,4 +197,6 @@ export const extra: Record<string, [string, string, string]> = {
   "The tables in the backup are created again in {0}, empty. Their data is lost. This cannot be undone.": ["As tabelas do backup são recriadas em {0}, vazias. Os dados delas são perdidos. Não é possível desfazer.", "Las tablas del respaldo se vuelven a crear en {0}, vacías. Sus datos se pierden. No se puede deshacer.", "备份中的表将在 {0} 中重新创建（空表）。原有数据会丢失。此操作无法撤销。"],
   "The rows are added to {0}, in one transaction. If one already exists, nothing changes.": ["As linhas são adicionadas em {0}, em uma transação. Se alguma já existir, nada muda.", "Las filas se añaden a {0}, en una transacción. Si alguna ya existe, no cambia nada.", "这些行将在一个事务中添加到 {0}。若有任意一行已存在，则不做任何更改。"],
   "The rows of the backup are written into {0}. This cannot be undone.": ["As linhas do backup são gravadas em {0}. Não é possível desfazer.", "Las filas del respaldo se escriben en {0}. No se puede deshacer.", "备份中的行将写入 {0}。此操作无法撤销。"],
+  "It ran longer than the query timeout in Settings.": ["Ela passou do tempo limite de consulta definido nas Configurações.", "Superó el tiempo límite de consulta definido en los Ajustes.", "查询超过了设置中的超时时间。"],
+  "{0} was disconnected after being idle": ["{0} foi desconectada por inatividade", "{0} se desconectó por inactividad", "{0} 因空闲已断开连接"],
 };

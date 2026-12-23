@@ -55,12 +55,12 @@ describe("Settings", () => {
     expect(buttons(html)).toHaveLength(4);
   });
 
-  it("keeps the editor controls disabled", () => {
+  it("enables every editor control", () => {
     // Act
     const html = render("editor");
 
     // Assert
-    expect(buttons(html).filter((b) => !b.includes("disabled"))).toEqual([]);
+    expect(buttons(html).filter((b) => b.includes("disabled"))).toEqual([]);
   });
 
   it("does not let the safety guards be switched off", () => {
@@ -68,11 +68,20 @@ describe("Settings", () => {
     const html = render("safety");
 
     // Assert
-    const guards = buttons(html).filter((b) => /aria-label="(Confirm risky statements|Production opens read-only)"/.test(b));
+    const guards = buttons(html).filter((b) => /aria-label="(Confirm risky statements|Production opens read-only|Review table edits before saving)"/.test(b));
     expect(guards).toEqual([
       expect.stringMatching(/aria-checked="true".*disabled/),
       expect.stringMatching(/aria-checked="true".*disabled/),
+      expect.stringMatching(/aria-checked="true".*disabled/),
     ]);
+  });
+
+  it("offers the query timeout and idle disconnect choices", () => {
+    // Act
+    const html = render("safety");
+
+    // Assert
+    expect(buttons(html).filter((b) => !b.includes("disabled"))).toHaveLength(7);
   });
 
   it("lists every shortcut as working", () => {

@@ -16,6 +16,7 @@ Range.prototype.getBoundingClientRect = () => new DOMRect();
 
 const { useApp } = await import("../../app/store");
 const { SqlEditor, sqlSupport } = await import("./SqlEditor");
+const { defaults, usePreferences } = await import("../settings/preferences");
 
 const tables = [{ schema: "public", table: "orders", view: false, columns: [{ name: "total", dataType: "numeric(10,2)" }, { name: "createdAt", dataType: "date" }] }];
 
@@ -56,6 +57,7 @@ describe("SqlEditor", () => {
 
   beforeEach(() => {
     tab += 1;
+    usePreferences.setState({ values: defaults });
     useApp.setState({ tabs: [{ id: tab, label: "q.sql", sql: "" }], tabId: tab, selection: "" });
     host = document.body.appendChild(document.createElement("div"));
     root = createRoot(host);
@@ -107,5 +109,56 @@ describe("SqlEditor", () => {
 
     // Assert
     expect(view.current!.state.doc.toString()).toBe("select orders.total");
+  });
+
+  it("applies a changed preference to a tab opened before", async () => {
+    // Arrange
+    await show();
+    await leave();
+    usePreferences.getState().set("tabWidth", 4);
+
+    // Act
+    await show();
+
+    // Assert
+    expect(view.current!.state.tabSize).toBe(4);
+  });
+
+  it("suggests while typing when autocomplete is on", async () => {
+    // Arrange
+    await show();
+
+    // Act
+    await type("select orders.tot");
+
+    // Assert
+    await vi.waitFor(() => expect(currentCompletions(view.current!.state)).not.toHaveLength(0));
+  });
+
+  it("does not suggest while typing when autocomplete is off", async () => {
+    // Arrange
+    usePreferences.getState().set("autocomplete", false);
+    await show();
+
+    // Act
+    await type("select orders.tot");
+
+    // Assert
+    // Suggestions would have appeared within this time.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(currentCompletions(view.current!.state)).toHaveLength(0);
+  });
+
+  it("still suggests on request when autocomplete is off", async () => {
+    // Arrange
+    usePreferences.getState().set("autocomplete", false);
+    await show();
+    await type("select orders.tot");
+
+    // Act
+    startCompletion(view.current!);
+
+    // Assert
+    await vi.waitFor(() => expect(currentCompletions(view.current!.state)).not.toHaveLength(0));
   });
 });

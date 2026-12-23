@@ -29,9 +29,9 @@ button:disabled, input:disabled { cursor: default; }
 
 /* SQL editor */
 .sql { flex: 1; min-height: 0; background: var(--bg); }
-.sql .cm-editor { height: 100%; font-size: 13px; }
+.sql .cm-editor { height: 100%; }
 .sql .cm-editor.cm-focused { outline: none; }
-.sql .cm-scroller { font-family: 'Fira Code', monospace; line-height: 22px; }
+.sql .cm-scroller { font-family: 'Fira Code', monospace; line-height: 1.7; }
 .sql .cm-gutters { background: var(--bg); color: var(--muted); border: 0; }
 .sql .cm-content { caret-color: var(--text); padding: 10px 0; }
 .sql .cm-cursor { border-left-color: var(--text); }
@@ -101,6 +101,7 @@ button:disabled, input:disabled { cursor: default; }
 .star { margin-right: 6px; }
 .sql.preview { flex: none; max-height: 220px; overflow: auto; }
 .sql.preview .cm-editor { height: auto; }
+.editor-preview { overflow: hidden; border: 1px solid var(--border); border-radius: 8px; }
 /* ER diagram */
 .er { flex: 1; min-height: 0; overflow: auto; position: relative; background: var(--bg) radial-gradient(var(--border) 1px, transparent 1px) 0 0 / 16px 16px; }
 .er-lines { position: absolute; left: 0; top: 0; fill: none; stroke: var(--accent); stroke-width: 2; }
