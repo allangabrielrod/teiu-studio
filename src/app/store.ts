@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { api, toDbError, type DbError, type Profile, type TableColumns } from "../ipc";
+import { api, toDbError, type DbError, type Profile, type Risk, type TableColumns } from "../ipc";
 import { translate, type Language } from "../i18n";
 import { applyEvent, startRun, type Run } from "../features/results/run";
 
@@ -10,6 +10,16 @@ export type ToolName =
   | "diagram" | "transfer" | "backup" | "mcp" | "settings";
 export type Screen = { name: ToolName } | { name: "form"; id: string | null };
 export interface Tab { id: number; label: string; sql: string }
+/** The last EXPLAIN ANALYZE of a tab. */
+export interface Explain {
+  seq: number;
+  connectionId: string;
+  sql: string;
+  status: "running" | "done" | "failed" | "confirm" | "declined";
+  plan?: unknown;
+  error?: DbError;
+  risks?: Risk[];
+}
 
 const stored = (key: string, fallback: string) => localStorage.getItem(key) ?? fallback;
 
@@ -30,6 +40,9 @@ interface State {
   tabs: Tab[];
   tabId: number;
   runs: Record<number, Run>;
+  plans: Record<number, Explain>;
+  /** The text selected in the editor, empty when nothing is. */
+  selection: string;
   deleting: string | null;
   theme: string;
   language: Language;
@@ -55,6 +68,11 @@ interface State {
   run(sql: string, confirmed?: boolean): Promise<void>;
   decline(): void;
   cancel(): Promise<void>;
+  setSelection(selection: string): void;
+  explain(sql: string, confirmed?: boolean): Promise<void>;
+  declineExplain(): void;
+  cancelExplain(): Promise<void>;
+  copyToEditor(sql: string): void;
   setWritable(writable: boolean): Promise<void>;
 }
 
@@ -66,6 +84,13 @@ const without = <T,>(record: Record<string, T>, key: string) => {
   const { [key]: _, ...rest } = record;
   return rest;
 };
+
+/** The editor's session runs one statement at a time, whatever asked for it. */
+const busy = (s: State, connectionId: string) =>
+  [...Object.values(s.runs), ...Object.values(s.plans)].some((r) => r.connectionId === connectionId && r.status === "running");
+
+const otherConnections = <T extends { connectionId: string }>(record: Record<number, T>, id: string) =>
+  Object.fromEntries(Object.entries(record).filter(([, r]) => r.connectionId !== id));
 
 export const useApp = create<State>()((set, get) => {
   const report = (error: unknown) => get().notify(toDbError(error).message);
@@ -83,7 +108,8 @@ export const useApp = create<State>()((set, get) => {
       writable: without(s.writable, id),
       completion: without(s.completion, id),
       treeVersion: { ...s.treeVersion, [id]: (s.treeVersion[id] ?? 0) + 1 },
-      runs: Object.fromEntries(Object.entries(s.runs).filter(([, r]) => r.connectionId !== id)),
+      runs: otherConnections(s.runs, id),
+      plans: otherConnections(s.plans, id),
       connectError: s.activeId === id ? null : s.connectError,
     }));
 
@@ -105,6 +131,8 @@ export const useApp = create<State>()((set, get) => {
     tabs: [{ id: 1, label: "query_1.sql", sql: "" }],
     tabId: 1,
     runs: {},
+    plans: {},
+    selection: "",
     deleting: null,
     theme: stored("teiu-theme", "teiu"),
     language: stored("teiu-language", "en-US") as Language,
@@ -151,9 +179,9 @@ export const useApp = create<State>()((set, get) => {
       }
     },
     async useDatabase(database) {
-      const { activeId: id, connected, runs } = get();
+      const { activeId: id, connected } = get();
       if (!id || !connected[id]) return;
-      if (Object.values(runs).some((r) => r.connectionId === id && r.status === "running")) {
+      if (busy(get(), id)) {
         get().notify("A query is already running");
         return;
       }
@@ -167,7 +195,8 @@ export const useApp = create<State>()((set, get) => {
           databases: { ...s.databases, [id]: database },
           writable: without(s.writable, id),
           completion: without(s.completion, id),
-          runs: Object.fromEntries(Object.entries(s.runs).filter(([, r]) => r.connectionId !== id)),
+          runs: otherConnections(s.runs, id),
+          plans: otherConnections(s.plans, id),
         }));
         void loadCompletion(id);
       } catch (error) {
@@ -214,11 +243,11 @@ export const useApp = create<State>()((set, get) => {
 
     newTab() {
       const id = ++tabSeq;
-      set((s) => ({ tabs: [...s.tabs, { id, label: `query_${id}.sql`, sql: "" }], tabId: id }));
+      set((s) => ({ tabs: [...s.tabs, { id, label: `query_${id}.sql`, sql: "" }], tabId: id, selection: "" }));
     },
     closeTab(id) {
       set((s) => {
-        if (s.tabs.length === 1 || s.runs[id]?.status === "running") return {};
+        if (s.tabs.length === 1 || s.runs[id]?.status === "running" || s.plans[id]?.status === "running") return {};
         const index = s.tabs.findIndex((t) => t.id === id);
         const tabs = s.tabs.filter((t) => t.id !== id);
         return { tabs, tabId: s.tabId === id ? tabs[Math.max(0, index - 1)].id : s.tabId };
@@ -228,9 +257,9 @@ export const useApp = create<State>()((set, get) => {
     setSql: (tabId, sql) => set((s) => ({ tabs: s.tabs.map((t) => (t.id === tabId ? { ...t, sql } : t)) })),
 
     async run(sql, confirmed = false) {
-      const { activeId: id, tabId, connected, runs } = get();
+      const { activeId: id, tabId, connected } = get();
       if (!id || !connected[id] || !sql.trim()) return;
-      if (Object.values(runs).some((r) => r.connectionId === id && r.status === "running")) {
+      if (busy(get(), id)) {
         get().notify("A query is already running");
         return;
       }
@@ -255,6 +284,46 @@ export const useApp = create<State>()((set, get) => {
     async cancel() {
       const run = get().runs[get().tabId];
       if (run?.status === "running") await api.cancelQuery(run.connectionId).catch(report);
+    },
+    setSelection(selection) {
+      // Moving the cursor must not render the app again.
+      if (selection !== get().selection) set({ selection });
+    },
+    async explain(sql, confirmed = false) {
+      const { activeId: id, tabId, connected } = get();
+      if (!id || !connected[id] || !sql.trim()) return;
+      if (busy(get(), id)) {
+        get().notify("A query is already running");
+        return;
+      }
+      const number = ++seq;
+      const started: Explain = { seq: number, connectionId: id, sql, status: "running" };
+      set((s) => ({ plans: { ...s.plans, [tabId]: started } }));
+      // A plan whose session was dropped meanwhile is not brought back.
+      const finish = (change: Partial<Explain>) =>
+        set((s) => (s.plans[tabId]?.seq === number ? { plans: { ...s.plans, [tabId]: { ...started, ...change } } } : {}));
+      try {
+        const outcome = await api.explainQuery(id, sql, confirmed);
+        if (outcome.status === "needsConfirmation") finish({ status: "confirm", risks: outcome.risks });
+        else finish({ status: "done", plan: outcome.plan });
+      } catch (error) {
+        finish({ status: "failed", error: toDbError(error) });
+      }
+    },
+    declineExplain() {
+      set((s) => {
+        const plan = s.plans[s.tabId];
+        return plan ? { plans: { ...s.plans, [s.tabId]: { ...plan, status: "declined" } } } : {};
+      });
+    },
+    async cancelExplain() {
+      const plan = get().plans[get().tabId];
+      if (plan?.status === "running") await api.cancelQuery(plan.connectionId).catch(report);
+    },
+    copyToEditor(sql) {
+      get().newTab();
+      get().setSql(get().tabId, sql);
+      set({ screen: { name: "workspace" } });
     },
     async setWritable(writable) {
       const id = get().activeId;

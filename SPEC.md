@@ -290,12 +290,20 @@ Search and a filter by connection. Each entry has the query, connection, time, d
 
 ### Query planner (`Plan`)
 
+**Done.** Opens from the rail, the editor's **Explain** button or `⌘/Ctrl E`, for the selected
+text or the whole editor. Opening runs nothing. One statement is explained at a time.
+
 **Run EXPLAIN ANALYZE** and **Back to query**. Plan steps are indented as a tree, each with
 its time, share of the total and a bar. The selected step explains itself in plain words and
 may suggest an index, with **Copy to editor** and the advice to try it on a copy of the data.
 
-`EXPLAIN ANALYZE` executes the statement, so for writes it must go through the same checks
-as Run.
+`EXPLAIN ANALYZE` executes the statement, so it goes through the same checks as Run: risky
+statements are confirmed, and read-only sessions block writes. A script with several
+statements is refused, and the statement is sent prepared, so the server runs one command at
+most. As with Run, the confirmation does not see inside functions, and the writes are kept.
+
+An index is suggested only for a sequential scan that discards at least 1,000 rows and 90% of
+what it reads, filtered by equalities joined by `AND` or by one range.
 
 ### Profiler (`Profiler`)
 
@@ -425,7 +433,7 @@ access. Passwords and connection settings are never exposed.
 |---|---|---|
 | Run query or selection | `Enter` | Done |
 | Command search | `K` | Planned |
-| Explain query | `E` | Planned |
+| Explain query | `E` | Done |
 | Save query | `S` | Planned |
 | Format query | `Shift F` | Planned |
 | New query tab | `T` | Planned |

@@ -1,5 +1,6 @@
 import type { ComponentType } from "react";
 import { Workspace } from "../features/editor/Workspace";
+import { PlanScreen } from "../features/plan/PlanScreen";
 import { ObjectTree } from "../features/tree/ObjectTree";
 import type { ToolName } from "./store";
 
@@ -22,4 +23,5 @@ function SqlWorkspace() {
 /** The screens that exist. A tool in the rail is enabled once it is registered here. */
 export const screens: Partial<Record<ToolName, ScreenEntry>> = {
   workspace: { title: "SQL workspace", component: SqlWorkspace },
+  plan: { title: "Query planner", component: PlanScreen },
 };

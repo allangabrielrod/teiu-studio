@@ -16,3 +16,5 @@ All notable changes are listed here. The format follows
 - Confirmation of destructive statements and read-only production sessions.
 - Fifteen themes; English (US), Portuguese (Brazil), Spanish and Simplified Chinese.
 - CI, contributor and architecture docs, and the MIT license.
+- Query planner: `EXPLAIN ANALYZE` of one statement as a step tree with times and, in simple
+  cases, an index suggestion. It asks and blocks as Run does.

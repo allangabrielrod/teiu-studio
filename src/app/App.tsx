@@ -3,6 +3,7 @@ import { ConnectionForm } from "../features/connections/ConnectionForm";
 import { DeleteDialog } from "../features/connections/DeleteDialog";
 import { Welcome } from "../features/connections/Welcome";
 import { Rail, StatusBar, TopBar } from "./Chrome";
+import { isMac } from "./platform";
 import { screens } from "./screens";
 import { useApp, useT } from "./store";
 import { TitleBar } from "./TitleBar";
@@ -20,6 +21,18 @@ export function App() {
     };
     window.addEventListener("contextmenu", block);
     return () => window.removeEventListener("contextmenu", block);
+  }, []);
+
+  useEffect(() => {
+    const explain = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== "e" || e.shiftKey || e.altKey || !(isMac ? e.metaKey : e.ctrlKey)) return;
+      const { activeId, screen, deleting, show } = useApp.getState();
+      if (!activeId || screen.name === "form" || deleting) return;
+      e.preventDefault();
+      show({ name: "plan" });
+    };
+    window.addEventListener("keydown", explain);
+    return () => window.removeEventListener("keydown", explain);
   }, []);
 
   if (!loaded) return <div className={`app t-${theme}`} />;

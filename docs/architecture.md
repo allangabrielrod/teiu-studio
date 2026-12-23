@@ -19,6 +19,7 @@ The interface never talks to a database and never receives a stored password.
 | `src/features/tree` | object browser, loaded one level at a time |
 | `src/features/editor` | tabs and the CodeMirror editor |
 | `src/features/results` | run state, virtualized grid, confirmation |
+| `src/features/plan` | query planner: plan steps and index suggestion |
 | `src/theme` | CSS variables generated from `tokens.json` |
 | `src/i18n` | translations keyed by the English text |
 
@@ -43,6 +44,13 @@ The PostgreSQL session keeps:
 
 A lost query client is not reopened silently, because an open transaction would be lost
 without the user knowing.
+
+## Explaining a query
+
+`explain_query` executes the statement through `EXPLAIN ANALYZE`, so it shares the
+confirmation of `run_query`. It refuses a script with more than one statement and, unlike
+Run, prepares the statement: the server then accepts a single command, even if the parser
+here and the server's disagree. The plan reaches the interface as PostgreSQL's JSON.
 
 ## Safety limits
 

@@ -35,6 +35,10 @@ export function SqlEditor({ tables, viewRef }: { tables: TableColumns[]; viewRef
   const states = useRef(new Map<number, EditorState>());
 
   useEffect(() => {
+    const select = (state: EditorState) => {
+      const { from, to } = state.selection.main;
+      useApp.getState().setSelection(state.sliceDoc(from, to));
+    };
     const create = () =>
       EditorState.create({
         doc: useApp.getState().tabs.find((t) => t.id === tabId)?.sql ?? "",
@@ -45,11 +49,15 @@ export function SqlEditor({ tables, viewRef }: { tables: TableColumns[]; viewRef
           syntaxHighlighting(highlight),
           language.of(sqlSupport([])),
           EditorView.contentAttributes.of({ "aria-label": "SQL", autocapitalize: "off", spellcheck: "false" }),
-          EditorView.updateListener.of((u) => u.docChanged && useApp.getState().setSql(tabId, u.state.doc.toString())),
+          EditorView.updateListener.of((u) => {
+            if (u.docChanged) useApp.getState().setSql(tabId, u.state.doc.toString());
+            if (u.docChanged || u.selectionSet) select(u.state);
+          }),
         ],
       });
     const view = new EditorView({ state: states.current.get(tabId) ?? create(), parent: host.current! });
     viewRef.current = view;
+    select(view.state);
     view.focus();
     return () => {
       states.current.set(tabId, view.state);
