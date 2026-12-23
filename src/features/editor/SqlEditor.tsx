@@ -8,7 +8,9 @@ import { tags } from "@lezer/highlight";
 import { useEffect, useRef } from "react";
 import { useApp } from "../../app/store";
 import type { TableColumns } from "../../ipc";
+import { usePreferences, type Preferences } from "../settings/preferences";
 import { formatKey } from "./format";
+import { editorSettings } from "./settings";
 
 export const highlight = HighlightStyle.define([
   { tag: tags.keyword, color: "var(--accent)", fontWeight: "500" },
@@ -17,6 +19,10 @@ export const highlight = HighlightStyle.define([
 ]);
 
 const language = new Compartment();
+const preferred = new Compartment();
+
+/** With autocomplete off, suggestions still open on request (Ctrl Space). */
+const preferences = (values: Preferences) => [editorSettings(values), autocompletion({ icons: false, activateOnTyping: values.autocomplete })];
 
 /**
  * Cursor, selection and undo history of each tab. It lives outside the component, which is
@@ -43,6 +49,7 @@ export function textToRun(view: EditorView): string {
 
 export function SqlEditor({ tables, viewRef }: { tables: TableColumns[]; viewRef: React.RefObject<EditorView | null> }) {
   const tabId = useApp((s) => s.tabId);
+  const values = usePreferences((s) => s.values);
   const host = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -58,7 +65,8 @@ export function SqlEditor({ tables, viewRef }: { tables: TableColumns[]; viewRef
             { key: "Mod-Enter", run: (view) => { void useApp.getState().run(textToRun(view)); return true; } },
             formatKey,
           ])),
-          lineNumbers(), history(), drawSelection(), highlightSpecialChars(), bracketMatching(), closeBrackets(), autocompletion({ icons: false }),
+          lineNumbers(), history(), drawSelection(), highlightSpecialChars(), bracketMatching(), closeBrackets(),
+          preferred.of(preferences(usePreferences.getState().values)),
           // Tab inserts the suggestion, and indents when none is shown.
           keymap.of([{ key: "Tab", run: acceptCompletion }, ...completionKeymap, ...defaultKeymap, ...historyKeymap, indentWithTab]),
           syntaxHighlighting(highlight),
@@ -87,6 +95,11 @@ export function SqlEditor({ tables, viewRef }: { tables: TableColumns[]; viewRef
   useEffect(() => {
     viewRef.current?.dispatch({ effects: language.reconfigure(sqlSupport(tables)) });
   }, [tables, tabId, viewRef]);
+
+  // A tab kept from before has the preferences it was created with.
+  useEffect(() => {
+    viewRef.current?.dispatch({ effects: preferred.reconfigure(preferences(values)) });
+  }, [values, tabId, viewRef]);
 
   return <div className="sql" ref={host} />;
 }

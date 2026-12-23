@@ -11,6 +11,8 @@ All notable changes are listed here. The format follows
 - Profiler: queries per minute, mean latency, slow queries, connections, a latency chart,
   session recording and the slowest queries, from `pg_stat_statements`.
 - Profile tab next to the results, with the timing of the last run.
+- Editor settings, with a live preview: code font size, tab width, autocomplete, uppercase
+  keywords, line wrapping, and how many rows of each result are kept (up to 1,000).
 - Command search with `⌘/Ctrl K` or the field in the top bar: connections, tables, saved
   queries and commands.
 - The object browser remembers what was open, and each connection the last database picked,
