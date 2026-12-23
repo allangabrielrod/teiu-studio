@@ -1,0 +1,473 @@
+# teiu studio specification
+
+What teiu studio is meant to be, screen by screen, and how much of it exists.
+
+The source of truth for layout and wording is the design on claude.ai:
+
+| Artifact | Version read | Contents |
+|---|---|---|
+| [teiu studio](https://claude.ai/artifact/8VbNmg24HzCqgMg8W3vGko) | `1797990141-7131` | 30 screens at 1280 × 832 |
+| [teiu studio Design System](https://claude.ai/artifact/6ZawBZ9KPJ5CHqkDXnEHBA) | `1797990094-6c22` | Tokens, mascot, icons, translations, guidelines |
+
+The screens are prototypes with sample data: they define appearance and interaction, not
+behavior against a real server. Where this file has to choose, it says so.
+
+Status marks used below:
+
+- **Done**: implemented.
+- **Partial**: implemented with the gaps listed.
+- **Planned**: designed, not implemented.
+
+Contents: [Product](#product) · [Platforms and window](#platforms-and-window) ·
+[Layout](#layout) · [Appearance](#appearance) · [Languages](#languages) ·
+[Connections](#connections) · [Object browser](#object-browser) · [SQL workspace](#sql-workspace) ·
+[Safety](#safety) · [Other screens](#other-screens) · [NoSQL screens](#nosql-screens) ·
+[Settings](#settings) · [AI access](#ai-access-mcp) · [Shortcuts](#shortcuts) ·
+[Storage and security](#storage-and-security) · [Delivery phases](#delivery-phases) ·
+[Open questions](#open-questions)
+
+## Product
+
+A desktop tool to connect, query and manage SQL and NoSQL databases.
+
+- **Name:** teiu studio, always lowercase. The *teiu* is the tegu lizard.
+- **Tagline:** connect · query · manage.
+- **Voice:** short and plain. Buttons name the action: "Run", "Save and connect".
+- **Databases:** PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Redis and Cassandra.
+  Only PostgreSQL exists today.
+- **Account:** none. Everything stays on the user's computer.
+
+## Platforms and window
+
+**Partial**: built and tried on macOS only.
+
+- Windows, Linux and macOS, built with Tauri 2 and Rust.
+- The title bar looks like macOS on all three, with the window buttons on the left. macOS
+  uses `titleBarStyle: Overlay` with the native buttons; Windows and Linux use
+  `decorations: false` with drawn buttons and a drag region.
+- Window: 1280 × 832, minimum 960 × 620.
+- Shortcuts show `⌘` on macOS and `Ctrl` elsewhere.
+- Text in the window chrome is not selectable, and the webview context menu is replaced.
+
+## Layout
+
+The working screens share one frame:
+
+| Area | Size | Contents |
+|---|---|---|
+| Title bar | 32 px | Mascot and screen title. |
+| Top bar | 46 px | Home link, engine and database, environment chip, command search. |
+| Rail | 60 px | One icon per tool. |
+| Side panel | 224 px, or 272 px with the object tree | Tree, folders or settings sections. |
+| Main | rest | Panels with a 10 px gap, 1 px borders, 10 px radius. |
+| Status bar | 26 px | Connection state and access mode, encoding, version. |
+
+The rail leads to: SQL workspace, saved queries, history, query planner, profiler, ER
+diagram, import and export, backup and restore, AI access, and settings.
+
+Two kinds of tabs:
+
+- **Document tabs** are for open files only: joined to the editor, 2 px accent line on top,
+  file icon and close button.
+- **View tabs** (Results, History, Profile; Data, Structure, Diagram) are text with a 2 px
+  accent underline on the active one.
+
+## Appearance
+
+**Done**, except the icon that follows the theme.
+
+### Themes
+
+Screens use only role tokens (`bg`, `surface`, `surface-2`, `border`, `border-strong`, `text`,
+`muted`, `accent`, `on-accent`, `selected`, `on-selected`, `string`, `danger`), so a theme is a
+set of values. There are fifteen, named after the Caatinga, home of the teiu:
+
+| Standard | High contrast (7:1 or better) |
+|---|---|
+| Teiu (`teiu`, default) | Caracara (`contrast`) |
+| Jujube tree (`teiu-light`, brand light) | White wing (`contrast-light`) |
+| Wild honey (`amber`) | Morning glory (`contrast-cream`) |
+| Waterhole (`cyan`) | Golden trumpet (`contrast-yellow`) |
+| Night cactus (`phosphor`) | Blue macaw (`contrast-sky`) |
+| Thorn scrub (`lime`) | Umbu tree (`contrast-green`) |
+| Coral tree (`coral`) | Turk's cap (`contrast-pink`) |
+| Chapbook (`paper`) | |
+
+### Type and shape
+
+- Arimo for the interface and the wordmark, Fira Code for queries, data and keys. Both are
+  bundled with the app, never loaded from the network.
+- Flat fills and 1 px borders, no gradients or shadows.
+- Pixel art is reserved for the mascot.
+
+### Mascot
+
+- One SVG coloring per theme. It is never rotated or redrawn.
+- The animated version (blink, glance, tongue flick) is used wherever the mascot appears,
+  including with reduced motion.
+- Waits longer than half a second show the walking lizard with the elapsed time and a Cancel
+  button. Buttons keep a plain spinner.
+
+### Connection badges
+
+A 22 × 16 badge with the engine's initials in `#101318`, the same in every theme. Vendors'
+logos are not used.
+
+| PostgreSQL | MySQL | SQL Server | Oracle | MongoDB | Redis | Cassandra |
+|---|---|---|---|---|---|---|
+| PG `#A3DF72` | MY `#5CC8C0` | MS `#B7A4E8` | OR `#E8C15C` | MG `#E59A6F` | RD `#7FB2E5` | CS `#E58FB4` |
+
+### App icon
+
+The tegu's head on a dark rounded square. It follows the selected theme while the app is
+running (**Planned**); the installer, pinned shortcuts and Finder keep the default. The tray
+icon stays monochrome.
+
+## Languages
+
+**Done.** English (en-US, source and default), Português (Brasil), Español and 简体中文.
+
+- Catalogs are keyed by the English text, with `{0}` for inserted values.
+- Interface text is translated; SQL, object names and result data never are.
+- Layouts allow about 30% more width for Portuguese and Spanish.
+
+## Connections
+
+### First run and home
+
+| Screen | Status | Contents |
+|---|---|---|
+| `Welcome` | Done | Mascot, wordmark, tagline, "Add your first database to get started", **New connection** and **Choose a theme**. |
+| `WelcomeBack` | Planned | Command search, recent connections with time of last use, "Pick up where you left off" (saved queries and history), and "Needs attention": slow queries, missing or verified backups. |
+
+### New and edit connection
+
+**Partial**: PostgreSQL only, no SSH tunnel.
+
+Every engine has a name, an environment (**Development**, Staging or Production), a
+read-only option and an SSH tunnel (host, port 22, user, private key file). Passwords go to
+the system password store.
+
+| Engine | Port | Fields | Options (default first) |
+|---|---|---|---|
+| PostgreSQL | 5432 | host, database (`postgres`), user, password | SSL: Prefer, Off, Require, Verify full |
+| MySQL | 3306 | host, database, user, password | SSL: Prefer, Off, Require, Verify identity |
+| SQL Server | 1433 | server, database, user, password | designed in `Connect.dc.html` |
+| Oracle | 1521 | host, service name or SID (`ORCL`), wallet folder, user, password | Connect by: Service name, SID, TNS. Role: Default, SYSDBA, SYSOPER |
+| MongoDB | 27017 | connection string (optional), host, auth database (`admin`), replica set, user, password | TLS: Off, On |
+| Redis | 6379 | host, database number (`0`), user (optional), password | Mode: Standalone, Sentinel, Cluster. TLS: Off, On |
+| Cassandra | 9042 | contact points, local datacenter (`datacenter1`), keyspace, user, password | TLS: Off, On |
+
+Actions: **Test connection** (success, or the address that did not answer and what to check),
+**Save and connect**, **Cancel**.
+
+Editing keeps the engine fixed. An empty password keeps the stored one. A stored password is
+only reused for the host, port and user it was saved for.
+
+### Connection menu
+
+**Done.** Each connection has a ⋯ menu, also on right-click: **Edit connection**,
+**Duplicate**, **Disconnect**, **Delete connection**. The implementation adds **Refresh**.
+
+Deleting says what is lost and what is kept: teiu studio forgets the connection and its
+saved password, AI assistants lose access, the database is not touched, and saved queries and
+history stay. A production connection requires typing its name.
+
+A connection that fails (`Offline`) shows the server's error, a hint, **Retry** and
+**Edit connection**.
+
+## Object browser
+
+**Partial.**
+
+- The tree starts at the connections. Only the current one opens by default, and what is
+  open is remembered (remembering is **Planned**).
+- Folders use the icon of their contents in `muted`, with a count; objects take `accent`,
+  `string` or `text`. Primary key columns use the key icon.
+- Children load when a node opens.
+
+PostgreSQL hierarchy:
+
+```
+connection
+├── Databases
+│   └── database
+│       ├── Schemas
+│       │   └── schema
+│       │       ├── Tables → table → Columns, Constraints, Indexes, Triggers
+│       │       ├── Views
+│       │       ├── Materialized views
+│       │       ├── Functions
+│       │       ├── Sequences
+│       │       └── Types
+│       └── Extensions
+├── Login/Group roles
+└── Tablespaces
+```
+
+Other engines show their own objects: stored procedures (MySQL, SQL Server), collections,
+views, indexes and users (MongoDB), databases with key prefixes (Redis), and keyspaces with
+tables, materialized views, user types, functions and roles (Cassandra).
+
+**Database selector (Done, not in the design):** the top bar picks which database of the
+server the editor runs on. Switching opens a new session, clears the results and returns
+production to read-only. If the database cannot be opened, the current one stays.
+
+## SQL workspace
+
+Screens `Main`, `Autocomplete`, `Running`, `QueryError`, `NoRows`, `Search`.
+
+### Editor
+
+**Partial**: Format and saving are **Planned**.
+
+- Document tabs with a `+` for a new query, line numbers and SQL highlighting.
+- Toolbar: **Format** and **Run**. `⌘/Ctrl Enter` runs the selection, or the whole editor.
+- Suggestions show name and type. Arrows choose, Enter or Tab inserts, Esc closes,
+  `Ctrl Space` reopens.
+- The divider between editor and results can be dragged or moved with the arrow keys, and
+  double-click resets it. The results pane can be maximized or hidden.
+
+### Results
+
+**Partial**: Export, History and Profile tabs are **Planned**.
+
+- View tabs: Results, History, Profile. A summary shows rows and time, then **Export**.
+- A virtualized grid; `NULL` is distinct from empty text.
+- At most 1,000 rows per result are kept; the rest is read and discarded, and the cut is
+  announced.
+
+| State | What the user sees |
+|---|---|
+| Idle | "Press Run". |
+| Running | Elapsed time and **Cancel query**. |
+| Cancelled | "Query cancelled. Nothing was changed." |
+| Error | The server's message with its line, and a suggestion when there is one. |
+| No rows | "The query ran, and no rows matched." |
+| Changed rows | The number of rows affected. |
+| Blocked | "Blocked: this connection is read-only", with how to enable writing. |
+| Not connected | The connection error and its hint. |
+
+The design says "Nothing was changed" after a cancel. That is only true for a single
+statement outside a transaction: earlier statements of a script may already be committed.
+
+## Safety
+
+**Done.** A change to this section needs tests.
+
+### Risky statements
+
+`DROP` (including dropping a column), `TRUNCATE`, and `DELETE` or `UPDATE` without `WHERE`
+stop for confirmation. A script that cannot be parsed but names one of these commands also
+stops. The dialog names the statement, the database and, when the server has an estimate,
+the number of rows. In production the user types the connection name to continue.
+
+The check reads the script's text: it does not see inside functions or `DO` blocks. It
+guards against mistakes, not against intent.
+
+### Production and read-only
+
+- Production connections open read-only, with a banner and **Enable writing** for the
+  current session.
+- A connection marked read-only never offers writing.
+- This uses `default_transaction_read_only`, which a script can turn off. The real guarantee
+  is a database user without write permission.
+
+## Other screens
+
+All **Planned**.
+
+### Saved queries (`Saved`)
+
+Folders with counts, search, **New folder** and **New query**. A table with name, connection,
+folder, last run and **Open**, with favorites marked by a star, and a preview of the selected
+query.
+
+### History (`History`)
+
+Search and a filter by connection. Each entry has the query, connection, time, duration and
+**Open**. **Clear history** asks first, keeps saved queries and cannot be undone.
+
+### Query planner (`Plan`)
+
+**Run EXPLAIN ANALYZE** and **Back to query**. Plan steps are indented as a tree, each with
+its time, share of the total and a bar. The selected step explains itself in plain words and
+may suggest an index, with **Copy to editor** and the advice to try it on a copy of the data.
+
+`EXPLAIN ANALYZE` executes the statement, so for writes it must go through the same checks
+as Run.
+
+### Profiler (`Profiler`)
+
+Queries per minute, median latency, slow queries (over 40 ms) and connections in use. A
+latency chart of the last 24 minutes with slow minutes in `danger`, **Pause** and **Record
+session**, and the slowest queries with calls, mean, max, rows and **Explain**.
+
+### Table editor and structure (`Table`, `Structure`)
+
+- **Data:** a filter, **Add row**, and edits marked as new, edited (showing the old value) or
+  deleted. **Review changes** shows the exact SQL in one transaction before **Apply**.
+- **Structure:** columns with type, nullability, default and key, indexes with their columns
+  and uniqueness, and **Add column** (its form is not designed).
+
+### ER diagram (`Diagram`)
+
+One schema at a time: a box per table with columns, types and PK/FK marks, lines for foreign
+keys, **Auto arrange** and **Export PNG**.
+
+### Import and export (`Transfer`)
+
+- **Import** CSV, JSON or SQL into a table, by drag and drop or **Choose file**.
+- **Export** query results or a table as CSV, JSON or SQL inserts, with optional column
+  names.
+
+File drop uses Tauri's drag-and-drop event, not HTML5 drop.
+
+### Backup and restore (`Backup`)
+
+- **Back up now:** database, contents (schema and data, schema only, data only), folder
+  (`Documents/teiu studio/backups`), compression and password encryption.
+- **Schedule:** off, daily or weekly; keep the last 7, 30 or all. Runs only while teiu studio
+  and the computer are on.
+- **Backups:** when, database, type, size and check (verified, not verified, failed).
+- **Restore:** into a new database (default) or replacing the current one.
+
+### Command search (`Search`)
+
+`⌘/Ctrl K` opens one search over connections, tables, saved queries and commands, with up to
+nine results. Arrows choose, Enter opens, Esc closes.
+
+## NoSQL screens
+
+All **Planned**.
+
+| Screen | Contents |
+|---|---|
+| `Documents` (MongoDB) | JSON filter, **Find**, **Add document**, views as tree, JSON or table, **Edit** per document. |
+| `Keys` (Redis) | Key pattern, list of keys with type, value with expiry, **Change expiry**, **Edit value** and **Delete** with confirmation. |
+| `Cassandra` | CQL editor with **Run**, partition and clustering keys of the table, result grid. |
+
+## Settings
+
+Screen `Settings`. **Partial**: theme and language are in the status bar; the screen itself
+is **Planned**. Defaults in bold.
+
+| Section | Setting | Values |
+|---|---|---|
+| Themes | theme | the fifteen above, grouped as Standard and High contrast, **Teiu** |
+| Language | language | **English**, Português, Español, 简体中文 |
+| Editor | code font size | 12, **13**, 15, 17 px |
+| | tab width | **2**, 4 |
+| | autocomplete | **on** |
+| | uppercase keywords when formatting | **on** |
+| | wrap long lines | **off** |
+| | row limit added to `SELECT` without one | **100**, 500, 1000, none |
+| Connections and safety | confirm risky statements | **on** |
+| | production opens read-only | **on** |
+| | review table edits before saving | **on** |
+| | query timeout | 10 s, **30 s**, 5 min, off |
+| | disconnect when idle | 10 min, **30 min**, never |
+| Backups | folder | `Documents/teiu studio/backups` |
+| | schedule | off, **daily**, weekly |
+| | backups to keep | **7**, 30, all |
+| | compress, verify | **on** |
+| | encrypt with a password | **off** |
+| Shortcuts | read-only list | see below |
+| About | version, platforms, databases | |
+
+The implementation has no query timeout and no idle disconnect yet.
+
+## AI access (MCP)
+
+Screens `Mcp` and `McpApproval`. **Planned.**
+
+teiu studio runs an MCP server that assistants start with:
+
+```json
+"teiu": { "command": "teiu-studio", "args": ["mcp"] }
+```
+
+The server is off and every database is denied by default. Permissions are per assistant and
+per database; each tool is **Off**, Ask or Allow.
+
+| Group | Tools |
+|---|---|
+| Explore | `describe_schema`, `sample_rows`, `er_diagram` |
+| Query | `run_read`, `run_write`*, `saved_queries`, `save_query`, `history` |
+| Performance | `explain`, `profile` |
+| Move data | `export`, `import`* |
+| Backup and restore | `list_backups`, `backup`, `restore`* |
+
+\* Changes data: never more than Ask, and unavailable on production. `er_diagram` exists only
+for SQL databases; `explain` not for Redis.
+
+| Preset | Allows |
+|---|---|
+| None | nothing |
+| Schema | `describe_schema`, `er_diagram` |
+| Read | Schema, plus `sample_rows`, `run_read`, `saved_queries`, `explain`, `list_backups` |
+| Write | Read, plus `run_write` and `save_query` as Ask; not offered on production |
+
+Limits per assistant and database (default first): `DELETE`, `DROP` and `TRUNCATE` blocked or
+ask; 100, 500 or 1000 rows per result; timeout of 30, 10 or 60 s. Hidden columns (for example
+`*.password_hash`) are never sent, exports included.
+
+A write request opens a dialog with the database, the number of rows and the statement, with
+**Deny** and **Allow once**. No answer in 60 seconds means deny. An activity log keeps time,
+assistant, database, request and result. **Revoke on all databases** removes an assistant's
+access. Passwords and connection settings are never exposed.
+
+`run_read` must be enforced by the database session or user, not by reading the statement.
+
+## Shortcuts
+
+| Action | Keys (`⌘` or `Ctrl`) | Status |
+|---|---|---|
+| Run query or selection | `Enter` | Done |
+| Command search | `K` | Planned |
+| Explain query | `E` | Planned |
+| Save query | `S` | Planned |
+| Format query | `Shift F` | Planned |
+| New query tab | `T` | Planned |
+| Settings | `,` | Planned |
+
+## Storage and security
+
+**Done** for what exists.
+
+- Connections are a JSON file in the app's data folder, without passwords.
+- Passwords live only in the macOS Keychain, Windows Credential Manager or the Linux keyring.
+  They are never written to files, logs or error messages, and never sent back to the
+  interface.
+- Only the Rust side talks to databases; the interface calls it through `src/ipc`.
+- The content security policy allows no remote code.
+
+See [docs/architecture.md](docs/architecture.md).
+
+## Delivery phases
+
+1. **PostgreSQL vertical slice**: connections, object browser, editor, results, safety.
+   Done.
+2. **Remaining screens** with PostgreSQL.
+3. **More engines**: MySQL first, then the others.
+4. **AI access** over MCP.
+
+Controls for later phases stay disabled until they work. Progress is in [TASKS.md](TASKS.md).
+
+## Open questions
+
+To decide before building the screen concerned:
+
+1. **Row limit:** the design adds `LIMIT 100` to queries without one; the app keeps up to
+   1,000 rows and does not change the SQL.
+2. **Profiler source:** the design does not say where the numbers come from. In PostgreSQL it
+   could be `pg_stat_statements`, which the server must have enabled, or only the queries run
+   in teiu studio.
+3. **Backup engine:** run `pg_dump` and `pg_restore`, which must be installed or bundled, or
+   write an exporter.
+4. **Schedule:** Settings says backups run while teiu studio is open; the backup screen also
+   shows a fixed time (02:00). A time picker is not designed.
+5. **Command search results** for engines without tables.
+6. **Missing forms:** new column, new document, edit value and expiry, add assistant and new
+   folder are only placeholders in the prototype.
+7. **Fonts:** the design system asks to confirm the official wordmark font.
