@@ -18,6 +18,7 @@ The interface never talks to a database and never receives a stored password.
 | `src/features/connections` | welcome, connection form, delete dialog |
 | `src/features/tree` | object browser, loaded one level at a time |
 | `src/features/editor` | tabs and the CodeMirror editor |
+| `src/features/settings` | settings screen and locally stored preferences |
 | `src/features/results` | run state, virtualized grid, confirmation |
 | `src/theme` | CSS variables generated from `tokens.json` |
 | `src/i18n` | translations keyed by the English text |

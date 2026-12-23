@@ -1,0 +1,93 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+
+vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
+
+const { sections, Settings } = await import("./Settings");
+const { screens } = await import("../../app/screens");
+const { themes } = await import("../../theme");
+
+/** The markup of one section, as first shown. */
+const render = (id: string) => renderToStaticMarkup(createElement(sections.find((s) => s.id === id)!.component));
+const buttons = (html: string) => html.match(/<button[^>]*>/g) ?? [];
+
+describe("Settings", () => {
+  it("is registered as the settings screen", () => {
+    // Act
+    const entry = screens.settings;
+
+    // Assert
+    expect(entry?.component).toBe(Settings);
+  });
+
+  it("lists the sections in the side panel", () => {
+    // Act
+    const html = renderToStaticMarkup(createElement(Settings));
+
+    // Assert
+    const names = [...html.matchAll(/class="nav"[^>]*>([^<]+)</g)].map((m) => m[1]);
+    expect(names).toEqual(["Themes", "Language", "Editor", "Connections and safety", "Backups", "Shortcuts", "About"]);
+  });
+
+  it("offers a preview card for every theme", () => {
+    // Act
+    const html = render("themes");
+
+    // Assert
+    expect(html.match(/class="theme-card /g)).toHaveLength(themes.length);
+  });
+
+  it("marks only the theme in use", () => {
+    // Act
+    const html = render("themes");
+
+    // Assert
+    const pressed = buttons(html).filter((b) => b.includes('aria-pressed="true"'));
+    expect(pressed).toEqual([expect.stringContaining("t-teiu")]);
+  });
+
+  it("offers the four languages", () => {
+    // Act
+    const html = render("language");
+
+    // Assert
+    expect(buttons(html)).toHaveLength(4);
+  });
+
+  it("keeps the editor controls disabled", () => {
+    // Act
+    const html = render("editor");
+
+    // Assert
+    expect(buttons(html).filter((b) => !b.includes("disabled"))).toEqual([]);
+  });
+
+  it("does not let the safety guards be switched off", () => {
+    // Act
+    const html = render("safety");
+
+    // Assert
+    const guards = buttons(html).filter((b) => /aria-label="(Confirm risky statements|Production opens read-only)"/.test(b));
+    expect(guards).toEqual([
+      expect.stringMatching(/aria-checked="true".*disabled/),
+      expect.stringMatching(/aria-checked="true".*disabled/),
+    ]);
+  });
+
+  it("marks the shortcuts that do not work yet", () => {
+    // Act
+    const html = render("shortcuts");
+
+    // Assert
+    expect(html).toContain("From any screen · Not available yet");
+  });
+
+  it("claims only the database that is supported", () => {
+    // Act
+    const html = render("about");
+
+    // Assert
+    expect(html).not.toMatch(/MySQL|SQL Server|Oracle|MongoDB|Redis|Cassandra/);
+  });
+});

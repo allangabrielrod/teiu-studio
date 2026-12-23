@@ -1,0 +1,246 @@
+import { useState, type ReactNode } from "react";
+import { version } from "../../../package.json";
+import { screens } from "../../app/screens";
+import { isMac, keyLabel, shortcuts } from "../../app/shortcuts";
+import { useApp, useT } from "../../app/store";
+import { languages } from "../../i18n";
+import { mascot, themes } from "../../theme";
+import { usePreferences, type Preferences } from "./preferences";
+
+export const sections = [
+  { id: "themes", title: "Themes", hint: "Applies to every screen", component: Themes },
+  { id: "language", title: "Language", hint: "Applies to every screen. SQL and your data are never translated.", component: LanguageCards },
+  { id: "editor", title: "Editor", hint: "How queries look and behave while you type", component: Editor },
+  { id: "safety", title: "Connections and safety", hint: "Guard rails for your data", component: Safety },
+  { id: "backups", title: "Backups", hint: "Defaults for new backups", component: Backups },
+  { id: "shortcuts", title: "Shortcuts", hint: isMac ? "macOS keys" : "Windows and Linux keys", component: Shortcuts },
+  { id: "about", title: "About", hint: "", component: About },
+];
+
+export function Settings() {
+  const t = useT();
+  const [current, setCurrent] = useState(sections[0].id);
+  const section = sections.find((s) => s.id === current) ?? sections[0];
+  return (
+    <>
+      <aside className="side" style={{ gap: 2 }}>
+        <div className="cap">{t("Settings")}</div>
+        {sections.map((s) => (
+          <button key={s.id} className="nav" aria-pressed={s.id === section.id} onClick={() => setCurrent(s.id)}>
+            {t(s.title)}
+          </button>
+        ))}
+      </aside>
+      <main className="main">
+        <section className="panel" style={{ flex: 1 }}>
+          <div className="bar">
+            <b>{t(section.title)}</b>
+            {section.hint && <span className="mu">{t(section.hint)}</span>}
+          </div>
+          <div style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
+            <section.component />
+          </div>
+        </section>
+      </main>
+    </>
+  );
+}
+
+const highContrast = (id: string) => id.startsWith("contrast");
+
+function Themes() {
+  const t = useT();
+  const { theme, setTheme } = useApp();
+  const groups = [
+    { name: "Standard", list: themes.filter((x) => !highContrast(x.id)) },
+    { name: "High contrast", list: themes.filter((x) => highContrast(x.id)) },
+  ];
+  return groups.map((group) => (
+    <div key={group.name}>
+      <div className="cap" style={{ padding: "12px 12px 0" }}>{t(group.name)}</div>
+      <div className="themes">
+        {group.list.map((x) => (
+          // The theme's class gives the card that theme's colors.
+          <button key={x.id} className={`theme-card t-${x.id}`} aria-pressed={x.id === theme} onClick={() => setTheme(x.id)}>
+            <span className="preview">
+              <img src={mascot(x.id)} alt="" />
+              <span className="mono">
+                <span><span className="k">SELECT</span> *</span>
+                <span><span className="k">FROM</span> caatinga;</span>
+              </span>
+            </span>
+            <span className="caption">
+              <b>{t(x.name)}</b>
+              {x.id === theme && <span className="k">{t("✓ In use")}</span>}
+            </span>
+          </button>
+        ))}
+      </div>
+    </div>
+  ));
+}
+
+function LanguageCards() {
+  const t = useT();
+  const { language, setLanguage } = useApp();
+  return (
+    <div className="language-cards">
+      {languages.map((l) => (
+        <button key={l.id} aria-pressed={l.id === language} onClick={() => setLanguage(l.id)}>
+          <b lang={l.id}>{l.name}</b>
+          {l.id === language && <small>{t("✓ In use")}</small>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** A setting; `pending` says the feature behind its control does not exist yet. */
+function Row({ name, help, pending, children }: { name: string; help: string; pending?: boolean; children: ReactNode }) {
+  const t = useT();
+  return (
+    <div className="set">
+      <div style={{ flex: 1 }}>
+        <b>{t(name)}</b>
+        <div className="mu">
+          {t(help)}
+          {pending && ` · ${t("Not available yet")}`}
+        </div>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+interface SettingProps<K> { id: K; name: string; help: string; ready?: boolean }
+
+type Flag = { [K in keyof Preferences]: Preferences[K] extends boolean ? K : never }[keyof Preferences];
+
+function Switch({ label, on, disabled, onClick }: { label: string; on: boolean; disabled: boolean; onClick?: () => void }) {
+  return (
+    <button className="sw" role="switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={onClick}>
+      <i />
+    </button>
+  );
+}
+
+/** Set `ready` once the app honors the preference. */
+function Toggle({ id, name, help, ready = false }: SettingProps<Flag>) {
+  const t = useT();
+  const { values, set } = usePreferences();
+  return (
+    <Row name={name} help={help} pending={!ready}>
+      <Switch label={t(name)} on={values[id]} disabled={!ready} onClick={() => set(id, !values[id])} />
+    </Row>
+  );
+}
+
+function Choice<K extends keyof Preferences>({ id, name, help, ready = false, options }: SettingProps<K> & { options: [Preferences[K], string][] }) {
+  const t = useT();
+  const { values, set } = usePreferences();
+  return (
+    <Row name={name} help={help} pending={!ready}>
+      <div className="seg" role="group" aria-label={t(name)}>
+        {options.map(([value, label]) => (
+          <button key={label} aria-pressed={values[id] === value} disabled={!ready} onClick={() => set(id, value)}>
+            {t(label)}
+          </button>
+        ))}
+      </div>
+    </Row>
+  );
+}
+
+function Editor() {
+  return (
+    <>
+      <Choice id="fontSize" name="Code font size" help="Fira Code" options={[[12, "12 px"], [13, "13 px"], [15, "15 px"], [17, "17 px"]]} />
+      <Choice id="tabWidth" name="Tab width" help="Spaces per indent" options={[[2, "2"], [4, "4"]]} />
+      <Toggle id="autocomplete" name="Autocomplete" help="Suggest tables, columns and keywords" />
+      <Toggle id="uppercaseKeywords" name="Uppercase keywords" help="Applied when you press Format" />
+      <Toggle id="wrapLines" name="Wrap long lines" help="Instead of scrolling sideways" />
+      <Choice id="rowLimit" name="Row limit" help="Added to SELECT queries that have none" options={[[100, "100"], [500, "500"], [1000, "1000"], [null, "None"]]} />
+    </>
+  );
+}
+
+/** A guard that is always in force. */
+function Guard({ name, help }: { name: string; help: string }) {
+  const t = useT();
+  return (
+    <Row name={name} help={help}>
+      <Switch label={t(name)} on disabled />
+    </Row>
+  );
+}
+
+function Safety() {
+  const t = useT();
+  return (
+    <>
+      <Guard name="Confirm risky statements" help="DROP, TRUNCATE, and UPDATE or DELETE without WHERE" />
+      <Guard name="Production opens read-only" help="You switch to writing for one session at a time" />
+      <Toggle id="reviewEdits" name="Review table edits before saving" help="Show the SQL that will run" />
+      <Choice id="queryTimeout" name="Query timeout" help="Cancel queries that run longer" options={[[10, "10 s"], [30, "30 s"], [300, "5 min"], [null, "Off"]]} />
+      <Choice id="idleDisconnect" name="Disconnect when idle" help="Close unused connections" options={[[10, "10 min"], [30, "30 min"], [null, "Never"]]} />
+      <Row name="Passwords" help="Kept by your system, never in a teiu studio file">
+        <span className="mono">{isMac ? "macOS Keychain" : t("Credential Manager or keyring")}</span>
+      </Row>
+    </>
+  );
+}
+
+function Backups() {
+  const t = useT();
+  const show = useApp((s) => s.show);
+  return (
+    <>
+      <Row name="Folder" help="Where backup files are saved" pending>
+        <span className="mono">Documents/teiu studio/backups</span>
+      </Row>
+      <Choice id="backupSchedule" name="Schedule" help="Runs while teiu studio is open" options={[["off", "Off"], ["daily", "Daily"], ["weekly", "Weekly"]]} />
+      <Choice id="backupsToKeep" name="Backups to keep" help="Older ones are removed" options={[[7, "7"], [30, "30"], [null, "All"]]} />
+      <Toggle id="compressBackups" name="Compress" help="Smaller files, slightly slower" />
+      <Toggle id="verifyBackups" name="Verify after backing up" help="Check that the file can be read" />
+      <Toggle id="encryptBackups" name="Encrypt with a password" help="You need the password to restore" />
+      <Row name="Back up or restore" help="Run one now or bring data back" pending={!screens.backup}>
+        <button className="btn" disabled={!screens.backup} onClick={() => show({ name: "backup" })}>{t("Open")}</button>
+      </Row>
+    </>
+  );
+}
+
+function Shortcuts() {
+  return shortcuts.map((s) => (
+    <Row key={s.name} name={s.name} help={s.help} pending={!s.ready}>
+      <span className="mono">{keyLabel(s.key)}</span>
+    </Row>
+  ));
+}
+
+function About() {
+  const t = useT();
+  const theme = useApp((s) => s.theme);
+  return (
+    <>
+      <div style={{ display: "flex", alignItems: "center", gap: 24, padding: "24px 16px" }}>
+        <img src={mascot(theme)} alt="" style={{ height: 96, imageRendering: "pixelated" }} />
+        <div>
+          <div style={{ fontSize: 32, fontWeight: 700, lineHeight: "36px" }}>teiu studio</div>
+          <div style={{ color: "var(--accent)", fontWeight: 700 }}>{t("connect · query · manage")}</div>
+        </div>
+      </div>
+      <div className="set">
+        <b style={{ flex: 1 }}>{t("Version")}</b>
+        <span className="mono">{version}</span>
+      </div>
+      <Row name="Runs on" help="Desktop">
+        <span className="mono">Windows, Linux, macOS</span>
+      </Row>
+      <div className="set">
+        <b style={{ flex: 1 }}>{t("Databases")}</b>
+        <span className="mono">PostgreSQL</span>
+      </div>
+    </>
+  );
+}

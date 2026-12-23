@@ -35,6 +35,7 @@ export const extra: Record<string, [string, string, string]> = {
   "Only PostgreSQL for now.": ["Somente PostgreSQL por enquanto.", "Solo PostgreSQL por ahora.", "目前仅支持 PostgreSQL。"],
   "Require does not check the server certificate. Use Verify full to check it.": ["Require não verifica o certificado do servidor. Use Verify full para verificar.", "Require no comprueba el certificado del servidor. Usa Verify full para comprobarlo.", "Require 不校验服务器证书。如需校验请使用 Verify full。"],
   "Press Run": ["Pressione Executar", "Pulsa Ejecutar", "点击运行"],
+  "Credential Manager or keyring": ["Gerenciador de credenciais ou chaveiro", "Administrador de credenciales o llavero", "凭据管理器或密钥环"],
   "Language": ["Idioma", "Idioma", "语言"],
   "Theme": ["Tema", "Tema", "主题"],
 };
