@@ -131,6 +131,9 @@ pub trait Session: Send + Sync {
     async fn children(&self, node: &NodeRef) -> Result<Vec<Node>>;
     /// Runs a script, sending at most `limit` rows of each result set.
     async fn execute(&self, sql: &str, limit: usize, sink: EventSink<'_>) -> Result<()>;
+    /// Runs one statement under `EXPLAIN ANALYZE` and returns the plan as JSON.
+    /// It executes the statement, and must refuse a script with more than one.
+    async fn explain(&self, sql: &str) -> Result<serde_json::Value>;
     async fn cancel(&self) -> Result<()>;
     async fn set_writable(&self, writable: bool) -> Result<()>;
     /// The planner's row estimate for a table, if it has one.

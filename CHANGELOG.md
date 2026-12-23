@@ -19,3 +19,5 @@ All notable changes are listed here. The format follows
 - CI, contributor and architecture docs, and the MIT license.
 - Settings screen with theme previews, language, shortcuts and about, opened from the rail or
   with `⌘/Ctrl ,`.
+- Query planner: `EXPLAIN ANALYZE` of one statement as a step tree with times and, in simple
+  cases, an index suggestion. It asks and blocks as Run does.

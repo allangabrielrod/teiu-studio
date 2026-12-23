@@ -234,3 +234,86 @@ async fn walks_the_object_tree() {
     );
     assert!(session.estimate_rows("orders").await.unwrap().unwrap() > 0);
 }
+
+#[tokio::test]
+async fn explain_returns_the_measured_plan() {
+    // Arrange
+    let session = connect(profile()).await;
+
+    // Act
+    let plan = session.explain("SELECT * FROM orders;").await.unwrap();
+
+    // Assert
+    assert!(plan[0]["Plan"]["Actual Total Time"].is_number());
+}
+
+#[tokio::test]
+async fn explain_never_runs_a_second_statement() {
+    // Arrange
+    let session = connect(profile()).await;
+    run(&session, "CREATE TEMP TABLE second (n int)", 1)
+        .await
+        .0
+        .unwrap();
+
+    // Act
+    let result = session
+        .explain("SELECT 1; INSERT INTO second VALUES (1)")
+        .await;
+    let (_, events) = run(&session, "SELECT n FROM second", 1).await;
+
+    // Assert
+    assert!(result.is_err());
+    assert!(rows(&events).is_empty());
+}
+
+#[tokio::test]
+async fn explain_cannot_write_on_a_read_only_session() {
+    // Arrange
+    let session = connect(Profile {
+        read_only: true,
+        ..profile()
+    })
+    .await;
+
+    // Act
+    let result = session
+        .explain("UPDATE orders SET total = total WHERE false")
+        .await;
+
+    // Assert
+    assert_eq!(result.unwrap_err().kind, ErrorKind::ReadOnly);
+}
+
+#[tokio::test]
+async fn explain_cannot_write_through_a_function_on_a_read_only_session() {
+    // Arrange
+    let session = connect(Profile {
+        environment: Environment::Production,
+        ..profile()
+    })
+    .await;
+    session.set_writable(true).await.unwrap();
+    let function = "CREATE FUNCTION pg_temp.touch() RETURNS void LANGUAGE sql \
+                    AS 'UPDATE public.orders SET total = total WHERE false'";
+    run(&session, function, 1).await.0.unwrap();
+    session.set_writable(false).await.unwrap();
+
+    // Act
+    let result = session.explain("SELECT pg_temp.touch()").await;
+
+    // Assert
+    assert_eq!(result.unwrap_err().kind, ErrorKind::ReadOnly);
+}
+
+#[tokio::test]
+async fn explain_refuses_placeholders_as_a_query_error() {
+    // Arrange
+    let session = connect(profile()).await;
+
+    // Act
+    let result = session.explain("SELECT * FROM orders WHERE id = $1").await;
+
+    // Assert
+    assert_eq!(result.unwrap_err().kind, ErrorKind::Sql);
+}

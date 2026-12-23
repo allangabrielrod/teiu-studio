@@ -493,6 +493,38 @@ impl Session for PgSession {
         }
     }
 
+    async fn explain(&self, sql: &str) -> Result<serde_json::Value> {
+        let client = self
+            .query
+            .try_lock()
+            .map_err(|_| DbError::new(ErrorKind::Busy, "A query is already running"))?;
+        if client.is_closed() {
+            return Err(DbError::new(
+                ErrorKind::Connection,
+                "The connection was lost",
+            ));
+        }
+        // Kept on one line, so error positions still point into the script.
+        let explain = format!("EXPLAIN (ANALYZE, VERBOSE, FORMAT JSON) {sql}");
+        // Never the simple protocol here: it would run a second statement after
+        // the explained one. A prepared statement holds one command only.
+        let statement = client
+            .prepare(&explain)
+            .await
+            .map_err(|e| db_error(e, &explain))?;
+        if !statement.params().is_empty() {
+            return Err(DbError::new(
+                ErrorKind::Sql,
+                "Replace the $1 placeholders with values to explain the query.",
+            ));
+        }
+        let row = client
+            .query_one(&statement, &[])
+            .await
+            .map_err(|e| db_error(e, &explain))?;
+        row.try_get(0).map_err(|e| db_error(e, &explain))
+    }
+
     async fn cancel(&self) -> Result<()> {
         self.cancel
             .cancel_query(self.tls.clone())

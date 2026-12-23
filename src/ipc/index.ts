@@ -41,6 +41,10 @@ export interface Risk {
 
 export type RunOutcome = { status: "done" } | { status: "needsConfirmation"; risks: Risk[] };
 
+export type ExplainOutcome =
+  | { status: "done"; plan: unknown }
+  | { status: "needsConfirmation"; risks: Risk[] };
+
 export interface NodeRef {
   kind: string;
   database?: string | null;
@@ -85,6 +89,9 @@ export const api = {
     events.onmessage = onEvent;
     return invoke<RunOutcome>("run_query", { id, sql, limit, confirmed, events });
   },
+  /** Runs `EXPLAIN ANALYZE`, which executes the statement. */
+  explainQuery: (id: string, sql: string, confirmed: boolean) =>
+    invoke<ExplainOutcome>("explain_query", { id, sql, confirmed }),
   cancelQuery: (id: string) => invoke<void>("cancel_query", { id }),
   setWritable: (id: string, writable: boolean) => invoke<void>("set_writable", { id, writable }),
 };

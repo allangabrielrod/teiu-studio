@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useActive, useApp, useT } from "../../app/store";
+import type { DbError } from "../../ipc";
 import { walker } from "../../theme";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { Grid } from "./Grid";
@@ -14,6 +15,7 @@ export function ResultsPanel({ mode, setMode }: { mode: Mode; setMode(mode: Mode
     const current = s.runs[s.tabId];
     return current && current.connectionId === s.activeId ? current : undefined;
   });
+  const { run: execute, decline } = useApp();
   const toggle = (value: Mode) => setMode(mode === value ? "split" : value);
 
   let summary = "";
@@ -35,7 +37,9 @@ export function ResultsPanel({ mode, setMode }: { mode: Mode; setMode(mode: Mode
         <button className="btn" aria-pressed={mode === "hidden"} onClick={() => toggle("hidden")}>{t(mode === "hidden" ? "Show" : "Hide")}</button>
       </div>
       {mode !== "hidden" && (active ? <Body run={run} /> : null)}
-      {run?.status === "confirm" && <ConfirmDialog run={run} />}
+      {run?.status === "confirm" && (
+        <ConfirmDialog sql={run.sql} risks={run.risks} onConfirm={() => void execute(run.sql, true)} onCancel={decline} />
+      )}
     </section>
   );
 }
@@ -73,7 +77,7 @@ function Body({ run }: { run: Run | undefined }) {
     case "declined":
       return <div className="state"><span className="mu">{t("Nothing was run.")}</span></div>;
     case "failed":
-      return <Failure run={run} />;
+      return <Failure error={run.error!} />;
     case "done":
       if (!run.columns) return <div className="state" role="status"><b>{t("{0} rows affected", run.affected)}</b></div>;
       if (run.rows.length === 0) {
@@ -83,7 +87,7 @@ function Body({ run }: { run: Run | undefined }) {
   }
 }
 
-function Waiting({ label, children }: { label: string; children?: React.ReactNode }) {
+export function Waiting({ label, children }: { label: string; children?: React.ReactNode }) {
   const theme = useApp((s) => s.theme);
   return (
     <div className="state" role="status">
@@ -110,10 +114,9 @@ function Running({ run }: { run: Run }) {
   );
 }
 
-function Failure({ run }: { run: Run }) {
+export function Failure({ error }: { error: DbError }) {
   const t = useT();
   const active = useActive()!;
-  const error = run.error!;
   if (error.kind === "cancelled") return <div className="state"><b>{t("Query cancelled")}</b></div>;
   if (error.kind === "readOnly") {
     return (

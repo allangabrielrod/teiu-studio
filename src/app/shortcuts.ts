@@ -14,9 +14,9 @@ export interface Shortcut {
 export const shortcuts: Shortcut[] = [
   { name: "Command search", help: "From any screen", key: "K" },
   { name: "Run query", help: "The whole editor or the selection", key: "Enter", ready: true },
-  { name: "Explain query", help: "Open the query planner", key: "E" },
+  { name: "Explain query", help: "Open the query planner", key: "E", ready: true },
   { name: "Save query", help: "Add it to your saved queries", key: "S" },
-  { name: "Format query", help: "Tidy indentation and keywords", key: "Shift F" },
+  { name: "Format query", help: "Tidy indentation and keywords", key: "Shift F", ready: true },
   { name: "New query tab", help: "On the current connection", key: "T" },
   { name: "Settings", help: "This screen", key: ",", ready: true },
 ];

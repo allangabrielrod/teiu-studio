@@ -84,6 +84,13 @@ fn mentions_destructive_command(sql: &str) -> bool {
     })
 }
 
+/// How many statements the script holds, or `None` if it cannot be parsed.
+pub fn statement_count(sql: &str) -> Option<usize> {
+    Parser::parse_sql(&PostgreSqlDialect {}, sql)
+        .ok()
+        .map(|statements| statements.len())
+}
+
 pub fn analyze(sql: &str) -> Vec<Risk> {
     let Ok(statements) = Parser::parse_sql(&PostgreSqlDialect {}, sql) else {
         return if mentions_destructive_command(sql) {
@@ -157,5 +164,14 @@ mod tests {
     fn asks_when_it_cannot_parse_a_destructive_script() {
         assert_eq!(kinds("DELETE FROM orders ???"), vec![RiskKind::Unknown]);
         assert!(kinds("SELEC id").is_empty());
+    }
+
+    #[test]
+    fn counts_the_statements_of_a_script() {
+        // Act
+        let count = statement_count("SELECT ';'; DELETE FROM orders;");
+
+        // Assert
+        assert_eq!(count, Some(2));
     }
 }

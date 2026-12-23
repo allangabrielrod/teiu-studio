@@ -24,6 +24,7 @@ pub fn run() {
             commands::tree_children,
             commands::completion,
             commands::run_query,
+            commands::explain_query,
             commands::cancel_query,
             commands::set_writable,
         ])

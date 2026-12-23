@@ -166,6 +166,61 @@ pub enum RunOutcome {
     NeedsConfirmation { risks: Vec<PendingRisk> },
 }
 
+/// The destructive statements of a script, to be confirmed before it runs.
+async fn pending_risks(session: &dyn Session, sql: &str) -> Vec<PendingRisk> {
+    let mut risks = Vec::new();
+    for risk in guard::analyze(sql) {
+        let rows = match (&risk.kind, &risk.object) {
+            (RiskKind::DeleteAll | RiskKind::UpdateAll | RiskKind::Truncate, Some(table)) => {
+                session.estimate_rows(table).await.unwrap_or(None)
+            }
+            _ => None,
+        };
+        risks.push(PendingRisk { risk, rows });
+    }
+    risks
+}
+
+#[derive(Serialize)]
+#[serde(tag = "status", rename_all = "camelCase")]
+pub enum ExplainOutcome {
+    Done { plan: serde_json::Value },
+    NeedsConfirmation { risks: Vec<PendingRisk> },
+}
+
+/// `EXPLAIN ANALYZE` executes the statement, so it passes the same checks as Run.
+async fn explain_checked(
+    session: &dyn Session,
+    sql: &str,
+    confirmed: bool,
+) -> Result<ExplainOutcome> {
+    if guard::statement_count(sql).is_some_and(|count| count != 1) {
+        return Err(DbError::new(
+            ErrorKind::Sql,
+            "The planner explains one statement at a time. Select the one to explain.",
+        ));
+    }
+    if !confirmed {
+        let risks = pending_risks(session, sql).await;
+        if !risks.is_empty() {
+            return Ok(ExplainOutcome::NeedsConfirmation { risks });
+        }
+    }
+    let plan = session.explain(sql).await?;
+    Ok(ExplainOutcome::Done { plan })
+}
+
+#[tauri::command]
+pub async fn explain_query(
+    state: State<'_, AppState>,
+    id: String,
+    sql: String,
+    confirmed: bool,
+) -> Result<ExplainOutcome> {
+    let session = state.session(&id).await?;
+    explain_checked(session.as_ref(), &sql, confirmed).await
+}
+
 #[tauri::command]
 pub async fn run_query(
     state: State<'_, AppState>,
@@ -177,16 +232,7 @@ pub async fn run_query(
 ) -> Result<RunOutcome> {
     let session = state.session(&id).await?;
     if !confirmed {
-        let mut risks = Vec::new();
-        for risk in guard::analyze(&sql) {
-            let rows = match (&risk.kind, &risk.object) {
-                (RiskKind::DeleteAll | RiskKind::UpdateAll | RiskKind::Truncate, Some(table)) => {
-                    session.estimate_rows(table).await.unwrap_or(None)
-                }
-                _ => None,
-            };
-            risks.push(PendingRisk { risk, rows });
-        }
+        let risks = pending_risks(session.as_ref(), &sql).await;
         if !risks.is_empty() {
             return Ok(RunOutcome::NeedsConfirmation { risks });
         }
@@ -209,4 +255,110 @@ pub async fn cancel_query(state: State<'_, AppState>, id: String) -> Result<()> 
 #[tauri::command]
 pub async fn set_writable(state: State<'_, AppState>, id: String, writable: bool) -> Result<()> {
     state.session(&id).await?.set_writable(writable).await
+}
+
+/// Needs the database from dev/docker-compose.yml.
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::drivers::{Environment, SslMode};
+
+    /// A session with a temporary table of one row, gone when the session closes.
+    async fn session_with_table() -> PgSession {
+        let profile = Profile {
+            id: "test".into(),
+            name: "shop_dev".into(),
+            host: "127.0.0.1".into(),
+            port: 55432,
+            database: "shop_dev".into(),
+            user: "teiu".into(),
+            ssl: SslMode::Prefer,
+            environment: Environment::Development,
+            read_only: false,
+        };
+        let session = PgSession::connect(profile, "teiu".into())
+            .await
+            .expect("is the compose database up?");
+        let setup = "CREATE TEMP TABLE planned (n int); INSERT INTO planned VALUES (1)";
+        session.execute(setup, 1, &mut |_| {}).await.unwrap();
+        session
+    }
+
+    async fn rows_left(session: &PgSession) -> usize {
+        let mut count = 0;
+        let mut sink = |event| {
+            if let QueryEvent::Rows { rows } = event {
+                count += rows.len();
+            }
+        };
+        session
+            .execute("SELECT n FROM planned", 10, &mut sink)
+            .await
+            .unwrap();
+        count
+    }
+
+    #[tokio::test]
+    async fn explaining_a_destructive_statement_asks_before_running_it() {
+        // Arrange
+        let session = session_with_table().await;
+
+        // Act
+        let outcome = explain_checked(&session, "DELETE FROM planned", false).await;
+        let left = rows_left(&session).await;
+
+        // Assert
+        assert!(matches!(
+            outcome,
+            Ok(ExplainOutcome::NeedsConfirmation { .. })
+        ));
+        assert_eq!(left, 1);
+    }
+
+    #[tokio::test]
+    async fn explaining_a_delete_hidden_in_a_cte_asks_before_running_it() {
+        // Arrange
+        let session = session_with_table().await;
+        let sql = "WITH gone AS (DELETE FROM planned RETURNING *) SELECT * FROM gone";
+
+        // Act
+        let outcome = explain_checked(&session, sql, false).await;
+        let left = rows_left(&session).await;
+
+        // Assert
+        assert!(matches!(
+            outcome,
+            Ok(ExplainOutcome::NeedsConfirmation { .. })
+        ));
+        assert_eq!(left, 1);
+    }
+
+    #[tokio::test]
+    async fn a_confirmed_statement_is_executed() {
+        // Arrange
+        let session = session_with_table().await;
+
+        // Act
+        explain_checked(&session, "DELETE FROM planned", true)
+            .await
+            .unwrap();
+        let left = rows_left(&session).await;
+
+        // Assert
+        assert_eq!(left, 0);
+    }
+
+    #[tokio::test]
+    async fn a_script_with_two_statements_is_refused_without_running() {
+        // Arrange
+        let session = session_with_table().await;
+
+        // Act
+        let outcome = explain_checked(&session, "SELECT 1; DELETE FROM planned", true).await;
+        let left = rows_left(&session).await;
+
+        // Assert
+        assert!(outcome.is_err());
+        assert_eq!(left, 1);
+    }
 }
