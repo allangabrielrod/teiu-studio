@@ -18,12 +18,14 @@ export interface Run {
   firstMs: number | null;
   error: DbError | null;
   risks: Risk[];
+  /** The user confirmed that the script destroys data. */
+  destructive: boolean;
 }
 
 export function startRun(seq: number, connectionId: string, sql: string, startedAt: number): Run {
   return {
     seq, connectionId, sql, startedAt,
-    status: "running", columns: null, rows: [], affected: 0, truncated: false, clipped: false, elapsedMs: 0, firstMs: null, error: null, risks: [],
+    status: "running", columns: null, rows: [], affected: 0, truncated: false, clipped: false, elapsedMs: 0, firstMs: null, error: null, risks: [], destructive: false,
   };
 }
 

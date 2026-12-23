@@ -24,6 +24,8 @@ Progress of teiu studio. `[x]` done, `[ ]` to do.
 - [ ] `⌘K` / `Ctrl K` and focus in the native window
 - [ ] The export save dialog, and exporting and cancelling from the native window
 - [ ] The import file dialog, file drop, and cancelling from the native window
+- [ ] Backup and restore in the native window: folder and file dialogs, and finding the client
+  tools when the app is opened from the Finder
 - [ ] Native window on macOS, including the position of the window buttons
 - [ ] TLS connections (`Require` and `Verify full`) against a server with TLS
 - [ ] SSH tunnel on Windows and Linux
@@ -41,7 +43,7 @@ Progress of teiu studio. `[x]` done, `[ ]` to do.
 - [x] ER diagram
 - [x] Export to CSV, JSON and SQL inserts
 - [x] Import from CSV, JSON and SQL files
-- [ ] Backup and restore
+- [x] Backup and restore, manual (schedule and retention are not done)
 - [x] Search (`⌘K` / `Ctrl K`)
 - [x] Settings screen: themes, language, shortcuts and about
 - [x] Editor preferences
@@ -76,5 +78,6 @@ Progress of teiu studio. `[x]` done, `[ ]` to do.
 
 ## Ideas and debts
 
+- [ ] Backup and restore through an SSH tunnel (needs a local forward for `pg_dump`)
 - [ ] SSH tunnel: `ssh-agent`, password sign-in, host certificates and a file picker for the key
 - [ ] Split the frontend bundle

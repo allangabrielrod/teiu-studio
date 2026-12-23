@@ -10,6 +10,7 @@ React (src/)  ──invoke──▶  commands.rs  ──▶  Session trait  ─�
                            guard.rs  ──▶  destructive statement detection
                            export.rs ──▶  CSV, JSON and SQL files
                            import.rs ◀──  CSV, JSON and SQL files
+                           backup.rs ──▶  pg_dump and pg_restore, backups.json
 ```
 
 The interface never talks to a database and never receives a stored password.
@@ -30,6 +31,7 @@ The interface never talks to a database and never receives a stored password.
 | `src/features/history` | history screen and History tab |
 | `src/features/saved` | saved queries screen, preview and save dialog |
 | `src/features/diagram` | ER diagram: layout, screen and PNG drawing |
+| `src/features/backup` | backup and restore screen |
 | `src/features/table` | table editor: loaded rows, pending edits and review |
 | `src/theme` | CSS variables generated from `tokens.json` |
 | `src/i18n` | translations keyed by the English text |
@@ -101,6 +103,20 @@ Each statement of a script is sent with the extended protocol, which accepts one
 a script cannot slip a `COMMIT` past the splitter in `import.rs`. Destructive statements are
 found by `guard.rs`; the text that was confirmed is the text that runs.
 
+## Backup and restore
+
+`backup.rs` runs the user's `pg_dump` and `pg_restore` without a shell. Archives go through
+their standard output and input, so the tools get no file paths and an encrypted backup is
+never on disk in the clear. The database password is given in `PGPASSWORD`, which only the
+same user can read, unlike arguments; a password file would put it on disk. Inherited `PG*`
+variables are removed, so they cannot redirect the connection.
+
+The tools connect on their own, not through the app's session, so `restore` checks that the
+session can write and that a replacement was confirmed.
+
+`cargo test` runs the tools of the sample database's container through `dev/pg-tools`, so no
+client has to be installed and its version matches the server.
+
 ## Safety limits
 
 `guard.rs` warns about mistakes: it cannot see inside functions or `DO` blocks. Read-only
@@ -117,7 +133,8 @@ user's permissions are a real guarantee.
 `ssh.rs` opens one SSH connection per session. Every database connection, including the one
 that cancels a query, is a `direct-tcpip` channel handed to the driver as its socket, so no
 local port is opened. TLS still checks the certificate against the database's host name. The
-tunnel closes when the session is dropped.
+tunnel closes when the session is dropped. `pg_dump` and `pg_restore` cannot use these
+channels, so backup and restore refuse tunneled connections.
 
 ## Adding an engine
 

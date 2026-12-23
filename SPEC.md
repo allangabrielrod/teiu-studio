@@ -148,7 +148,9 @@ desktop may keep showing the default. The tray icon stays monochrome.
 The SSH tunnel signs in with a private key; its passphrase, which the design has no field for,
 goes to the system password store. The server's host key must be in the app's own
 `known_hosts` or in `~/.ssh/known_hosts`. An unknown key is recorded only after the user
-confirms its fingerprint, and a changed or revoked key is always refused. Errors say whether
+confirms its fingerprint, and a changed or revoked key is always refused. Backup and restore
+are not available on a tunneled connection, because `pg_dump` and `pg_restore` cannot use the
+tunnel. Errors say whether
 SSH or the database failed.
 
 Every engine has a name, an environment (**Development**, Staging or Production), a
@@ -433,12 +435,31 @@ File drop uses Tauri's drag-and-drop event, not HTML5 drop.
 
 ### Backup and restore (`Backup`)
 
-- **Back up now:** database, contents (schema and data, schema only, data only), folder
-  (`Documents/teiu studio/backups`), compression and password encryption.
-- **Schedule:** off, daily or weekly; keep the last 7, 30 or all. Runs only while teiu studio
-  and the computer are on.
-- **Backups:** when, database, type, size and check (verified, not verified, failed).
-- **Restore:** into a new database (default) or replacing the current one.
+**Partial**: no schedule or retention yet, and not tried in the native window.
+
+- **Back up now** (**Done**): database, contents (schema and data, schema only, data only),
+  folder (`Documents/teiu studio/backups`), compression and password encryption.
+  - The `pg_dump` and `pg_restore` installed by the user do the work, in the custom format. They
+    must be of the server's major version or newer; the closest one is used.
+  - They are searched in `PATH` and the usual install folders, since an app opened from the
+    Finder gets a minimal `PATH`. `TEIU_PG_BIN` names another folder.
+  - An encrypted backup is an [age](https://age-encryption.org) file (`.dump.age`), so the
+    `age` tool can also open it. The password is not kept.
+- **Schedule** (**Planned**): off, daily or weekly; keep the last 7, 30 or all. Runs only while
+  teiu studio and the computer are on.
+- **Backups** (**Done**): when, database, type, size and check. Each backup is read back with
+  `pg_restore` (verified, not verified or failed); a failed backup is listed without a file.
+  The list shows the backups of the current connection.
+- **Restore** (**Done**), from the list or **Restore from file…**: into a new database (default,
+  `[name]_restored`) or replacing an existing one, in one transaction.
+  - It needs a session that can write. Replacing is confirmed, in production by typing the
+    connection name.
+  - A new database is restored without owners and permissions, and is removed if the restore
+    fails.
+  - Replacing drops what the backup holds and creates it again. Objects created after the
+    backup are kept, and if one of them depends on a replaced object, nothing changes. A
+    data-only backup adds its rows.
+- After a confirmed destructive statement, the result offers **Open backups**.
 
 ### Command search (`Search`)
 
@@ -583,8 +604,7 @@ To decide before building the screen concerned:
 1. **Row limit:** decided. The design adds `LIMIT 100` to queries without one; the app does not
    change the SQL, and the setting only says how many rows of a result are kept. There is no
    "none".
-2. **Backup engine:** run `pg_dump` and `pg_restore`, which must be installed or bundled, or
-   write an exporter.
+2. **Backup engine:** decided: the `pg_dump` and `pg_restore` installed by the user.
 3. **Schedule:** Settings says backups run while teiu studio is open; the backup screen also
    shows a fixed time (02:00). A time picker is not designed.
 4. **Command search results** for engines without tables.

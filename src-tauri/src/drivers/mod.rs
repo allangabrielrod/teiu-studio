@@ -391,4 +391,12 @@ pub trait Session: Send + Sync {
     /// Imports rows or runs a script in one transaction of a session of its
     /// own. Nothing is kept if it fails or `cancel` becomes true first.
     async fn import(&self, data: &ImportData, cancel: watch::Receiver<bool>) -> Result<Imported>;
+    /// The server's major version, such as 17.
+    async fn server_version(&self) -> Result<u32>;
+    /// Whether writing is enabled.
+    fn writable(&self) -> bool;
+    /// Creates an empty database on the same server. Needs a writable session.
+    async fn create_database(&self, name: &str) -> Result<()>;
+    /// Drops a database, closing its sessions. Needs a writable session.
+    async fn drop_database(&self, name: &str) -> Result<()>;
 }

@@ -7,6 +7,7 @@ import { HistoryScreen } from "../features/history/HistoryScreen";
 import { TransferScreen } from "../features/transfer/TransferScreen";
 import { ObjectTree } from "../features/tree/ObjectTree";
 import { SavedScreen } from "../features/saved/SavedScreen";
+import { BackupScreen } from "../features/backup/BackupScreen";
 import { DiagramScreen } from "../features/diagram/DiagramScreen";
 import { TableScreen } from "../features/table/TableScreen";
 import { useApp, type ToolName } from "./store";
@@ -48,4 +49,5 @@ export const screens: Partial<Record<ToolName, ScreenEntry>> = {
   saved: { title: "Saved queries", component: SavedScreen },
   diagram: { title: "ER diagram", component: DiagramWorkspace },
   transfer: { title: "Import and export", component: TransferScreen },
+  backup: { title: "Backup and restore", component: BackupScreen },
 };

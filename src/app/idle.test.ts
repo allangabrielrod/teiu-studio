@@ -6,6 +6,7 @@ vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
 const { useApp } = await import("./store");
 const { useTables, emptyTable } = await import("../features/table/store");
 const { usePreferences, defaults } = await import("../features/settings/preferences");
+const { useBackup } = await import("../features/backup/backup");
 const { checkIdle, touch } = await import("./idle");
 
 const MINUTE = 60_000;
@@ -17,6 +18,7 @@ describe("idle disconnect", () => {
     useApp.setState({ connected: { a: true }, activeId: "a", runs: {}, plans: {}, disconnectIdle });
     useTables.setState({ tables: {} });
     usePreferences.setState({ values: defaults });
+    useBackup.setState({ runningOn: null });
     touch("a", 0);
   });
 
@@ -92,6 +94,17 @@ describe("idle disconnect", () => {
 
     // Act
     checkIdle(41 * MINUTE);
+
+    // Assert
+    expect(disconnectIdle).not.toHaveBeenCalled();
+  });
+
+  it("keeps a connection while its backup or restore runs", () => {
+    // Arrange
+    useBackup.setState({ runningOn: "a" });
+
+    // Act
+    checkIdle(30 * MINUTE);
 
     // Assert
     expect(disconnectIdle).not.toHaveBeenCalled();

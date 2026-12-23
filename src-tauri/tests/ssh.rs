@@ -765,3 +765,42 @@ async fn cancelling_an_import_stops_the_query_behind_the_tunnel() {
     // Assert
     assert!(!still_running(&session, &marker).await);
 }
+
+/// How many databases of the server carry `name`.
+async fn databases_named(session: &PgSession, name: &str) -> Option<String> {
+    let sql = format!("SELECT count(*) FROM pg_database WHERE datname = '{name}'");
+    first_cell(session, &sql).await.unwrap()
+}
+
+#[tokio::test]
+async fn creates_a_database_through_the_tunnel() {
+    // Arrange
+    let bastion = bastion().await;
+    let session = bastion.connect_trusted().await;
+    let name = format!("ssh_{}", uuid::Uuid::new_v4().simple());
+
+    // Act
+    let result = session.create_database(&name).await;
+
+    // Assert
+    let found = databases_named(&session, &name).await;
+    let _ = session.drop_database(&name).await;
+    result.unwrap();
+    assert_eq!(found, Some("1".into()));
+}
+
+#[tokio::test]
+async fn drops_a_database_through_the_tunnel() {
+    // Arrange
+    let bastion = bastion().await;
+    let session = bastion.connect_trusted().await;
+    let name = format!("ssh_{}", uuid::Uuid::new_v4().simple());
+    session.create_database(&name).await.unwrap();
+
+    // Act
+    let result = session.drop_database(&name).await;
+
+    // Assert
+    result.unwrap();
+    assert_eq!(databases_named(&session, &name).await, Some("0".into()));
+}

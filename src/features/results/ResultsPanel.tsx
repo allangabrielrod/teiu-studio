@@ -93,7 +93,19 @@ function Body({ run }: { run: Run | undefined }) {
     case "failed":
       return <Failure error={run.error!} />;
     case "done":
-      if (!run.columns) return <div className="state" role="status"><b>{t("{0} rows affected", run.affected)}</b></div>;
+      if (!run.columns) {
+        return (
+          <div className="state" role="status">
+            <b>{t("{0} rows affected", run.affected)}</b>
+            {run.destructive && (
+              <>
+                <span className="mu">{t("Restore from a backup if this was a mistake.")}</span>
+                <button className="btn" onClick={() => useApp.getState().show({ name: "backup" })}>{t("Open backups")}</button>
+              </>
+            )}
+          </div>
+        );
+      }
       if (run.rows.length === 0) {
         return <div className="state"><b>{t("0 rows")}</b><span className="mu">{t("The query ran, and no rows matched.")}</span></div>;
       }
