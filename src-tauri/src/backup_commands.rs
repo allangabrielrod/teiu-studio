@@ -87,10 +87,8 @@ pub async fn choose_backup_folder(
 #[tauri::command]
 pub async fn check_backup_tools(state: State<'_, AppState>, id: String) -> Result<()> {
     let server = state.session(&id).await?.server_version().await?;
-    let dirs = backup::system_dirs();
-    backup::tool("pg_dump", &dirs, server)?;
-    backup::tool("pg_restore", &dirs, server)?;
-    Ok(())
+    let profile = state.store.get(&id)?;
+    backup::check_tools(&profile, server, &backup::system_dirs())
 }
 
 #[tauri::command]

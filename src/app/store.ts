@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { api, toDbError, type DbError, type Profile, type Risk, type SavedQuery, type TableColumns } from "../ipc";
+import { api, toDbError, type DbError, type HostKey, type Profile, type Risk, type SavedQuery, type TableColumns } from "../ipc";
 import { translate, type Language } from "../i18n";
 import { applyEvent, startRun, type Run } from "../features/results/run";
 import { useTables, type OpenTable } from "../features/table/store";
@@ -66,6 +66,8 @@ interface State {
   notify(message: string): void;
   open(id: string): Promise<void>;
   useDatabase(database: string): Promise<void>;
+  /** Records a confirmed SSH host key and connects again. */
+  trustHostKey(id: string, hostKey: HostKey): Promise<void>;
   /** Shows a table, first switching to its database if needed. */
   openTable(table: OpenTable): Promise<void>;
   close(id: string): Promise<void>;
@@ -247,6 +249,16 @@ export const useApp = create<State>()((set, get) => {
       } finally {
         if (get().connecting === id) set({ connecting: null });
       }
+    },
+    async trustHostKey(id, hostKey) {
+      try {
+        await api.trustHostKey(hostKey);
+      } catch (error) {
+        report(error);
+        return;
+      }
+      await get().close(id);
+      await get().open(id);
     },
     async openTable(table) {
       const id = table.connectionId;

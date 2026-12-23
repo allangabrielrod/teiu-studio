@@ -20,6 +20,7 @@ async fn connect(environment: Environment, read_only: bool) -> PgSession {
         ssl: SslMode::Prefer,
         environment,
         read_only,
+        ssh: None,
     };
     PgSession::connect(profile, "teiu".into())
         .await

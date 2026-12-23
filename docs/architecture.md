@@ -4,6 +4,7 @@
 React (src/)  ──invoke──▶  commands.rs  ──▶  Session trait  ──▶  PostgreSQL
               ◀─Channel──                    (drivers/)
                            store.rs  ──▶  connections.json + system password store
+                           ssh.rs    ──▶  tunnel and host key verification
                            history.rs ─▶  history.json (passwords removed by redact.rs)
                            saved.rs ───▶  saved_queries.json, saved_folders.json
                            guard.rs  ──▶  destructive statement detection
@@ -126,6 +127,14 @@ user's permissions are a real guarantee.
 
 `Prefer` and `Require` encrypt without checking the certificate, as libpq does.
 `Verify full` checks it with the operating system's trust store.
+
+## SSH tunnel
+
+`ssh.rs` opens one SSH connection per session. Every database connection, including the one
+that cancels a query, is a `direct-tcpip` channel handed to the driver as its socket, so no
+local port is opened. TLS still checks the certificate against the database's host name. The
+tunnel closes when the session is dropped. `pg_dump` and `pg_restore` cannot use these
+channels, so backup and restore refuse tunneled connections.
 
 ## Adding an engine
 

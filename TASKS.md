@@ -28,6 +28,7 @@ Progress of teiu studio. `[x]` done, `[ ]` to do.
   tools when the app is opened from the Finder
 - [ ] Native window on macOS, including the position of the window buttons
 - [ ] TLS connections (`Require` and `Verify full`) against a server with TLS
+- [ ] SSH tunnel on Windows and Linux
 - [ ] The app running on Windows and Linux
 - [ ] The themed icon in the macOS dock, the Windows taskbar and Linux desktops
 
@@ -52,6 +53,7 @@ Progress of teiu studio. `[x]` done, `[ ]` to do.
 - [x] Format query
 - [x] Workspace gaps: column types in suggestions, connection hint, new tab shortcut
 - [x] Object browser remembers open nodes and the last database of each connection
+- [x] SSH tunnel for connections
 
 ## Phase 3 — More engines
 
@@ -76,5 +78,6 @@ Progress of teiu studio. `[x]` done, `[ ]` to do.
 
 ## Ideas and debts
 
-- [ ] SSH tunnel
+- [ ] Backup and restore through an SSH tunnel (needs a local forward for `pg_dump`)
+- [ ] SSH tunnel: `ssh-agent`, password sign-in, host certificates and a file picker for the key
 - [ ] Split the frontend bundle

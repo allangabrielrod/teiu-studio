@@ -15,6 +15,7 @@ use rustls_platform_verifier::BuilderVerifierExt;
 use tokio::sync::{Mutex, watch};
 use tokio_postgres::config::SslMode as PgSslMode;
 use tokio_postgres::error::{ErrorPosition, SqlState};
+use tokio_postgres::tls::MakeTlsConnect;
 use tokio_postgres::{CancelToken, Client, Config, SimpleQueryMessage};
 use tokio_postgres_rustls::MakeRustlsConnect;
 
@@ -25,10 +26,12 @@ use super::{
 };
 use super::{postgres_diagram, postgres_edit, postgres_profile, postgres_structure};
 use crate::import::{self, ImportData, Imported};
+use crate::ssh::{SshAccess, Tunnel};
 
 const ROWS_PER_EVENT: usize = 200;
 const MAX_CELL_CHARS: usize = 10_000;
 const ROWS_PER_INSERT: usize = 500;
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Encrypts without checking the server certificate. This is what libpq does for
 /// `sslmode=prefer` and `require`; `verify-full` uses the platform verifier.
@@ -128,6 +131,7 @@ pub(super) fn db_error(error: tokio_postgres::Error, sql: &str) -> DbError {
         detail: db.detail().map(str::to_owned),
         hint: db.hint().map(str::to_owned),
         line,
+        host_key: None,
     }
 }
 
@@ -196,6 +200,8 @@ pub struct PgSession {
     profile: Profile,
     password: String,
     tls: MakeRustlsConnect,
+    /// Carries every connection to the server, and closes with the session.
+    tunnel: Option<Tunnel>,
     /// The editor's session. It keeps transactions and settings between runs.
     query: Mutex<Client>,
     cancel: CancelToken,
@@ -212,9 +218,26 @@ pub struct PgSession {
 }
 
 impl PgSession {
+    /// Connects without any trusted SSH host, so a tunneled profile is refused
+    /// unless opened with [`PgSession::connect_with`].
     pub async fn connect(profile: Profile, password: String) -> Result<Self> {
+        Self::connect_with(profile, password, &SshAccess::default()).await
+    }
+
+    pub async fn connect_with(profile: Profile, password: String, ssh: &SshAccess) -> Result<Self> {
         let tls = tls_connector(profile.ssl)?;
-        let client = open(&profile, &password, &profile.database, &tls).await?;
+        let tunnel = match &profile.ssh {
+            Some(settings) => Some(Tunnel::open(settings, ssh).await?),
+            None => None,
+        };
+        let client = open(
+            &profile,
+            &password,
+            &profile.database,
+            &tls,
+            tunnel.as_ref(),
+        )
+        .await?;
         if profile.opens_read_only() {
             set_read_only(&client, true).await?;
         }
@@ -230,6 +253,7 @@ impl PgSession {
             profile,
             password,
             tls,
+            tunnel,
             query: Mutex::new(client),
             cancel,
             writable,
@@ -246,9 +270,32 @@ impl PgSession {
         if let Some(client) = clients.get(database).filter(|c| !c.is_closed()) {
             return Ok(client.clone());
         }
-        let client = Arc::new(open(&self.profile, &self.password, database, &self.tls).await?);
+        let client = Arc::new(self.open_session(database).await?);
         clients.insert(database.to_owned(), client.clone());
         Ok(client)
+    }
+
+    /// Another session of the same connection, through its tunnel if it has one.
+    async fn open_session(&self, database: &str) -> Result<Client> {
+        let tunnel = self.tunnel.as_ref();
+        open(&self.profile, &self.password, database, &self.tls, tunnel).await
+    }
+
+    /// Asks the server to stop what the session behind `token` is running. The
+    /// request takes the same road as the session, tunnel included.
+    async fn cancel_session(&self, token: &CancelToken) -> Result<()> {
+        let Some(tunnel) = &self.tunnel else {
+            return token
+                .cancel_query(self.tls.clone())
+                .await
+                .map_err(|e| db_error(e, ""));
+        };
+        let stream = tunnel.stream(&self.profile.host, self.profile.port).await?;
+        let tls = tls_for(&self.tls, &self.profile.host)?;
+        token
+            .cancel_query_raw(stream, tls)
+            .await
+            .map_err(|e| db_error(e, ""))
     }
 
     /// Runs a catalog query that returns one text column.
@@ -279,8 +326,7 @@ impl PgSession {
     /// Runs a command on a session of its own, outside any transaction.
     async fn on_server(&self, sql: &str) -> Result<()> {
         self.check_writable()?;
-        let database = &self.profile.database;
-        let client = open(&self.profile, &self.password, database, &self.tls).await?;
+        let client = self.open_session(&self.profile.database).await?;
         client
             .batch_execute(sql)
             .await
@@ -325,7 +371,7 @@ impl PgSession {
         if table.database != self.profile.database {
             return Err(DbError::other("This table belongs to another database"));
         }
-        open(&self.profile, &self.password, &table.database, &self.tls).await
+        self.open_session(&table.database).await
     }
 }
 
@@ -561,6 +607,7 @@ async fn open(
     password: &str,
     database: &str,
     tls: &MakeRustlsConnect,
+    tunnel: Option<&Tunnel>,
 ) -> Result<Client> {
     let mut config = Config::new();
     config
@@ -569,7 +616,7 @@ async fn open(
         .user(&profile.user)
         .dbname(database)
         .application_name("teiu studio")
-        .connect_timeout(Duration::from_secs(10))
+        .connect_timeout(CONNECT_TIMEOUT)
         .ssl_mode(match profile.ssl {
             SslMode::Off => PgSslMode::Disable,
             SslMode::Prefer => PgSslMode::Prefer,
@@ -578,16 +625,41 @@ async fn open(
     if !password.is_empty() {
         config.password(password);
     }
-    let (client, connection) = config.connect(tls.clone()).await.map_err(|e| {
+    let failed = |e| {
         let hint = connection_hint(&e);
         let mut error = db_error(e, "");
         error.kind = ErrorKind::Connection;
         error.hint.get_or_insert_with(|| hint.to_owned());
         error
-    })?;
-    // Ends when the client is dropped.
+    };
+    // The connection tasks end when their client is dropped.
+    let Some(tunnel) = tunnel else {
+        let (client, connection) = config.connect(tls.clone()).await.map_err(failed)?;
+        tokio::spawn(connection);
+        return Ok(client);
+    };
+    let stream = tunnel.stream(&profile.host, profile.port).await?;
+    // The certificate is checked against the database's name, not the tunnel's.
+    let tls = tls_for(tls, &profile.host)?;
+    let (client, connection) =
+        tokio::time::timeout(CONNECT_TIMEOUT, config.connect_raw(stream, tls))
+            .await
+            .map_err(|_| {
+                DbError::new(ErrorKind::Connection, "The database did not answer in time")
+            })?
+            .map_err(failed)?;
     tokio::spawn(connection);
     Ok(client)
+}
+
+type Stream = russh::ChannelStream<russh::client::Msg>;
+
+fn tls_for(
+    tls: &MakeRustlsConnect,
+    host: &str,
+) -> Result<<MakeRustlsConnect as MakeTlsConnect<Stream>>::TlsConnect> {
+    <MakeRustlsConnect as MakeTlsConnect<Stream>>::make_tls_connect(&mut tls.clone(), host)
+        .map_err(DbError::other)
 }
 
 /// A guard against mistakes, not a security boundary: a script can turn it off.
@@ -911,10 +983,7 @@ impl Session for PgSession {
 
     async fn cancel(&self) -> Result<()> {
         self.cancel_asked.store(true, Ordering::SeqCst);
-        self.cancel
-            .cancel_query(self.tls.clone())
-            .await
-            .map_err(|e| db_error(e, ""))
+        self.cancel_session(&self.cancel).await
     }
 
     async fn set_writable(&self, writable: bool) -> Result<()> {
@@ -1124,13 +1193,7 @@ impl Session for PgSession {
         mut cancel: watch::Receiver<bool>,
     ) -> Result<()> {
         // A session of its own: the editor's one may be busy or in a transaction.
-        let client = open(
-            &self.profile,
-            &self.password,
-            &self.profile.database,
-            &self.tls,
-        )
-        .await?;
+        let client = self.open_session(&self.profile.database).await?;
         let token = client.cancel_token();
         let sql = format!("SELECT * FROM {}", qualified_name(schema, table));
         let read = async {
@@ -1167,7 +1230,7 @@ impl Session for PgSession {
             biased;
             _ = asked_to_stop(&mut cancel) => {
                 // Without this the server would go on with the query.
-                let _ = token.cancel_query(self.tls.clone()).await;
+                let _ = self.cancel_session(&token).await;
                 Err(DbError::new(ErrorKind::Cancelled, "Export cancelled"))
             }
             result = read => result,
@@ -1190,13 +1253,7 @@ impl Session for PgSession {
         }
         // A session of its own, so a script cannot reach the editor's, and
         // dropping it rolls back whatever was not committed.
-        let client = open(
-            &self.profile,
-            &self.password,
-            &self.profile.database,
-            &self.tls,
-        )
-        .await?;
+        let client = self.open_session(&self.profile.database).await?;
         let token = client.cancel_token();
         let cancelled = || DbError::new(ErrorKind::Cancelled, "Import cancelled");
         let begin = "SET lock_timeout = '10s'; BEGIN";
@@ -1207,7 +1264,7 @@ impl Session for PgSession {
         let done = tokio::select! {
             biased;
             _ = asked_to_stop(&mut cancel) => {
-                let _ = token.cancel_query(self.tls.clone()).await;
+                let _ = self.cancel_session(&token).await;
                 return Err(cancelled());
             }
             result = import_in(&client, data) => result?,
@@ -1272,6 +1329,7 @@ mod tests {
             ssl: SslMode::Prefer,
             environment: Environment::Development,
             read_only: false,
+            ssh: None,
         }
     }
 

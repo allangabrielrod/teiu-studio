@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::*;
 use crate::drivers::QueryEvent;
+use crate::drivers::Ssh;
 use crate::drivers::postgres::PgSession;
 
 struct Temp(PathBuf);
@@ -35,6 +36,19 @@ fn profile() -> Profile {
         ssl: SslMode::Prefer,
         environment: Environment::Development,
         read_only: false,
+        ssh: None,
+    }
+}
+
+fn tunneled() -> Profile {
+    Profile {
+        ssh: Some(Ssh {
+            host: "bastion".into(),
+            port: 22,
+            user: "deploy".into(),
+            key_file: "~/.ssh/id_ed25519".into(),
+        }),
+        ..profile()
     }
 }
 
@@ -152,7 +166,7 @@ fn a_chosen_folder_replaces_the_search() {
 
 fn dump_command(profile: &Profile, password: &str) -> Command {
     let tool = tools(&[17]).remove(0);
-    connecting(&tool, profile, password, "shop_dev")
+    connecting(&tool, profile, password, "shop_dev").unwrap()
 }
 
 fn env_of(command: &Command, name: &str) -> Option<String> {
@@ -656,4 +670,75 @@ async fn a_password_that_a_tool_prints_is_hidden() {
 
     // Assert
     assert_eq!(result.unwrap().1, "bad ***");
+}
+
+#[test]
+fn builds_no_tool_command_for_a_tunneled_connection() {
+    // Arrange
+    let tool = tools(&[17]).remove(0);
+
+    // Act
+    let command = connecting(&tool, &tunneled(), "secret", "shop_dev");
+
+    // Assert
+    assert!(command.is_err());
+}
+
+#[test]
+fn says_that_a_tunneled_connection_cannot_be_backed_up_when_checking_tools() {
+    // Act
+    let result = check_tools(&tunneled(), 17, &[]);
+
+    // Assert
+    assert_eq!(
+        result.unwrap_err().message,
+        "Backup and restore are not available through an SSH tunnel"
+    );
+}
+
+#[tokio::test]
+async fn lists_no_backup_for_a_tunneled_connection() {
+    // Arrange
+    let session = connect("shop_dev").await;
+    let dir = Temp::new();
+    let backups = Backups::new(dir.0.clone(), dir.0.join("backups"));
+    let profile = tunneled();
+    let job = Job {
+        profile: &profile,
+        password: "teiu",
+        database: "shop_dev",
+        contents: Contents::Full,
+        compress: true,
+        encryption: None,
+    };
+
+    // Act
+    let result = back_up(&backups, &session, job, &container_tools(), not_cancelled()).await;
+
+    // Assert
+    assert_eq!((result.is_err(), backups.list().unwrap().len()), (true, 0));
+}
+
+#[tokio::test]
+async fn restores_nothing_for_a_tunneled_connection() {
+    // Arrange
+    let sandbox = Sandbox::new().await;
+    let backup = sandbox.back_up(None).await.unwrap();
+    let profile = tunneled();
+    let target = sandbox.copy();
+    let job = Restore {
+        profile: &profile,
+        password: "teiu",
+        file: Path::new(&backup.path),
+        encryption: None,
+        target: &target,
+    };
+
+    // Act
+    let result = restore(&sandbox.server, job, &container_tools(), not_cancelled()).await;
+
+    // Assert
+    let databases = sandbox.databases().await;
+    sandbox.drop_all().await;
+    assert_eq!((result.is_err(), databases), (true, 1));
 }

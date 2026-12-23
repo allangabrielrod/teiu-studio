@@ -10,6 +10,7 @@ pub mod import;
 mod json_file;
 mod redact;
 mod saved;
+pub mod ssh;
 mod store;
 
 use tauri::{DragDropEvent, Manager, WindowEvent};
@@ -31,7 +32,9 @@ pub fn run() {
                 documents.join("teiu studio").join("backups"),
             )));
             app.manage(saved::SavedQueries::new(dir.clone()));
-            app.manage(commands::AppState::new(store::Store::new(dir), history));
+            let known_hosts = dir.join("known_hosts");
+            let store = store::Store::new(dir);
+            app.manage(commands::AppState::new(store, history, known_hosts));
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -43,6 +46,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::list_connections,
             commands::test_connection,
+            commands::trust_host_key,
             commands::save_connection,
             commands::duplicate_connection,
             commands::delete_connection,

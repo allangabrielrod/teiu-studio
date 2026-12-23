@@ -20,6 +20,7 @@ fn profile() -> Profile {
         ssl: SslMode::Prefer,
         environment: Environment::Development,
         read_only: false,
+        ssh: None,
     }
 }
 
@@ -156,6 +157,7 @@ async fn production_blocks_writes_until_enabled() {
 async fn read_only_connections_cannot_be_made_writable() {
     let session = connect(Profile {
         read_only: true,
+        ssh: None,
         ..profile()
     })
     .await;
@@ -278,6 +280,7 @@ async fn explain_cannot_write_on_a_read_only_session() {
     // Arrange
     let session = connect(Profile {
         read_only: true,
+        ssh: None,
         ..profile()
     })
     .await;

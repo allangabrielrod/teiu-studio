@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useActive, useApp, useT } from "../../app/store";
 import type { DbError } from "../../ipc";
 import { walker } from "../../theme";
+import { ConnectionError } from "../connections/ConnectionError";
 import { ConnectionHistory } from "../history/ConnectionHistory";
 import { RunProfile } from "../profiler/RunProfile";
 import { canExport } from "../transfer/export";
@@ -65,11 +66,12 @@ function Body({ run }: { run: Run | undefined }) {
   if (failedToConnect) {
     return (
       <div className="state">
-        <div className="err" role="alert" style={{ maxWidth: 620 }}>
-          <b>{t("Could not connect to {0}", active.name)}</b>
-          <div className="mono" style={{ marginTop: 6 }}>{t(failedToConnect.message)}</div>
-          {failedToConnect.hint && <div style={{ marginTop: 6 }}>{t(failedToConnect.hint)}</div>}
-        </div>
+        <ConnectionError
+          title={t("Could not connect to {0}", active.name)}
+          error={failedToConnect}
+          tunneled={!!active.ssh}
+          onTrust={(key) => void useApp.getState().trustHostKey(active.id, key)}
+        />
         <div style={{ display: "flex", gap: 8 }}>
           <button className="btn pri" onClick={() => void useApp.getState().close(active.id).then(() => open(active.id))}>{t("Retry")}</button>
           <button className="btn" onClick={() => show({ name: "form", id: active.id })}>{t("Edit connection")}</button>

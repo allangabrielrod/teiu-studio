@@ -143,7 +143,15 @@ desktop may keep showing the default. The tray icon stays monochrome.
 
 ### New and edit connection
 
-**Partial**: PostgreSQL only, no SSH tunnel.
+**Partial**: PostgreSQL only.
+
+The SSH tunnel signs in with a private key; its passphrase, which the design has no field for,
+goes to the system password store. The server's host key must be in the app's own
+`known_hosts` or in `~/.ssh/known_hosts`. An unknown key is recorded only after the user
+confirms its fingerprint, and a changed or revoked key is always refused. Backup and restore
+are not available on a tunneled connection, because `pg_dump` and `pg_restore` cannot use the
+tunnel. Errors say whether
+SSH or the database failed.
 
 Every engine has a name, an environment (**Development**, Staging or Production), a
 read-only option and an SSH tunnel (host, port 22, user, private key file). Passwords go to
@@ -163,7 +171,7 @@ Actions: **Test connection** (success, or the address that did not answer and wh
 **Save and connect**, **Cancel**.
 
 Editing keeps the engine fixed. An empty password keeps the stored one. A stored password is
-only reused for the host, port and user it was saved for.
+only reused for the host, port, user and SSH tunnel (host, port, user) it was saved for.
 
 ### Connection menu
 
@@ -571,7 +579,7 @@ access. Passwords and connection settings are never exposed.
 **Done** for what exists.
 
 - Connections are a JSON file in the app's data folder, without passwords.
-- Passwords live only in the macOS Keychain, Windows Credential Manager or the Linux keyring.
+- Passwords and SSH key passphrases live only in the macOS Keychain, Windows Credential Manager or the Linux keyring.
   They are never written to files, logs or error messages, and never sent back to the
   interface.
 - Only the Rust side talks to databases; the interface calls it through `src/ipc`.

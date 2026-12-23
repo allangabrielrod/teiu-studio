@@ -55,3 +55,4 @@ All notable changes are listed here. The format follows
 - Export of query results and tables as CSV, JSON or SQL inserts.
 - Import of CSV and JSON files into a table, and of SQL files, in one transaction, by file
   dialog or drag and drop.
+- SSH tunnel for connections, signing in with a private key, with host key verification.
