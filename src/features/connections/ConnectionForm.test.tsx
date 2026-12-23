@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from "react";
-import { createRoot } from "react-dom/client";
-import { expect, it, vi } from "vitest";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, expect, it, vi } from "vitest";
 
 const error = { kind: "connection", message: "db error", detail: null, hint: "Check the database name.", line: null };
 vi.mock("../../ipc", () => ({ api: { testConnection: async () => Promise.reject(error) }, toDbError: (e: unknown) => e }));
@@ -10,9 +10,20 @@ vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 
 const { ConnectionForm } = await import("./ConnectionForm");
 
+const roots: Root[] = [];
+const mount = (host: Element) => {
+  const root = createRoot(host);
+  roots.push(root);
+  return root;
+};
+afterEach(() => {
+  act(() => roots.splice(0).forEach((root) => root.unmount()));
+  document.body.innerHTML = "";
+});
+
 it("shows what to check when the connection test fails", async () => {
   // Arrange
-  const root = createRoot(document.body);
+  const root = mount(document.body);
   await act(async () => root.render(<ConnectionForm id={null} />));
   const form = document.querySelector("form")!;
   form.reportValidity = () => true;

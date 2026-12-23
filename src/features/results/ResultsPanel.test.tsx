@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from "react";
-import { createRoot } from "react-dom/client";
-import { expect, it, vi } from "vitest";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, expect, it, vi } from "vitest";
 
 vi.mock("../../ipc", () => ({ api: {}, toDbError: (e: unknown) => ({ kind: "other", message: String(e) }) }));
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
@@ -10,6 +10,17 @@ vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 const { useApp } = await import("../../app/store");
 const { ResultsPanel } = await import("./ResultsPanel");
 const { startRun } = await import("./run");
+
+const roots: Root[] = [];
+const mount = (host: Element) => {
+  const root = createRoot(host);
+  roots.push(root);
+  return root;
+};
+afterEach(() => {
+  act(() => roots.splice(0).forEach((root) => root.unmount()));
+  document.body.innerHTML = "";
+});
 
 it("shows the timing of the last run in the Profile tab", async () => {
   // Arrange
@@ -21,7 +32,7 @@ it("shows the timing of the last run in the Profile tab", async () => {
     runs: { [tabId]: { ...startRun(1, "a", "SELECT 1", 0), status: "done", elapsedMs: 25, firstMs: 12 } },
   });
   const host = document.body.appendChild(document.createElement("div"));
-  await act(async () => createRoot(host).render(<ResultsPanel mode="split" setMode={() => {}} />));
+  await act(async () => mount(host).render(<ResultsPanel mode="split" setMode={() => {}} />));
 
   // Act
   await act(async () => [...host.querySelectorAll("button")].find((b) => b.textContent === "Profile")!.click());
@@ -38,7 +49,7 @@ it("shows what to check under a failed connection", async () => {
     connectError: { kind: "connection", message: "db error", detail: null, hint: "Check the host name.", line: null },
     language: "pt-BR",
   });
-  const root = createRoot(document.body);
+  const root = mount(document.body);
 
   // Act
   await act(async () => root.render(<ResultsPanel mode="split" setMode={() => {}} />));
@@ -51,7 +62,7 @@ async function renderAffected(destructive: boolean) {
   const run = { ...startRun(1, "a", "DELETE FROM t", 0), status: "done" as const, affected: 3, destructive };
   useApp.setState({ activeId: "a", connected: { a: true }, connectError: null, tabId: 1, runs: { 1: run }, language: "en-US" });
   const host = document.body.appendChild(document.createElement("div"));
-  await act(async () => createRoot(host).render(<ResultsPanel mode="split" setMode={() => {}} />));
+  await act(async () => mount(host).render(<ResultsPanel mode="split" setMode={() => {}} />));
   return host;
 }
 
@@ -95,7 +106,7 @@ it("says when the query timeout cancelled a query", async () => {
     language: "en-US",
   });
   const host = document.createElement("div");
-  const root = createRoot(host);
+  const root = mount(host);
 
   // Act
   await act(async () => root.render(<ResultsPanel mode="split" setMode={() => {}} />));

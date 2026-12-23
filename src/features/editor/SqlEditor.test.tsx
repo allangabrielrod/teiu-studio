@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { CompletionContext, currentCompletions, startCompletion, type CompletionSource } from "@codemirror/autocomplete";
+import { CompletionContext, currentCompletions, startCompletion, type CompletionSource, completionStatus } from "@codemirror/autocomplete";
 import { undo } from "@codemirror/commands";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
@@ -63,6 +63,7 @@ describe("SqlEditor", () => {
     root = createRoot(host);
   });
   afterEach(() => {
+    vi.useRealTimers();
     act(() => root.unmount());
     host.remove();
   });
@@ -101,8 +102,8 @@ describe("SqlEditor", () => {
     await type("select orders.tot");
     startCompletion(view.current!);
     await vi.waitFor(() => expect(currentCompletions(view.current!.state)).not.toHaveLength(0));
-    // Suggestions cannot be accepted the instant they appear.
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    // Suggestions cannot be accepted the instant they appear, so move the clock on.
+    vi.setSystemTime(Date.now() + 1000);
 
     // Act
     await act(async () => void view.current!.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", code: "Tab", keyCode: 9, bubbles: true })));
@@ -144,9 +145,8 @@ describe("SqlEditor", () => {
     await type("select orders.tot");
 
     // Assert
-    // Suggestions would have appeared within this time.
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    expect(currentCompletions(view.current!.state)).toHaveLength(0);
+    // Typing starts a completion at once, or never.
+    expect(completionStatus(view.current!.state)).toBeNull();
   });
 
   it("still suggests on request when autocomplete is off", async () => {

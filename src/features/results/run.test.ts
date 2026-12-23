@@ -32,9 +32,13 @@ describe("applyEvent", () => {
   });
 
   it("shows only the last result set of a script", () => {
-    let run = applyEvent(start, { type: "columns", names: ["a"] });
-    run = applyEvent(run, { type: "rows", rows: [["1"]] });
-    run = applyEvent(run, { type: "columns", names: ["b"] });
+    // Arrange
+    const first = applyEvent(applyEvent(start, { type: "columns", names: ["a"] }), { type: "rows", rows: [["1"]] });
+
+    // Act
+    const run = applyEvent(first, { type: "columns", names: ["b"] });
+
+    // Assert
     expect(run).toMatchObject({ columns: ["b"], rows: [] });
   });
 });
@@ -54,6 +58,10 @@ describe("applyEvent with a cut value", () => {
 
 describe("columnWidths", () => {
   it("stays within bounds", () => {
-    expect(columnWidths(["id", "note"], [["1", "x".repeat(500)]])).toEqual([70, 420]);
+    // Act
+    const widths = columnWidths(["id", "note"], [["1", "x".repeat(500)]]);
+
+    // Assert
+    expect(widths).toEqual([70, 420]);
   });
 });

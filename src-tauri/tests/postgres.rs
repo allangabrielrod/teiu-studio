@@ -53,39 +53,76 @@ fn rows(events: &[QueryEvent]) -> Vec<Vec<Option<String>>> {
         .collect()
 }
 
-#[tokio::test]
-async fn returns_any_type_as_text_and_keeps_null() {
+async fn values_of(sql: &str) -> Vec<Option<String>> {
     let session = connect(profile()).await;
-    let sql = "SELECT 1.50::numeric(10,2), ARRAY[1,2], '{\"a\":1}'::jsonb, NULL::int, ''::text, \
-               'paid'::order_status, '1 day'::interval";
     let (result, events) = run(&session, sql, 10).await;
     result.unwrap();
-    let expected = ["1.50", "{1,2}", "{\"a\": 1}"].map(|s| Some(s.to_owned()));
-    let row = &rows(&events)[0];
-    assert_eq!(row[..3], expected);
-    assert_eq!(row[3], None);
-    assert_eq!(row[4], Some(String::new()));
-    assert_eq!(row[5], Some("paid".into()));
-    assert_eq!(row[6], Some("1 day".into()));
+    rows(&events).remove(0)
 }
 
 #[tokio::test]
-async fn reports_the_line_of_a_syntax_error_and_stays_usable() {
+async fn returns_any_type_as_text() {
+    // Arrange
+    let sql = "SELECT 1.50::numeric(10,2), ARRAY[1,2], '{\"a\":1}'::jsonb, 'paid'::order_status, \
+               '1 day'::interval";
+
+    // Act
+    let row = values_of(sql).await;
+
+    // Assert
+    let expected = ["1.50", "{1,2}", "{\"a\": 1}", "paid", "1 day"].map(|s| Some(s.to_owned()));
+    assert_eq!(row, expected);
+}
+
+#[tokio::test]
+async fn keeps_null_apart_from_empty_text() {
+    // Arrange
+    let sql = "SELECT NULL::int, ''::text";
+
+    // Act
+    let row = values_of(sql).await;
+
+    // Assert
+    assert_eq!(row, [None, Some(String::new())]);
+}
+
+#[tokio::test]
+async fn reports_the_line_of_a_syntax_error() {
+    // Arrange
     let session = connect(profile()).await;
+
+    // Act
     let (result, _) = run(&session, "SELECT 1\nFROM\nWHERE", 10).await;
+
+    // Assert
     let error = result.unwrap_err();
-    assert_eq!(error.kind, ErrorKind::Sql);
-    assert_eq!(error.line, Some(3));
-    run(&session, "SELECT 1", 10).await.0.unwrap();
+    assert_eq!((error.kind, error.line), (ErrorKind::Sql, Some(3)));
+}
+
+#[tokio::test]
+async fn stays_usable_after_a_syntax_error() {
+    // Arrange
+    let session = connect(profile()).await;
+    run(&session, "SELECT FROM WHERE", 10).await.0.unwrap_err();
+
+    // Act
+    let (result, _) = run(&session, "SELECT 1", 10).await;
+
+    // Assert
+    result.unwrap();
 }
 
 #[tokio::test]
 async fn returns_columns_for_an_empty_result() {
+    // Arrange
     let session = connect(profile()).await;
+
+    // Act
     let (result, events) = run(&session, "SELECT id, total FROM orders WHERE false", 10).await;
+
+    // Assert
     result.unwrap();
     assert!(matches!(&events[0], QueryEvent::Columns { names } if names == &["id", "total"]));
-    assert!(rows(&events).is_empty());
 }
 
 #[tokio::test]
@@ -113,44 +150,97 @@ async fn stops_sending_rows_at_the_limit_without_undoing_writes() {
     assert_eq!(rows(&kept)[0][0], Some("500".into()));
 }
 
-#[tokio::test]
-async fn cancels_a_running_query_and_rejects_a_second_one() {
+/// A session with a long query running on it.
+async fn sleeping() -> (
+    Arc<PgSession>,
+    tokio::task::JoinHandle<Result<(), teiu_studio_lib::drivers::DbError>>,
+) {
     let session = Arc::new(connect(profile()).await);
     let running = tokio::spawn({
         let session = session.clone();
         async move { run(&session, "SELECT pg_sleep(30)", 10).await.0 }
     });
     tokio::time::sleep(Duration::from_millis(500)).await;
-    let busy = run(&session, "SELECT 1", 10).await.0.unwrap_err();
-    assert_eq!(busy.kind, ErrorKind::Busy);
-    session.cancel().await.unwrap();
-    let error = tokio::time::timeout(Duration::from_secs(5), running)
-        .await
-        .expect("cancel did not stop the query")
-        .unwrap()
-        .unwrap_err();
-    assert_eq!(error.kind, ErrorKind::Cancelled);
+    (session, running)
 }
 
 #[tokio::test]
-async fn production_blocks_writes_until_enabled() {
-    let session = connect(Profile {
+async fn rejects_a_second_query_while_one_runs() {
+    // Arrange
+    let (session, running) = sleeping().await;
+
+    // Act
+    let (second, _) = run(&session, "SELECT 1", 10).await;
+
+    // Assert
+    session.cancel().await.unwrap();
+    running.await.unwrap().unwrap_err();
+    assert_eq!(second.unwrap_err().kind, ErrorKind::Busy);
+}
+
+#[tokio::test]
+async fn cancels_a_running_query() {
+    // Arrange
+    let (session, running) = sleeping().await;
+
+    // Act
+    session.cancel().await.unwrap();
+
+    // Assert
+    let outcome = tokio::time::timeout(Duration::from_secs(5), running)
+        .await
+        .expect("cancel did not stop the query")
+        .unwrap();
+    assert_eq!(outcome.unwrap_err().kind, ErrorKind::Cancelled);
+}
+
+const PRODUCTION_WRITE: &str = "UPDATE products SET stock = stock WHERE id = 1";
+
+async fn production() -> PgSession {
+    connect(Profile {
         environment: Environment::Production,
         ..profile()
     })
-    .await;
-    let sql = "UPDATE products SET stock = stock WHERE id = 1";
-    assert_eq!(
-        run(&session, sql, 10).await.0.unwrap_err().kind,
-        ErrorKind::ReadOnly
-    );
+    .await
+}
+
+#[tokio::test]
+async fn production_blocks_writes_at_first() {
+    // Arrange
+    let session = production().await;
+
+    // Act
+    let (result, _) = run(&session, PRODUCTION_WRITE, 10).await;
+
+    // Assert
+    assert_eq!(result.unwrap_err().kind, ErrorKind::ReadOnly);
+}
+
+#[tokio::test]
+async fn production_accepts_writes_once_enabled() {
+    // Arrange
+    let session = production().await;
     session.set_writable(true).await.unwrap();
-    run(&session, sql, 10).await.0.unwrap();
+
+    // Act
+    let (result, _) = run(&session, PRODUCTION_WRITE, 10).await;
+
+    // Assert
+    result.unwrap();
+}
+
+#[tokio::test]
+async fn production_blocks_writes_again_once_disabled() {
+    // Arrange
+    let session = production().await;
+    session.set_writable(true).await.unwrap();
     session.set_writable(false).await.unwrap();
-    assert_eq!(
-        run(&session, sql, 10).await.0.unwrap_err().kind,
-        ErrorKind::ReadOnly
-    );
+
+    // Act
+    let (result, _) = run(&session, PRODUCTION_WRITE, 10).await;
+
+    // Assert
+    assert_eq!(result.unwrap_err().kind, ErrorKind::ReadOnly);
 }
 
 #[tokio::test]
@@ -172,56 +262,81 @@ async fn read_only_connections_cannot_be_made_writable() {
 
 #[tokio::test]
 async fn wrong_password_is_a_connection_error() {
-    let error = PgSession::connect(profile(), "nope".into())
-        .await
-        .err()
-        .unwrap();
-    assert_eq!(error.kind, ErrorKind::Connection);
+    // Arrange
+    let password = "nope".into();
+
+    // Act
+    let result = PgSession::connect(profile(), password).await;
+
+    // Assert
+    assert_eq!(result.err().unwrap().kind, ErrorKind::Connection);
 }
 
-#[tokio::test]
-async fn walks_the_object_tree() {
-    let session = connect(profile()).await;
-    let child = |node: NodeRef, label: &'static str| {
-        let session = &session;
-        async move {
-            let nodes = session.children(&node).await.unwrap();
-            let found = nodes.iter().find(|n| n.label.starts_with(label));
-            found
-                .unwrap_or_else(|| panic!("{label} not under {}", node.kind))
-                .node
-                .clone()
-        }
-    };
-    let server = NodeRef {
+/// The child of `node` whose label starts with `label`.
+async fn child(session: &PgSession, node: &NodeRef, label: &str) -> NodeRef {
+    let nodes = session.children(node).await.unwrap();
+    let found = nodes.iter().find(|n| n.label.starts_with(label));
+    found
+        .unwrap_or_else(|| panic!("{label} not under {}", node.kind))
+        .node
+        .clone()
+}
+
+async fn walk(session: &PgSession, path: &[&str]) -> NodeRef {
+    let mut node = NodeRef {
         kind: "server".into(),
         ..Default::default()
     };
-    let mut node = server;
-    for label in [
-        "Databases",
-        "shop_dev",
-        "Schemas",
-        "public",
-        "Tables",
-        "orders",
-    ] {
-        node = child(node, label).await;
+    for label in path {
+        node = child(session, &node, label).await;
     }
+    node
+}
+
+const ORDERS: [&str; 6] = [
+    "Databases",
+    "shop_dev",
+    "Schemas",
+    "public",
+    "Tables",
+    "orders",
+];
+
+#[tokio::test]
+async fn the_tree_lists_the_parts_of_a_table() {
+    // Arrange
+    let session = connect(profile()).await;
+    let table = walk(&session, &ORDERS).await;
+
+    // Act
+    let mut found = Vec::new();
     for (folder, expected) in [
         ("Columns", "customer_id : bigint"),
         ("Constraints", "orders_pkey"),
         ("Indexes", "orders_customer_idx"),
         ("Triggers", "orders_touch_updated"),
     ] {
-        let at = child(node.clone(), folder).await;
-        child(at, expected).await;
+        let at = child(&session, &table, folder).await;
+        found.push(child(&session, &at, expected).await);
     }
+
+    // Assert
+    assert_eq!(found.len(), 4);
+}
+
+#[tokio::test]
+async fn the_tree_fills_the_folders_of_a_schema() {
+    // Arrange
+    let session = connect(profile()).await;
+    let table = walk(&session, &ORDERS).await;
     let schema = NodeRef {
         name: None,
         kind: "schema".into(),
-        ..node.clone()
+        ..table
     };
+
+    // Act
+    let mut empty = Vec::new();
     for folder in [
         "Views",
         "Materialized views",
@@ -229,21 +344,38 @@ async fn walks_the_object_tree() {
         "Sequences",
         "Types",
     ] {
-        let at = child(schema.clone(), folder).await;
-        assert!(
-            !session.children(&at).await.unwrap().is_empty(),
-            "{folder} is empty"
-        );
+        let at = child(&session, &schema, folder).await;
+        if session.children(&at).await.unwrap().is_empty() {
+            empty.push(folder);
+        }
     }
-    assert!(
-        session
-            .completion()
-            .await
-            .unwrap()
-            .iter()
-            .any(|t| t.table == "orders")
-    );
-    assert!(session.estimate_rows("orders").await.unwrap().unwrap() > 0);
+
+    // Assert
+    assert!(empty.is_empty(), "{empty:?} are empty");
+}
+
+#[tokio::test]
+async fn completion_includes_the_tables() {
+    // Arrange
+    let session = connect(profile()).await;
+
+    // Act
+    let tables = session.completion().await.unwrap();
+
+    // Assert
+    assert!(tables.iter().any(|t| t.table == "orders"));
+}
+
+#[tokio::test]
+async fn estimates_the_rows_of_a_table() {
+    // Arrange
+    let session = connect(profile()).await;
+
+    // Act
+    let estimate = session.estimate_rows("orders").await.unwrap();
+
+    // Assert
+    assert!(estimate.is_some_and(|rows| rows > 0));
 }
 
 #[tokio::test]

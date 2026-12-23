@@ -127,7 +127,7 @@ mod tests {
 
     /// A new database with the extension, or `None` on a server that did not
     /// load the library. CI must load it, so there that is a failure.
-    async fn database(name: &str) -> Option<String> {
+    async fn database(name: &str) -> String {
         let admin = connect("postgres").await;
         let mut loaded = false;
         admin
@@ -140,18 +140,14 @@ mod tests {
             })
             .await
             .unwrap();
-        if !loaded {
-            assert!(
-                std::env::var_os("CI").is_none(),
-                "the test server must load pg_stat_statements"
-            );
-            eprintln!("NOT RUN: restart the dev database to load pg_stat_statements");
-            return None;
-        }
+        assert!(
+            loaded,
+            "the test server must load pg_stat_statements: recreate the dev database"
+        );
         let name = format!("teiu_profiler_{name}_{}", std::process::id());
         run(&admin, &format!("CREATE DATABASE {name}")).await;
         run(&connect(&name).await, "CREATE EXTENSION pg_stat_statements").await;
-        Some(name)
+        name
     }
 
     async fn drop_database(name: &str) {
@@ -220,9 +216,7 @@ mod tests {
     #[tokio::test]
     async fn counts_every_run_of_a_statement() {
         // Arrange
-        let Some(name) = database("counts").await else {
-            return;
-        };
+        let name = database("counts").await;
         let session = connect(&name).await;
         run(&session, "SELECT 1 AS counted").await;
         run(&session, "SELECT 2 AS counted").await;
@@ -239,9 +233,7 @@ mod tests {
     #[tokio::test]
     async fn leaves_its_own_statements_out() {
         // Arrange
-        let Some(name) = database("own").await else {
-            return;
-        };
+        let name = database("own").await;
         let session = connect(&name).await;
         statements(&session).await;
 
@@ -256,9 +248,7 @@ mod tests {
     #[tokio::test]
     async fn reports_only_statements_of_the_current_database() {
         // Arrange
-        let Some(name) = database("scoped").await else {
-            return;
-        };
+        let name = database("scoped").await;
         run(&connect("postgres").await, "SELECT 1 AS elsewhere").await;
         let session = connect(&name).await;
 
@@ -273,9 +263,7 @@ mod tests {
     #[tokio::test]
     async fn reports_the_connections_in_use() {
         // Arrange
-        let Some(name) = database("connections").await else {
-            return;
-        };
+        let name = database("connections").await;
         let session = connect(&name).await;
 
         // Act

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from "react";
-import { createRoot } from "react-dom/client";
-import { describe, expect, it, vi } from "vitest";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
   tableRows: vi.fn(() => new Promise(() => {})),
@@ -17,13 +17,24 @@ const { TableScreen } = await import("./TableScreen");
 
 const table = { connectionId: "a", database: "shop_dev", schema: "public", name: "orders" };
 
+const roots: Root[] = [];
+const mount = (host: Element) => {
+  const root = createRoot(host);
+  roots.push(root);
+  return root;
+};
+afterEach(() => {
+  act(() => roots.splice(0).forEach((root) => root.unmount()));
+  document.body.innerHTML = "";
+});
+
 describe("TableScreen", () => {
   it("shows the structure when its tab is chosen", async () => {
     // Arrange
     useApp.setState({ connected: { a: true }, databases: { a: "shop_dev" } });
     const host = document.createElement("div");
     document.body.append(host);
-    await act(async () => createRoot(host).render(<TableScreen table={table} />));
+    await act(async () => mount(host).render(<TableScreen table={table} />));
     const tab = [...host.querySelectorAll("button")].find((b) => b.textContent === "Structure")!;
 
     // Act
@@ -38,7 +49,7 @@ describe("TableScreen", () => {
     useApp.setState({ connected: { a: true }, databases: { a: "shop_dev" } });
     const host = document.createElement("div");
     document.body.append(host);
-    await act(async () => createRoot(host).render(<TableScreen table={table} />));
+    await act(async () => mount(host).render(<TableScreen table={table} />));
     const tab = [...host.querySelectorAll("button")].find((b) => b.textContent === "Diagram")!;
 
     // Act

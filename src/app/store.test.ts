@@ -23,16 +23,47 @@ describe("useDatabase", () => {
     useApp.setState({ activeId: "a", connected: { a: true }, writable: { a: true }, databases: {}, runs: {}, connecting: null });
   });
 
-  it("opens a session on the picked database and drops write access", async () => {
+  it("opens a session on the picked database", async () => {
+    // Arrange
     connect.mockResolvedValue(undefined);
+
+    // Act
     await useApp.getState().useDatabase("other");
+
+    // Assert
     expect(connect).toHaveBeenCalledWith("a", "other");
-    expect(useApp.getState()).toMatchObject({ databases: { a: "other" }, connected: { a: true }, writable: {} });
+  });
+
+  it("remembers the picked database of the connection", async () => {
+    // Arrange
+    connect.mockResolvedValue(undefined);
+
+    // Act
+    await useApp.getState().useDatabase("other");
+
+    // Assert
+    expect(useApp.getState().databases).toEqual({ a: "other" });
+  });
+
+  it("drops write access on the picked database", async () => {
+    // Arrange
+    connect.mockResolvedValue(undefined);
+
+    // Act
+    await useApp.getState().useDatabase("other");
+
+    // Assert
+    expect(useApp.getState().writable).toEqual({});
   });
 
   it("keeps the current database when the new one cannot be opened", async () => {
+    // Arrange
     connect.mockRejectedValue("denied");
+
+    // Act
     await useApp.getState().useDatabase("other");
+
+    // Assert
     expect(useApp.getState()).toMatchObject({ databases: {}, connected: { a: true }, writable: { a: true }, connecting: null });
   });
 });

@@ -2,13 +2,37 @@ import { describe, expect, it } from "vitest";
 import { themeCss, themes } from ".";
 
 describe("themeCss", () => {
-  const rules = themeCss().split("\n");
-  it("has one complete rule per theme", () => {
+  const rule = (id: string) => themeCss().split("\n").find((r) => r.startsWith(`.t-${id}{`));
+
+  it("has one rule per theme", () => {
+    // Act
+    const rules = themeCss().split("\n");
+
+    // Assert
     expect(rules).toHaveLength(themes.length);
-    for (const rule of rules) expect(rule).not.toContain("undefined");
   });
-  it("sets the color scheme from the background", () => {
-    expect(rules.find((r) => r.startsWith(".t-teiu{"))).toContain("color-scheme:dark");
-    expect(rules.find((r) => r.startsWith(".t-teiu-light{"))).toContain("color-scheme:light");
+
+  it("gives every color of every rule a value", () => {
+    // Act
+    const css = themeCss();
+
+    // Assert
+    expect(css).not.toContain("undefined");
+  });
+
+  it("sets a dark color scheme for a dark background", () => {
+    // Act
+    const dark = rule("teiu");
+
+    // Assert
+    expect(dark).toContain("color-scheme:dark");
+  });
+
+  it("sets a light color scheme for a light background", () => {
+    // Act
+    const light = rule("teiu-light");
+
+    // Assert
+    expect(light).toContain("color-scheme:light");
   });
 });
