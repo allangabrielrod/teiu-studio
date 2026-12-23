@@ -155,16 +155,19 @@ async fn production_blocks_writes_until_enabled() {
 
 #[tokio::test]
 async fn read_only_connections_cannot_be_made_writable() {
+    // Arrange
     let session = connect(Profile {
         read_only: true,
         ssh: None,
         ..profile()
     })
     .await;
-    assert_eq!(
-        session.set_writable(true).await.unwrap_err().kind,
-        ErrorKind::ReadOnly
-    );
+
+    // Act
+    let result = session.set_writable(true).await;
+
+    // Assert
+    assert_eq!(result.unwrap_err().kind, ErrorKind::ReadOnly);
 }
 
 #[tokio::test]
