@@ -1,11 +1,19 @@
 import { useEffect } from "react";
 import { ConnectionForm } from "../features/connections/ConnectionForm";
 import { DeleteDialog } from "../features/connections/DeleteDialog";
+import { useTableTitle } from "../features/table/TableScreen";
 import { Welcome } from "../features/connections/Welcome";
-import { Workspace } from "../features/editor/Workspace";
-import { ObjectTree } from "../features/tree/ObjectTree";
+import { HomeScreen } from "../features/home/HomeScreen";
+import { SaveDialog } from "../features/saved/SaveDialog";
+import { CommandSearch } from "../features/search/CommandSearch";
 import { Rail, StatusBar, TopBar } from "./Chrome";
+import { useIdleDisconnect } from "./idle";
+import { useScheduledBackups } from "../features/backup/schedule";
+import { isMac } from "./platform";
+import { screens } from "./screens";
+import { opensNewTab, opensSearch, opensSettings, savesQuery } from "./shortcuts";
 import { useApp, useT } from "./store";
+import { showThemeIcon } from "../theme/appIcon";
 import { TitleBar } from "./TitleBar";
 
 export function App() {
@@ -13,7 +21,32 @@ export function App() {
   const { loaded, load, theme, screen, connections, toast, language } = useApp();
 
   useEffect(() => void load(), [load]);
+  useIdleDisconnect();
+  useScheduledBackups(loaded);
   useEffect(() => void (document.documentElement.lang = language), [language]);
+  useEffect(() => void showThemeIcon(theme), [theme]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!opensSearch(e)) return;
+      // Captured first, so the editor never sees it.
+      e.preventDefault();
+      e.stopPropagation();
+      // Every dialog and waiting overlay has a veil; the search never opens behind one.
+      const { loaded, searching, setSearching } = useApp.getState();
+      if (loaded && !searching && !document.querySelector(".veil")) setSearching(true);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!opensSettings(e)) return;
+      e.preventDefault();
+      useApp.getState().show({ name: "settings" });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   useEffect(() => {
     // Replace the webview's context menu, keeping it where text is edited.
     const block = (e: MouseEvent) => {
@@ -23,16 +56,62 @@ export function App() {
     return () => window.removeEventListener("contextmenu", block);
   }, []);
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!opensNewTab(e)) return;
+      const { connections, screen, deleting, newTab, show } = useApp.getState();
+      if (connections.length === 0 || screen.name === "form" || deleting) return;
+      e.preventDefault();
+      newTab();
+      show({ name: "workspace" });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  useEffect(() => {
+    const explain = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== "e" || e.shiftKey || e.altKey || !(isMac ? e.metaKey : e.ctrlKey)) return;
+      const { activeId, screen, deleting, saving, show } = useApp.getState();
+      if (!activeId || screen.name === "form" || deleting || saving) return;
+      e.preventDefault();
+      show({ name: "plan" });
+    };
+    window.addEventListener("keydown", explain);
+    return () => window.removeEventListener("keydown", explain);
+  }, []);
+
+  useEffect(() => {
+    const save = (e: KeyboardEvent) => {
+      if (!savesQuery(e)) return;
+      // The webview would otherwise offer to save the page.
+      e.preventDefault();
+      const { connections, screen, deleting, askSave } = useApp.getState();
+      if (connections.length > 0 && screen.name === "workspace" && !deleting) askSave(true);
+    };
+    window.addEventListener("keydown", save);
+    return () => window.removeEventListener("keydown", save);
+  }, []);
+
+  const tableTitle = useTableTitle(screen.name === "table" ? screen.table : null);
+
   if (!loaded) return <div className={`app t-${theme}`} />;
 
-  const welcome = connections.length === 0 && screen.name === "workspace";
-  const title = welcome ? "teiu studio" : `${t(screen.name === "form" ? (screen.id ? "Edit connection" : "New connection") : "SQL workspace")} — teiu studio`;
+  // Without connections there is no home to go back to, only the first run.
+  const welcome = connections.length === 0 && (screen.name === "home" || screen.name === "workspace");
+  const home = !welcome && screen.name === "home";
+  // A table is opened from the tree and lives in the SQL workspace.
+  const entry = screen.name === "form" || screen.name === "home" ? undefined : screens[screen.name === "table" ? "workspace" : screen.name];
+  const heading = screen.name === "form" ? (screen.id ? "Edit connection" : "New connection") : screen.name === "table" ? tableTitle : entry?.title;
+  const title = welcome || !heading ? "Teiú Studio" : `${t(heading)} — Teiú Studio`;
 
   return (
     <div className={`app t-${theme}`}>
       <TitleBar title={title} />
       {welcome ? (
         <Welcome />
+      ) : home ? (
+        <HomeScreen />
       ) : (
         <>
           <TopBar />
@@ -41,16 +120,15 @@ export function App() {
             {screen.name === "form" ? (
               <ConnectionForm key={screen.id ?? "new"} id={screen.id} />
             ) : (
-              <>
-                <ObjectTree />
-                <Workspace />
-              </>
+              entry && <entry.component />
             )}
           </div>
           <StatusBar />
         </>
       )}
       <DeleteDialog />
+      <SaveDialog />
+      <CommandSearch />
       {toast && <div className="toast" role="status">{toast}</div>}
     </div>
   );

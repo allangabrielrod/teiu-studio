@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "teiu studio",
+  "productName": "Teiú Studio",
   "mainBinaryName": "teiu-studio",
   "version": "0.1.0",
   "identifier": "studio.teiu.app",
@@ -13,7 +13,7 @@
   "app": {
     "windows": [
       {
-        "title": "teiu studio",
+        "title": "Teiú Studio",
         "width": 1280,
         "height": 832,
         "minWidth": 960,

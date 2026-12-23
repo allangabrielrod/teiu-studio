@@ -1,14 +1,14 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { mascot } from "../theme";
+import { isMac } from "./shortcuts";
 import { useApp } from "./store";
 
 /** macOS draws its own window buttons over the bar; elsewhere we draw the same ones. */
-const isMac = navigator.userAgent.includes("Mac");
-
 export function TitleBar({ title }: { title: string }) {
   const theme = useApp((s) => s.theme);
   return (
     <div className="titlebar" data-tauri-drag-region>
+      {/* macOS draws its own window buttons over the bar; elsewhere we draw the same ones. */}
       {!isMac && (
         <span className="lights">
           <button style={{ background: "#FF5F57" }} title="Close" aria-label="Close" onClick={() => getCurrentWindow().close()} />

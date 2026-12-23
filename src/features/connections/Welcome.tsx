@@ -10,7 +10,7 @@ export function Welcome() {
       <div style={{ display: "flex", alignItems: "center", gap: 48, marginBottom: 24 }}>
         <img src={mascot(theme)} alt="" style={{ height: 200, imageRendering: "pixelated" }} />
         <div style={{ textAlign: "left" }}>
-          <h1 style={{ margin: 0, fontSize: 80, lineHeight: "88px", letterSpacing: "-.02em", whiteSpace: "nowrap" }}>teiu studio</h1>
+          <h1 style={{ margin: 0, fontSize: 80, lineHeight: "88px", letterSpacing: "-.02em", whiteSpace: "nowrap" }}>Teiú Studio</h1>
           <div style={{ color: "var(--accent)", fontSize: 28, fontWeight: 700, marginTop: 8 }}>{t("connect · query · manage")}</div>
         </div>
       </div>

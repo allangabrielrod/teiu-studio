@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Instructions for coding agents working on teiu studio, a desktop database client built with
+Instructions for coding agents working on Teiú Studio, a desktop database client built with
 Tauri 2, Rust and React. [SPEC.md](SPEC.md) says what each screen does; keep its status marks
 current. Read [docs/architecture.md](docs/architecture.md) before changing how
 the parts connect, and [TASKS.md](TASKS.md) to see what is done and what is next.

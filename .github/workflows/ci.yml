@@ -3,7 +3,7 @@ name: CI
 # Each change is checked once, on its pull request. Run by hand from the Actions tab if needed.
 on:
   pull_request:
-    branches: [development, master]
+    branches: [development, master, "integration/**"]
   workflow_dispatch:
 
 permissions:

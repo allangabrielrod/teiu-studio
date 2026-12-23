@@ -1,6 +1,6 @@
 # Tasks
 
-Progress of teiu studio. `[x]` done, `[ ]` to do.
+Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 
 ## Phase 1 — PostgreSQL vertical slice
 
@@ -21,22 +21,43 @@ Progress of teiu studio. `[x]` done, `[ ]` to do.
 
 ## To verify
 
+- [ ] `⌘K` / `Ctrl K` and focus in the native window
+- [ ] The home screen in the native window
+- [ ] The export save dialog, and exporting and cancelling from the native window
+- [ ] The import file dialog, file drop, and cancelling from the native window
+- [ ] Backup and restore in the native window: folder and file dialogs, and finding the client
+  tools when the app is opened from the Finder
+- [ ] A scheduled backup firing in the native window, with the password read from the system
+  store while the app is in the background
 - [ ] Native window on macOS, including the position of the window buttons
 - [ ] TLS connections (`Require` and `Verify full`) against a server with TLS
+- [ ] SSH tunnel on Windows and Linux
 - [ ] The app running on Windows and Linux
+- [ ] The themed icon in the macOS dock, the Windows taskbar and Linux desktops
 
 ## Phase 2 — Remaining screens (PostgreSQL)
 
-- [ ] Saved queries
-- [ ] Query history
-- [ ] Table editor and table structure
-- [ ] Query plan and profiler
-- [ ] ER diagram
-- [ ] Import and export
-- [ ] Backup and restore
-- [ ] Search (`⌘K` / `Ctrl K`)
-- [ ] Settings screen
-- [ ] Format query
+- [x] Saved queries
+- [x] Query history
+- [x] Table editor
+- [x] Table structure
+- [x] Query planner
+- [x] Profiler
+- [x] ER diagram
+- [x] Export to CSV, JSON and SQL inserts
+- [x] Import from CSV, JSON and SQL files
+- [x] Backup and restore: manual, scheduled, retention and verification
+- [x] Search (`⌘K` / `Ctrl K`)
+- [x] Home screen (`WelcomeBack`)
+- [x] Settings screen: themes, language, shortcuts and about
+- [x] Editor preferences
+- [x] App icon that follows the theme, and full-tile icon on Windows and Linux
+- [x] Safety preferences: query timeout and idle disconnect; the guards are locked on
+- [x] Backup preferences
+- [x] Format query
+- [x] Workspace gaps: column types in suggestions, connection hint, new tab shortcut
+- [x] Object browser remembers open nodes and the last database of each connection
+- [x] SSH tunnel for connections
 
 ## Phase 3 — More engines
 
@@ -51,7 +72,7 @@ Progress of teiu studio. `[x]` done, `[ ]` to do.
 
 ## Tests
 
-- [ ] Rewrite the existing tests to follow the testing rules in AGENTS.md
+- [x] Rewrite the existing tests to follow the testing rules in AGENTS.md
 
 ## Release (deferred until the app is mature)
 
@@ -61,8 +82,6 @@ Progress of teiu studio. `[x]` done, `[ ]` to do.
 
 ## Ideas and debts
 
-- [ ] SSH tunnel
-- [ ] Remember the last database picked for each connection
-- [ ] App icon that follows the theme
-- [ ] Windows and Linux icon that fills the tile
+- [ ] Backup and restore through an SSH tunnel (needs a local forward for `pg_dump`)
+- [ ] SSH tunnel: `ssh-agent`, password sign-in, host certificates and a file picker for the key
 - [ ] Split the frontend bundle

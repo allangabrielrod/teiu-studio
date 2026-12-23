@@ -1,0 +1,61 @@
+import { useEffect, useState } from "react";
+import { useApp, useDatabaseName, useT } from "../../app/store";
+import { api, toDbError, type DbError } from "../../ipc";
+import { Diagram } from "./Diagram";
+
+/** The diagram of a schema of the active connection's database. */
+export function DiagramScreen() {
+  const t = useT();
+  const id = useApp((s) => s.activeId);
+  const connected = useApp((s) => !!(s.activeId && s.connected[s.activeId]));
+  const database = useDatabaseName();
+  return (
+    <main className="main">
+      <section className="panel" style={{ flex: 1 }}>
+        {id && connected ? (
+          <SchemaPicker key={JSON.stringify([id, database])} connectionId={id} database={database} />
+        ) : (
+          <div className="state"><span className="mu">{t("Not connected: no schema to show")}</span></div>
+        )}
+      </section>
+    </main>
+  );
+}
+
+function SchemaPicker({ connectionId, database }: { connectionId: string; database: string }) {
+  const t = useT();
+  /** Changes on Refresh, so the list is read again. */
+  const version = useApp((s) => s.treeVersion[connectionId] ?? 0);
+  const [schemas, setSchemas] = useState<string[] | null>(null);
+  const [error, setError] = useState<DbError | null>(null);
+  const [picked, setPicked] = useState("public");
+
+  useEffect(() => {
+    api.treeChildren(connectionId, { kind: "schemas", database }).then(
+      (nodes) => {
+        setSchemas(nodes.map((n) => n.label));
+        setError(null);
+      },
+      (failure) => setError(toDbError(failure)),
+    );
+  }, [connectionId, database, version]);
+
+  // Falls back to the first schema when the picked one does not exist.
+  const schema = schemas?.includes(picked) ? picked : schemas?.[0];
+  if (!schema) {
+    return (
+      <div className="state" role="status">
+        {error ? <span className="err mono">{t(error.message)}</span> : schemas && <span className="mu">{t("No schemas in this database")}</span>}
+      </div>
+    );
+  }
+  const lead = (
+    <>
+      <b>{database} · {schema}</b>
+      <select aria-label={t("Schema")} value={schema} onChange={(e) => setPicked(e.target.value)}>
+        {schemas!.map((name) => <option key={name} value={name}>{name}</option>)}
+      </select>
+    </>
+  );
+  return <Diagram key={schema} connectionId={connectionId} database={database} schema={schema} lead={lead} />;
+}

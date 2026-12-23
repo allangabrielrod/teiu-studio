@@ -1,6 +1,11 @@
 import { useEffect, useState } from "react";
 import { useActive, useApp, useT } from "../../app/store";
+import type { DbError } from "../../ipc";
 import { walker } from "../../theme";
+import { ConnectionError } from "../connections/ConnectionError";
+import { ConnectionHistory } from "../history/ConnectionHistory";
+import { RunProfile } from "../profiler/RunProfile";
+import { canExport } from "../transfer/export";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { Grid } from "./Grid";
 import type { Run } from "./run";
@@ -14,7 +19,14 @@ export function ResultsPanel({ mode, setMode }: { mode: Mode; setMode(mode: Mode
     const current = s.runs[s.tabId];
     return current && current.connectionId === s.activeId ? current : undefined;
   });
+  const { run: execute, decline } = useApp();
   const toggle = (value: Mode) => setMode(mode === value ? "split" : value);
+  const [view, setView] = useState<"results" | "history" | "profile">("results");
+  const show = (next: typeof view) => { setView(next); if (mode === "hidden") setMode("split"); };
+  // A run that starts takes the user to its outcome.
+  useEffect(() => {
+    if (run?.status === "running") setView("results");
+  }, [run?.seq, run?.status]);
 
   let summary = "";
   if (run?.status === "done") {
@@ -26,16 +38,20 @@ export function ResultsPanel({ mode, setMode }: { mode: Mode; setMode(mode: Mode
   return (
     <section className="panel" style={{ flex: mode === "hidden" ? "none" : 1, height: mode === "hidden" ? 51 : undefined }}>
       <div className="bar">
-        <span className="tab on">{t("Results")}</span>
-        <button className="tab" disabled title={t("Not available yet")}>{t("History")}</button>
-        <button className="tab" disabled title={t("Not available yet")}>{t("Profile")}</button>
-        <span className="sp mu">{summary}</span>
-        <button className="btn" disabled title={t("Not available yet")}>{t("Export")}</button>
+        <button className={`tab ${view === "results" ? "on" : ""}`} aria-pressed={view === "results"} onClick={() => show("results")}>{t("Results")}</button>
+        <button className={`tab ${view === "history" ? "on" : ""}`} aria-pressed={view === "history"} onClick={() => show("history")}>{t("History")}</button>
+        <button className={`tab ${view === "profile" ? "on" : ""}`} aria-pressed={view === "profile"} onClick={() => show("profile")}>{t("Profile")}</button>
+        <span className="sp mu">{view === "results" ? summary : ""}</span>
+        <button className="btn" disabled={view !== "results" || !canExport(run)} onClick={() => useApp.getState().show({ name: "transfer" })}>{t("Export")}</button>
         <button className="btn" aria-pressed={mode === "max"} onClick={() => toggle("max")}>{t(mode === "max" ? "Restore" : "Maximize")}</button>
         <button className="btn" aria-pressed={mode === "hidden"} onClick={() => toggle("hidden")}>{t(mode === "hidden" ? "Show" : "Hide")}</button>
       </div>
-      {mode !== "hidden" && (active ? <Body run={run} /> : null)}
-      {run?.status === "confirm" && <ConfirmDialog run={run} />}
+      {mode !== "hidden" && active && (view === "history" ? <ConnectionHistory connectionId={active.id} />
+        : view === "profile" && run?.status === "done" ? <RunProfile run={run} />
+        : <Body run={run} />)}
+      {run?.status === "confirm" && (
+        <ConfirmDialog sql={run.sql} risks={run.risks} onConfirm={() => void execute(run.sql, true)} onCancel={decline} />
+      )}
     </section>
   );
 }
@@ -50,10 +66,12 @@ function Body({ run }: { run: Run | undefined }) {
   if (failedToConnect) {
     return (
       <div className="state">
-        <div className="err" role="alert" style={{ maxWidth: 620 }}>
-          <b>{t("Could not connect to {0}", active.name)}</b>
-          <div className="mono" style={{ marginTop: 6 }}>{t(failedToConnect.message)}</div>
-        </div>
+        <ConnectionError
+          title={t("Could not connect to {0}", active.name)}
+          error={failedToConnect}
+          tunneled={!!active.ssh}
+          onTrust={(key) => void useApp.getState().trustHostKey(active.id, key)}
+        />
         <div style={{ display: "flex", gap: 8 }}>
           <button className="btn pri" onClick={() => void useApp.getState().close(active.id).then(() => open(active.id))}>{t("Retry")}</button>
           <button className="btn" onClick={() => show({ name: "form", id: active.id })}>{t("Edit connection")}</button>
@@ -73,9 +91,21 @@ function Body({ run }: { run: Run | undefined }) {
     case "declined":
       return <div className="state"><span className="mu">{t("Nothing was run.")}</span></div>;
     case "failed":
-      return <Failure run={run} />;
+      return <Failure error={run.error!} />;
     case "done":
-      if (!run.columns) return <div className="state" role="status"><b>{t("{0} rows affected", run.affected)}</b></div>;
+      if (!run.columns) {
+        return (
+          <div className="state" role="status">
+            <b>{t("{0} rows affected", run.affected)}</b>
+            {run.destructive && (
+              <>
+                <span className="mu">{t("Restore from a backup if this was a mistake.")}</span>
+                <button className="btn" onClick={() => useApp.getState().show({ name: "backup" })}>{t("Open backups")}</button>
+              </>
+            )}
+          </div>
+        );
+      }
       if (run.rows.length === 0) {
         return <div className="state"><b>{t("0 rows")}</b><span className="mu">{t("The query ran, and no rows matched.")}</span></div>;
       }
@@ -83,7 +113,7 @@ function Body({ run }: { run: Run | undefined }) {
   }
 }
 
-function Waiting({ label, children }: { label: string; children?: React.ReactNode }) {
+export function Waiting({ label, children }: { label: string; children?: React.ReactNode }) {
   const theme = useApp((s) => s.theme);
   return (
     <div className="state" role="status">
@@ -110,11 +140,12 @@ function Running({ run }: { run: Run }) {
   );
 }
 
-function Failure({ run }: { run: Run }) {
+export function Failure({ error }: { error: DbError }) {
   const t = useT();
   const active = useActive()!;
-  const error = run.error!;
-  if (error.kind === "cancelled") return <div className="state"><b>{t("Query cancelled")}</b></div>;
+  if (error.kind === "cancelled") {
+    return <div className="state"><b>{t("Query cancelled")}</b>{error.hint && <span className="mu">{t(error.hint)}</span>}</div>;
+  }
   if (error.kind === "readOnly") {
     return (
       <div className="state">
@@ -131,7 +162,7 @@ function Failure({ run }: { run: Run }) {
         <b>{t("Query failed")}{error.line ? ` · ${t("Line {0}", error.line)}` : ""}</b>
         <div className="mono" style={{ marginTop: 6 }}>{t(error.message)}</div>
         {error.detail && <div style={{ marginTop: 6 }}>{error.detail}</div>}
-        {error.hint && <div style={{ marginTop: 6 }}>{error.hint}</div>}
+        {error.hint && <div style={{ marginTop: 6 }}>{t(error.hint)}</div>}
       </div>
     </div>
   );

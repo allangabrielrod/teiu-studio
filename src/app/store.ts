@@ -1,12 +1,28 @@
 import { create } from "zustand";
-import { api, toDbError, type DbError, type Profile, type TableColumns } from "../ipc";
+import { api, toDbError, type DbError, type HostKey, type Profile, type Risk, type SavedQuery, type TableColumns } from "../ipc";
 import { translate, type Language } from "../i18n";
 import { applyEvent, startRun, type Run } from "../features/results/run";
+import { useTables, type OpenTable } from "../features/table/store";
+import { usePreferences } from "../features/settings/preferences";
+import { forgetUsed, markUsed } from "../features/home/lastUsed";
+import { readDatabases, useTreeMemory, writeDatabases } from "../features/tree/memory";
 
-export const ROW_LIMIT = 1000;
-
-export type Screen = { name: "workspace" } | { name: "form"; id: string | null };
-export interface Tab { id: number; label: string; sql: string }
+export type ToolName =
+  | "workspace" | "saved" | "history" | "plan" | "profiler"
+  | "diagram" | "transfer" | "backup" | "mcp" | "settings";
+export type Screen = { name: "home" } | { name: ToolName } | { name: "form"; id: string | null } | { name: "table"; table: OpenTable };
+/** `savedId` links the tab to the saved query it was opened from or saved as. */
+export interface Tab { id: number; label: string; sql: string; savedId?: string }
+/** The last EXPLAIN ANALYZE of a tab. */
+export interface Explain {
+  seq: number;
+  connectionId: string;
+  sql: string;
+  status: "running" | "done" | "failed" | "confirm" | "declined";
+  plan?: unknown;
+  error?: DbError;
+  risks?: Risk[];
+}
 
 const stored = (key: string, fallback: string) => localStorage.getItem(key) ?? fallback;
 
@@ -27,31 +43,67 @@ interface State {
   tabs: Tab[];
   tabId: number;
   runs: Record<number, Run>;
+  plans: Record<number, Explain>;
+  /** The text selected in the editor, empty when nothing is. */
+  selection: string;
   deleting: string | null;
+  /** Bumped when the history on disk changes. */
+  historyVersion: number;
+  /** The tab the save dialog is open for. */
+  saving: number | null;
+  /** Whether the command search is open. */
+  searching: boolean;
+  /** Bumped when the saved queries on disk change. */
+  savedVersion: number;
   theme: string;
   language: Language;
   toast: string;
 
   load(): Promise<void>;
   show(screen: Screen): void;
+  setSearching(searching: boolean): void;
   setTheme(theme: string): void;
   setLanguage(language: Language): void;
   notify(message: string): void;
   open(id: string): Promise<void>;
   useDatabase(database: string): Promise<void>;
+  /** Records a confirmed SSH host key and connects again. */
+  trustHostKey(id: string, hostKey: HostKey): Promise<void>;
+  /** Connects and switches to the database. Tells whether it is now the current one. */
+  openOn(connectionId: string, database: string): Promise<boolean>;
+  /** Shows a table, first switching to its database if needed. */
+  openTable(table: OpenTable): Promise<void>;
   close(id: string): Promise<void>;
+  /** Closes an unused connection, unless that would lose work. Results stay. */
+  disconnectIdle(id: string): Promise<void>;
   refresh(id: string): void;
   saved(profile: Profile): Promise<void>;
   duplicate(id: string): Promise<void>;
   askDelete(id: string | null): void;
   remove(id: string): Promise<void>;
   newTab(): void;
+  /** Loads a query into a new tab, on its connection if it still exists. Does not run it. */
+  openQuery(sql: string, connectionId: string): Promise<void>;
+  clearHistory(): Promise<void>;
+  /** Opens the save dialog for the current tab, or closes it. */
+  askSave(open: boolean): void;
+  saveTab(query: SavedQuery): Promise<void>;
+  /** Shows the saved query's tab, or loads it into a new one, on its connection. */
+  openSaved(query: SavedQuery): Promise<void>;
+  setFavorite(query: SavedQuery, favorite: boolean): Promise<void>;
+  /** Tells whether the folder was stored. */
+  createFolder(name: string): Promise<boolean>;
   closeTab(id: number): void;
   pickTab(id: number): void;
   setSql(tabId: number, sql: string): void;
   run(sql: string, confirmed?: boolean): Promise<void>;
   decline(): void;
   cancel(): Promise<void>;
+  setSelection(selection: string): void;
+  explain(sql: string, confirmed?: boolean): Promise<void>;
+  declineExplain(): void;
+  cancelExplain(): Promise<void>;
+  copyToEditor(sql: string): void;
   setWritable(writable: boolean): Promise<void>;
 }
 
@@ -63,6 +115,13 @@ const without = <T,>(record: Record<string, T>, key: string) => {
   const { [key]: _, ...rest } = record;
   return rest;
 };
+
+/** The editor's session runs one statement at a time, whatever asked for it. */
+const busy = (s: State, connectionId: string) =>
+  [...Object.values(s.runs), ...Object.values(s.plans)].some((r) => r.connectionId === connectionId && r.status === "running");
+
+const otherConnections = <T extends { connectionId: string }>(record: Record<number, T>, id: string) =>
+  Object.fromEntries(Object.entries(record).filter(([, r]) => r.connectionId !== id));
 
 export const useApp = create<State>()((set, get) => {
   const report = (error: unknown) => get().notify(toDbError(error).message);
@@ -80,9 +139,12 @@ export const useApp = create<State>()((set, get) => {
       writable: without(s.writable, id),
       completion: without(s.completion, id),
       treeVersion: { ...s.treeVersion, [id]: (s.treeVersion[id] ?? 0) + 1 },
-      runs: Object.fromEntries(Object.entries(s.runs).filter(([, r]) => r.connectionId !== id)),
+      runs: otherConnections(s.runs, id),
+      plans: otherConnections(s.plans, id),
       connectError: s.activeId === id ? null : s.connectError,
     }));
+
+  const savedChanged = () => set((s) => ({ savedVersion: s.savedVersion + 1 }));
 
   const loadCompletion = (id: string) =>
     api.completion(id).then((tables) => set((s) => ({ completion: { ...s.completion, [id]: tables } })), report);
@@ -90,19 +152,25 @@ export const useApp = create<State>()((set, get) => {
   return {
     loaded: false,
     connections: [],
-    screen: { name: "workspace" },
+    screen: { name: "home" },
     activeId: null,
     connected: {},
     connecting: null,
     connectError: null,
     writable: {},
     completion: {},
-    databases: {},
+    databases: readDatabases(),
     treeVersion: {},
     tabs: [{ id: 1, label: "query_1.sql", sql: "" }],
     tabId: 1,
     runs: {},
+    plans: {},
+    selection: "",
     deleting: null,
+    historyVersion: 0,
+    saving: null,
+    searching: false,
+    savedVersion: 0,
     theme: stored("teiu-theme", "teiu"),
     language: stored("teiu-language", "en-US") as Language,
     toast: "",
@@ -116,6 +184,7 @@ export const useApp = create<State>()((set, get) => {
       }
     },
     show: (screen) => set({ screen }),
+    setSearching: (searching) => set({ searching }),
     setTheme(theme) {
       localStorage.setItem("teiu-theme", theme);
       set({ theme });
@@ -133,24 +202,34 @@ export const useApp = create<State>()((set, get) => {
 
     async open(id) {
       set({ activeId: id, screen: { name: "workspace" }, connectError: null });
+      if (get().connected[id]) markUsed(id);
       if (get().connected[id] || get().connecting === id) return;
       set({ connecting: id });
+      const picked = get().databases[id];
       try {
-        await api.connect(id, get().databases[id] ?? null);
+        try {
+          await api.connect(id, picked ?? null);
+        } catch (error) {
+          if (!picked) throw error;
+          // The picked database may be gone. It is forgotten only if the saved one opens,
+          // so that a server that is down does not lose it.
+          await api.connect(id, null);
+          set((s) => ({ databases: without(s.databases, id) }));
+          get().notify(translate(get().language, "Could not open {0}. Opened the default database.", picked));
+        }
         set((s) => ({ connected: { ...s.connected, [id]: true } }));
+        markUsed(id);
         void loadCompletion(id);
       } catch (error) {
-        // The picked database may be gone: the next try uses the saved one.
-        set((s) => ({ databases: without(s.databases, id) }));
         if (get().activeId === id) set({ connectError: toDbError(error) });
       } finally {
         if (get().connecting === id) set({ connecting: null });
       }
     },
     async useDatabase(database) {
-      const { activeId: id, connected, runs } = get();
+      const { activeId: id, connected } = get();
       if (!id || !connected[id]) return;
-      if (Object.values(runs).some((r) => r.connectionId === id && r.status === "running")) {
+      if (busy(get(), id)) {
         get().notify("A query is already running");
         return;
       }
@@ -164,7 +243,8 @@ export const useApp = create<State>()((set, get) => {
           databases: { ...s.databases, [id]: database },
           writable: without(s.writable, id),
           completion: without(s.completion, id),
-          runs: Object.fromEntries(Object.entries(s.runs).filter(([, r]) => r.connectionId !== id)),
+          runs: otherConnections(s.runs, id),
+          plans: otherConnections(s.plans, id),
         }));
         void loadCompletion(id);
       } catch (error) {
@@ -175,9 +255,42 @@ export const useApp = create<State>()((set, get) => {
         if (get().connecting === id) set({ connecting: null });
       }
     },
+    async trustHostKey(id, hostKey) {
+      try {
+        await api.trustHostKey(hostKey);
+      } catch (error) {
+        report(error);
+        return;
+      }
+      await get().close(id);
+      await get().open(id);
+    },
+    async openOn(id, database) {
+      // Connecting keeps the current screen's place in the tree, then picks the database.
+      await get().open(id);
+      const current = () => get().databases[id] ?? get().connections.find((c) => c.id === id)?.database;
+      if (get().activeId !== id || !get().connected[id]) return false;
+      if (current() !== database) await get().useDatabase(database);
+      return get().activeId === id && current() === database;
+    },
+    async openTable(table) {
+      if (await get().openOn(table.connectionId, table.database)) set({ screen: { name: "table", table } });
+    },
     async close(id) {
       await api.disconnect(id).catch(report);
       dropSession(id);
+    },
+    async disconnectIdle(id) {
+      const closed = await api.disconnectIfIdle(id).catch(() => false);
+      if (!closed) return;
+      set((s) => ({
+        connected: without(s.connected, id),
+        writable: without(s.writable, id),
+        completion: without(s.completion, id),
+        treeVersion: { ...s.treeVersion, [id]: (s.treeVersion[id] ?? 0) + 1 },
+      }));
+      const name = get().connections.find((c) => c.id === id)?.name ?? id;
+      get().notify(translate(get().language, "{0} was disconnected after being idle", name));
     },
     refresh(id) {
       set((s) => ({ treeVersion: { ...s.treeVersion, [id]: (s.treeVersion[id] ?? 0) + 1 } }));
@@ -186,6 +299,8 @@ export const useApp = create<State>()((set, get) => {
     async saved(profile) {
       // Saving closes the old session on the Rust side.
       dropSession(profile.id);
+      // It may point at another server now, where the pending edits do not belong.
+      useTables.getState().forget(profile.id);
       set((s) => ({ databases: without(s.databases, profile.id) }));
       await get().load();
       await get().open(profile.id);
@@ -198,7 +313,11 @@ export const useApp = create<State>()((set, get) => {
       try {
         await api.deleteConnection(id);
         dropSession(id);
+        useTables.getState().forget(id);
+        useTreeMemory.getState().forget(id);
+        forgetUsed(id);
         set((s) => ({
+          databases: without(s.databases, id),
           deleting: null,
           activeId: s.activeId === id ? null : s.activeId,
           screen: { name: "workspace" },
@@ -211,11 +330,75 @@ export const useApp = create<State>()((set, get) => {
 
     newTab() {
       const id = ++tabSeq;
-      set((s) => ({ tabs: [...s.tabs, { id, label: `query_${id}.sql`, sql: "" }], tabId: id }));
+      set((s) => ({ tabs: [...s.tabs, { id, label: `query_${id}.sql`, sql: "" }], tabId: id, selection: "" }));
+    },
+    async openQuery(sql, connectionId) {
+      get().newTab();
+      get().setSql(get().tabId, sql);
+      if (get().connections.some((c) => c.id === connectionId)) await get().open(connectionId);
+      else set({ screen: { name: "workspace" } });
+    },
+    async clearHistory() {
+      try {
+        await api.clearHistory();
+        set((s) => ({ historyVersion: s.historyVersion + 1 }));
+      } catch (error) {
+        report(error);
+      }
+    },
+    askSave(open) {
+      if (!open) return set({ saving: null });
+      const { tabs, tabId } = get();
+      if (tabs.find((t) => t.id === tabId)?.sql.trim()) set({ saving: tabId });
+      else get().notify("Write a query before saving");
+    },
+    async saveTab(query) {
+      const tabId = get().saving;
+      try {
+        const { id, name } = await api.saveQuery(query);
+        set((s) => ({
+          saving: null,
+          tabs: s.tabs.map((t) => (t.id === tabId ? { ...t, label: name, savedId: id } : t)),
+        }));
+        savedChanged();
+        get().notify("Query saved");
+      } catch (error) {
+        report(error);
+      }
+    },
+    async openSaved(query) {
+      const tab = get().tabs.find((t) => t.savedId === query.id);
+      if (tab) get().pickTab(tab.id);
+      else {
+        get().newTab();
+        set((s) => ({
+          tabs: s.tabs.map((t) => (t.id === s.tabId ? { ...t, label: query.name, sql: query.sql, savedId: query.id } : t)),
+        }));
+      }
+      if (get().connections.some((c) => c.id === query.connectionId)) await get().open(query.connectionId);
+      else set({ screen: { name: "workspace" } });
+    },
+    async setFavorite(query, favorite) {
+      try {
+        await api.saveQuery({ ...query, favorite });
+        savedChanged();
+      } catch (error) {
+        report(error);
+      }
+    },
+    async createFolder(name) {
+      try {
+        await api.createFolder(name);
+        savedChanged();
+        return true;
+      } catch (error) {
+        report(error);
+        return false;
+      }
     },
     closeTab(id) {
       set((s) => {
-        if (s.tabs.length === 1 || s.runs[id]?.status === "running") return {};
+        if (s.tabs.length === 1 || s.runs[id]?.status === "running" || s.plans[id]?.status === "running") return {};
         const index = s.tabs.findIndex((t) => t.id === id);
         const tabs = s.tabs.filter((t) => t.id !== id);
         return { tabs, tabId: s.tabId === id ? tabs[Math.max(0, index - 1)].id : s.tabId };
@@ -225,25 +408,32 @@ export const useApp = create<State>()((set, get) => {
     setSql: (tabId, sql) => set((s) => ({ tabs: s.tabs.map((t) => (t.id === tabId ? { ...t, sql } : t)) })),
 
     async run(sql, confirmed = false) {
-      const { activeId: id, tabId, connected, runs } = get();
+      const { activeId: id, tabId, connected } = get();
       if (!id || !connected[id] || !sql.trim()) return;
-      if (Object.values(runs).some((r) => r.connectionId === id && r.status === "running")) {
+      if (busy(get(), id)) {
         get().notify("A query is already running");
         return;
       }
+      markUsed(id);
+      const savedId = get().tabs.find((t) => t.id === tabId)?.savedId;
       const number = ++seq;
-      set((s) => ({ runs: { ...s.runs, [tabId]: startRun(number, id, sql, performance.now()) } }));
+      set((s) => ({ runs: { ...s.runs, [tabId]: { ...startRun(number, id, sql, performance.now()), destructive: confirmed } } }));
       const finish = (change: Partial<Run>) =>
         updateRun(tabId, number, (run) => ({ ...run, ...change, elapsedMs: performance.now() - run.startedAt }));
       try {
-        const outcome = await api.runQuery(id, sql, ROW_LIMIT, confirmed, (event) =>
-          updateRun(tabId, number, (run) => applyEvent(run, event)),
+        const { rowLimit, queryTimeout } = usePreferences.getState().values;
+        const outcome = await api.runQuery(id, sql, rowLimit, confirmed, queryTimeout, (event) =>
+          updateRun(tabId, number, (run) => ({ ...applyEvent(run, event), firstMs: run.firstMs ?? performance.now() - run.startedAt })),
         );
         if (outcome.status === "needsConfirmation") finish({ status: "confirm", risks: outcome.risks });
-        else finish({ status: "done" });
+        else {
+          finish({ status: "done" });
+          if (savedId) await api.markSavedRun(savedId).then(savedChanged, report);
+        }
       } catch (error) {
         finish({ status: "failed", error: toDbError(error) });
       }
+      set((s) => ({ historyVersion: s.historyVersion + 1 }));
     },
     decline() {
       const { tabId, runs } = get();
@@ -252,6 +442,47 @@ export const useApp = create<State>()((set, get) => {
     async cancel() {
       const run = get().runs[get().tabId];
       if (run?.status === "running") await api.cancelQuery(run.connectionId).catch(report);
+    },
+    setSelection(selection) {
+      // Moving the cursor must not render the app again.
+      if (selection !== get().selection) set({ selection });
+    },
+    async explain(sql, confirmed = false) {
+      const { activeId: id, tabId, connected } = get();
+      if (!id || !connected[id] || !sql.trim()) return;
+      if (busy(get(), id)) {
+        get().notify("A query is already running");
+        return;
+      }
+      markUsed(id);
+      const number = ++seq;
+      const started: Explain = { seq: number, connectionId: id, sql, status: "running" };
+      set((s) => ({ plans: { ...s.plans, [tabId]: started } }));
+      // A plan whose session was dropped meanwhile is not brought back.
+      const finish = (change: Partial<Explain>) =>
+        set((s) => (s.plans[tabId]?.seq === number ? { plans: { ...s.plans, [tabId]: { ...started, ...change } } } : {}));
+      try {
+        const outcome = await api.explainQuery(id, sql, confirmed, usePreferences.getState().values.queryTimeout);
+        if (outcome.status === "needsConfirmation") finish({ status: "confirm", risks: outcome.risks });
+        else finish({ status: "done", plan: outcome.plan });
+      } catch (error) {
+        finish({ status: "failed", error: toDbError(error) });
+      }
+    },
+    declineExplain() {
+      set((s) => {
+        const plan = s.plans[s.tabId];
+        return plan ? { plans: { ...s.plans, [s.tabId]: { ...plan, status: "declined" } } } : {};
+      });
+    },
+    async cancelExplain() {
+      const plan = get().plans[get().tabId];
+      if (plan?.status === "running") await api.cancelQuery(plan.connectionId).catch(report);
+    },
+    copyToEditor(sql) {
+      get().newTab();
+      get().setSql(get().tabId, sql);
+      set({ screen: { name: "workspace" } });
     },
     async setWritable(writable) {
       const id = get().activeId;
@@ -264,6 +495,10 @@ export const useApp = create<State>()((set, get) => {
       }
     },
   };
+});
+
+useApp.subscribe((state, previous) => {
+  if (state.databases !== previous.databases) writeDatabases(state.databases);
 });
 
 export const useActive = () => useApp((s) => s.connections.find((c) => c.id === s.activeId) ?? null);

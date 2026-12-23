@@ -5,7 +5,10 @@
 use std::ops::ControlFlow;
 
 use serde::Serialize;
-use sqlparser::ast::{AlterTableOperation, FromTable, Statement, TableFactor, visit_statements};
+use sqlparser::ast::{
+    AlterColumnOperation, AlterTableOperation, FromTable, MergeAction, Statement, TableFactor,
+    visit_statements,
+};
 use sqlparser::dialect::PostgreSqlDialect;
 use sqlparser::parser::Parser;
 use sqlparser::tokenizer::{Token, Tokenizer};
@@ -17,6 +20,10 @@ pub enum RiskKind {
     UpdateAll,
     Drop,
     Truncate,
+    /// A MERGE that deletes the rows it matches.
+    MergeDelete,
+    /// A column rewritten with an expression, which can lose what it held.
+    Rewrite,
     /// The script could not be parsed but names a destructive command.
     Unknown,
 }
@@ -67,6 +74,27 @@ fn risk_of(statement: &Statement) -> Option<Risk> {
         {
             risk(RiskKind::Drop, Some(alter.name.to_string()))
         }
+        Statement::AlterTable(alter)
+            if alter.operations.iter().any(|o| {
+                matches!(
+                    o,
+                    AlterTableOperation::AlterColumn {
+                        op: AlterColumnOperation::SetDataType { using: Some(_), .. },
+                        ..
+                    }
+                )
+            }) =>
+        {
+            risk(RiskKind::Rewrite, Some(alter.name.to_string()))
+        }
+        Statement::Merge(merge)
+            if merge
+                .clauses
+                .iter()
+                .any(|c| matches!(c.action, MergeAction::Delete { .. })) =>
+        {
+            risk(RiskKind::MergeDelete, table_name(&merge.table))
+        }
         _ => None,
     }
 }
@@ -82,6 +110,13 @@ fn mentions_destructive_command(sql: &str) -> bool {
             .any(|k| word.value.eq_ignore_ascii_case(k)),
         _ => false,
     })
+}
+
+/// How many statements the script holds, or `None` if it cannot be parsed.
+pub fn statement_count(sql: &str) -> Option<usize> {
+    Parser::parse_sql(&PostgreSqlDialect {}, sql)
+        .ok()
+        .map(|statements| statements.len())
 }
 
 pub fn analyze(sql: &str) -> Vec<Risk> {
@@ -112,50 +147,164 @@ mod tests {
     }
 
     #[test]
-    fn flags_delete_and_update_without_where() {
-        assert_eq!(
-            analyze("DELETE FROM public.orders"),
-            vec![Risk {
-                kind: RiskKind::DeleteAll,
-                object: Some("public.orders".into())
-            }]
-        );
-        assert_eq!(
-            kinds("update orders set total = 0"),
-            vec![RiskKind::UpdateAll]
-        );
-        assert_eq!(
-            kinds("SELECT 1; DELETE FROM orders;"),
-            vec![RiskKind::DeleteAll]
-        );
+    fn flags_delete_without_where() {
+        // Act
+        let found = kinds("DELETE FROM orders");
+
+        // Assert
+        assert_eq!(found, vec![RiskKind::DeleteAll]);
     }
 
     #[test]
-    fn allows_filtered_writes_and_reads() {
-        assert!(kinds("DELETE FROM orders WHERE id = 1").is_empty());
-        assert!(kinds("UPDATE orders SET total = 0 WHERE id = 1").is_empty());
-        assert!(kinds("SELECT 'DELETE FROM orders' -- DROP TABLE x").is_empty());
+    fn flags_update_without_where() {
+        // Act
+        let found = kinds("update orders set total = 0");
+
+        // Assert
+        assert_eq!(found, vec![RiskKind::UpdateAll]);
     }
 
     #[test]
-    fn flags_drop_truncate_and_drop_column() {
-        assert_eq!(kinds("DROP TABLE orders"), vec![RiskKind::Drop]);
-        assert_eq!(kinds("TRUNCATE orders"), vec![RiskKind::Truncate]);
-        assert_eq!(
-            kinds("ALTER TABLE orders DROP COLUMN total"),
-            vec![RiskKind::Drop]
-        );
+    fn flags_a_later_statement_of_a_script() {
+        // Act
+        let found = kinds("SELECT 1; DELETE FROM orders;");
+
+        // Assert
+        assert_eq!(found, vec![RiskKind::DeleteAll]);
+    }
+
+    #[test]
+    fn names_the_table_at_risk() {
+        // Act
+        let risks = analyze("DELETE FROM public.orders");
+
+        // Assert
+        assert_eq!(risks[0].object.as_deref(), Some("public.orders"));
+    }
+
+    #[test]
+    fn allows_a_filtered_delete() {
+        // Act
+        let found = kinds("DELETE FROM orders WHERE id = 1");
+
+        // Assert
+        assert_eq!(found, vec![]);
+    }
+
+    #[test]
+    fn allows_a_filtered_update() {
+        // Act
+        let found = kinds("UPDATE orders SET total = 0 WHERE id = 1");
+
+        // Assert
+        assert_eq!(found, vec![]);
+    }
+
+    #[test]
+    fn ignores_commands_inside_text_and_comments() {
+        // Act
+        let found = kinds("SELECT 'DELETE FROM orders' -- DROP TABLE x");
+
+        // Assert
+        assert_eq!(found, vec![]);
+    }
+
+    #[test]
+    fn flags_drop() {
+        // Act
+        let found = kinds("DROP TABLE orders");
+
+        // Assert
+        assert_eq!(found, vec![RiskKind::Drop]);
+    }
+
+    #[test]
+    fn flags_truncate() {
+        // Act
+        let found = kinds("TRUNCATE orders");
+
+        // Assert
+        assert_eq!(found, vec![RiskKind::Truncate]);
+    }
+
+    #[test]
+    fn flags_drop_column() {
+        // Act
+        let found = kinds("ALTER TABLE orders DROP COLUMN total");
+
+        // Assert
+        assert_eq!(found, vec![RiskKind::Drop]);
+    }
+
+    #[test]
+    fn flags_a_merge_that_deletes() {
+        // Act
+        let found = kinds("MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE");
+
+        // Assert
+        assert_eq!(found, vec![RiskKind::MergeDelete]);
+    }
+
+    #[test]
+    fn allows_a_merge_that_only_updates() {
+        // Act
+        let found = kinds("MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN UPDATE SET n = 1");
+
+        // Assert
+        assert_eq!(found, vec![]);
+    }
+
+    #[test]
+    fn flags_a_column_rewritten_by_an_expression() {
+        // Act
+        let found = kinds("ALTER TABLE t ALTER COLUMN c TYPE int USING NULL");
+
+        // Assert
+        assert_eq!(found, vec![RiskKind::Rewrite]);
+    }
+
+    #[test]
+    fn allows_a_column_type_change_without_an_expression() {
+        // Act
+        let found = kinds("ALTER TABLE t ALTER COLUMN c TYPE bigint");
+
+        // Assert
+        assert_eq!(found, vec![]);
     }
 
     #[test]
     fn looks_inside_common_table_expressions() {
+        // Act
         let sql = "WITH gone AS (DELETE FROM orders RETURNING *) SELECT * FROM gone";
+
+        // Assert
         assert_eq!(kinds(sql), vec![RiskKind::DeleteAll]);
     }
 
     #[test]
     fn asks_when_it_cannot_parse_a_destructive_script() {
-        assert_eq!(kinds("DELETE FROM orders ???"), vec![RiskKind::Unknown]);
-        assert!(kinds("SELEC id").is_empty());
+        // Act
+        let found = kinds("DELETE FROM orders ???");
+
+        // Assert
+        assert_eq!(found, vec![RiskKind::Unknown]);
+    }
+
+    #[test]
+    fn does_not_ask_about_a_harmless_script_it_cannot_parse() {
+        // Act
+        let found = kinds("SELEC id");
+
+        // Assert
+        assert!(found.is_empty());
+    }
+
+    #[test]
+    fn counts_the_statements_of_a_script() {
+        // Act
+        let count = statement_count("SELECT ';'; DELETE FROM orders;");
+
+        // Assert
+        assert_eq!(count, Some(2));
     }
 }

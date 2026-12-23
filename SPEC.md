@@ -1,6 +1,6 @@
-# teiu studio specification
+# Teiú Studio specification
 
-What teiu studio is meant to be, screen by screen, and how much of it exists.
+What Teiú Studio is meant to be, screen by screen, and how much of it exists.
 
 The source of truth for layout and wording is the design on claude.ai:
 
@@ -30,7 +30,8 @@ Contents: [Product](#product) · [Platforms and window](#platforms-and-window) �
 
 A desktop tool to connect, query and manage SQL and NoSQL databases.
 
-- **Name:** teiu studio, always lowercase. The *teiu* is the tegu lizard.
+- **Name:** Teiú Studio. The *teiú* is the tegu lizard. Technical identifiers, such as the
+  `teiu-studio` program, stay without the accent.
 - **Tagline:** connect · query · manage.
 - **Voice:** short and plain. Buttons name the action: "Run", "Save and connect".
 - **Databases:** PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Redis and Cassandra.
@@ -119,9 +120,10 @@ logos are not used.
 
 ### App icon
 
-The tegu's head on a dark rounded square. It follows the selected theme while the app is
-running (**Planned**); the installer, pinned shortcuts and Finder keep the default. The tray
-icon stays monochrome.
+The tegu's head on a dark rounded square. **Done:** it follows the selected theme while the app
+is running, with no setting for it; the installer, pinned shortcuts and Finder keep the default.
+macOS keeps the platform margin and Windows and Linux fill the tile. On Linux under Wayland the
+desktop may keep showing the default. The tray icon stays monochrome.
 
 ## Languages
 
@@ -138,11 +140,31 @@ icon stays monochrome.
 | Screen | Status | Contents |
 |---|---|---|
 | `Welcome` | Done | Mascot, wordmark, tagline, "Add your first database to get started", **New connection** and **Choose a theme**. |
-| `WelcomeBack` | Planned | Command search, recent connections with time of last use, "Pick up where you left off" (saved queries and history), and "Needs attention": slow queries, missing or verified backups. |
+| `WelcomeBack` | Done | Command search, recent connections with time of last use, "Pick up where you left off" (saved queries, with links to them and to History), and "Needs attention": slow queries, outdated or verified backups. |
+
+`WelcomeBack` is what the app opens on once there are connections, and the mascot and name in
+the top bar lead back to it. Showing it reads only what is on this computer: it never connects
+or reads a password.
+
+- Up to four connections, the last used first. Use means connecting, opening or running a query.
+- Up to four saved queries, the last run first. The section is hidden when there are none.
+- **Slow queries** come from what the profiler last read since the app started, so there are
+  none until it is opened.
+- **Outdated backup:** a database whose newest backup made here is older than 3 days. One never
+  backed up here is not listed. There is no schedule, so no next backup is announced.
+- "Needs attention" is hidden when there is nothing to report.
 
 ### New and edit connection
 
-**Partial**: PostgreSQL only, no SSH tunnel.
+**Partial**: PostgreSQL only.
+
+The SSH tunnel signs in with a private key; its passphrase, which the design has no field for,
+goes to the system password store. The server's host key must be in the app's own
+`known_hosts` or in `~/.ssh/known_hosts`. An unknown key is recorded only after the user
+confirms its fingerprint, and a changed or revoked key is always refused. Backup and restore
+are not available on a tunneled connection, because `pg_dump` and `pg_restore` cannot use the
+tunnel. Errors say whether
+SSH or the database failed.
 
 Every engine has a name, an environment (**Development**, Staging or Production), a
 read-only option and an SSH tunnel (host, port 22, user, private key file). Passwords go to
@@ -162,14 +184,14 @@ Actions: **Test connection** (success, or the address that did not answer and wh
 **Save and connect**, **Cancel**.
 
 Editing keeps the engine fixed. An empty password keeps the stored one. A stored password is
-only reused for the host, port and user it was saved for.
+only reused for the host, port, user and SSH tunnel (host, port, user) it was saved for.
 
 ### Connection menu
 
 **Done.** Each connection has a ⋯ menu, also on right-click: **Edit connection**,
 **Duplicate**, **Disconnect**, **Delete connection**. The implementation adds **Refresh**.
 
-Deleting says what is lost and what is kept: teiu studio forgets the connection and its
+Deleting says what is lost and what is kept: Teiú Studio forgets the connection and its
 saved password, AI assistants lose access, the database is not touched, and saved queries and
 history stay. A production connection requires typing its name.
 
@@ -181,7 +203,9 @@ A connection that fails (`Offline`) shows the server's error, a hint, **Retry** 
 **Partial.**
 
 - The tree starts at the connections. Only the current one opens by default, and what is
-  open is remembered (remembering is **Planned**).
+  open is remembered. No connection is opened at startup: its nodes come back when it is.
+- Each connection remembers the database last picked. If it cannot be opened, the saved one
+  is used.
 - Folders use the icon of their contents in `muted`, with a count; objects take `accent`,
   `string` or `text`. Primary key columns use the key icon.
 - Children load when a node opens.
@@ -219,23 +243,32 @@ Screens `Main`, `Autocomplete`, `Running`, `QueryError`, `NoRows`, `Search`.
 
 ### Editor
 
-**Partial**: Format and saving are **Planned**.
+**Done**.
 
-- Document tabs with a `+` for a new query, line numbers and SQL highlighting.
+- Document tabs with a `+` for a new query (`⌘/Ctrl T`), line numbers and SQL highlighting.
+  Each tab keeps its selection and undo history while another tab or screen is shown.
+- **Save** and `⌘/Ctrl S` keep the whole tab as a saved query with a name, folder and
+  connection (the form is not in the design). Saving the same tab again replaces the query.
 - Toolbar: **Format** and **Run**. `⌘/Ctrl Enter` runs the selection, or the whole editor.
-- Suggestions show name and type. Arrows choose, Enter or Tab inserts, Esc closes,
+- **Format** (`⌘/Ctrl Shift F`) formats the selection, or the whole editor, as one undoable
+  edit, with the keyword case and tab width chosen in Settings. A script that cannot be
+  formatted without changing its meaning stays unchanged.
+- Suggestions show name and type (the data type, for a column). Arrows choose, Enter or Tab inserts, Esc closes,
   `Ctrl Space` reopens.
 - The divider between editor and results can be dragged or moved with the arrow keys, and
   double-click resets it. The results pane can be maximized or hidden.
 
 ### Results
 
-**Partial**: Export, History and Profile tabs are **Planned**.
+**Done**. The Profile tab (not designed) shows what Teiú Studio measured for the tab's last run,
+network included: total time, time to the first result, and rows shown or affected.
+
+The History tab lists what was run on the current connection, as in [History](#history-history).
 
 - View tabs: Results, History, Profile. A summary shows rows and time, then **Export**.
 - A virtualized grid; `NULL` is distinct from empty text.
-- At most 1,000 rows per result are kept; the rest is read and discarded, and the cut is
-  announced.
+- Each result keeps as many rows as the row limit in Settings says, at most 1,000; the rest is
+  read and discarded, and the cut is announced. The SQL is never changed.
 
 | State | What the user sees |
 |---|---|
@@ -262,6 +295,8 @@ stop for confirmation. A script that cannot be parsed but names one of these com
 stops. The dialog names the statement, the database and, when the server has an estimate,
 the number of rows. In production the user types the connection name to continue.
 
+A `MERGE` that deletes, and a column type change with `USING`, are confirmed too.
+
 The check reads the script's text: it does not see inside functions or `DO` blocks. It
 guards against mistakes, not against intent.
 
@@ -270,72 +305,202 @@ guards against mistakes, not against intent.
 - Production connections open read-only, with a banner and **Enable writing** for the
   current session.
 - A connection marked read-only never offers writing.
-- This uses `default_transaction_read_only`, which a script can turn off. The real guarantee
-  is a database user without write permission.
+- While read-only, each script runs inside a read-only transaction that it cannot leave:
+  transaction commands (`BEGIN`, `COMMIT`, `ROLLBACK`…) are refused, and writing cannot be
+  disabled while a transaction is open. This does not stop what a role can do outside the
+  database, such as `COPY … TO PROGRAM`. The real guarantee is a database user without write
+  permission.
 
 ## Other screens
 
-All **Planned**.
+All **Planned**, except saved queries, History, the query planner, the profiler, the table editor and structure, the ER
+diagram, command search and where a status is given.
 
 ### Saved queries (`Saved`)
 
-Folders with counts, search, **New folder** and **New query**. A table with name, connection,
-folder, last run and **Open**, with favorites marked by a star, and a preview of the selected
-query.
+**Done.**
+
+Folders with counts, search (name and SQL), **New folder** (its form asks for a name) and **New
+query**. A table with name, connection, folder, last run and **Open**, with favorites marked by
+a star that toggles them, and a read-only preview of the selected query.
+
+- **Open** shows the tab that already holds the query, or loads it into a new one, on its
+  connection if it still exists.
+- Last run is updated when a run from the query's tab succeeds, even if the text was edited.
+- Queries stay on this computer and survive deleting their connection. A query that may
+  contain a password or secret is not saved.
+- Deleting or renaming queries and folders is not designed.
 
 ### History (`History`)
 
+**Done.**
+
 Search and a filter by connection. Each entry has the query, connection, time, duration and
-**Open**. **Clear history** asks first, keeps saved queries and cannot be undone.
+**Open**, which loads the query into a new editor tab on its connection, without running it.
+**Clear history** asks first, keeps saved queries and cannot be undone.
+
+- Every script sent to the server is recorded, including failed and cancelled runs.
+- History stays on this computer and is never logged. It keeps the last 1,000 runs; scripts
+  over 100 KB are not recorded.
+- In a statement that mentions a password, secret, token, key or credential, string literals
+  are stored as `<redacted>` and comments are dropped. A secret in a statement with none of
+  those words is not detected.
+- History survives deleting its connection.
 
 ### Query planner (`Plan`)
+
+**Done.** Opens from the rail, the editor's **Explain** button or `⌘/Ctrl E`, for the selected
+text or the whole editor. Opening runs nothing. One statement is explained at a time.
 
 **Run EXPLAIN ANALYZE** and **Back to query**. Plan steps are indented as a tree, each with
 its time, share of the total and a bar. The selected step explains itself in plain words and
 may suggest an index, with **Copy to editor** and the advice to try it on a copy of the data.
 
-`EXPLAIN ANALYZE` executes the statement, so for writes it must go through the same checks
-as Run.
+`EXPLAIN ANALYZE` executes the statement, so it goes through the same checks as Run: risky
+statements are confirmed, and read-only sessions block writes. What the statement changed is
+rolled back, though sequences still advance. A script with several
+statements is refused, and the statement is sent prepared, so the server runs one command at
+most. As with Run, the confirmation does not see inside functions.
+
+An index is suggested only for a sequential scan that discards at least 1,000 rows and 90% of
+what it reads, filtered by equalities joined by `AND` or by one range.
 
 ### Profiler (`Profiler`)
 
-Queries per minute, median latency, slow queries (over 40 ms) and connections in use. A
-latency chart of the last 24 minutes with slow minutes in `danger`, **Pause** and **Record
-session**, and the slowest queries with calls, mean, max, rows and **Explain**.
+**Done**, not yet tried in the native window. Numbers come from `pg_stat_statements`, for the
+current database. When the server does not have it, the screen says so and how to enable it.
+
+- **Cards:** queries per minute and mean latency over the last minute, statements whose mean
+  is over 40 ms since the statistics were reset, and connections in use on the whole server.
+  The design shows a median, which the statistics cannot give.
+- **Chart:** mean latency of each of the last 24 minutes, slow minutes in `danger`. It only
+  covers time while the screen was open and not paused.
+- **Pause** stops reading. **Record session** (not designed) compares the statistics at
+  Record and at Stop and lists only what ran in between, even if the screen was left. It is
+  kept in memory, until discarded, the app closes or another database is profiled.
+- **Slowest queries:** the 20 with the highest mean, with calls, mean, max, total rows and
+  **Explain**, which copies the query to a new tab and opens the planner. The statistics
+  replace constants with `$1`, `$2`…; such a query stays in the editor to be completed.
+  A recording has no max, which cannot be told for a period.
+- Figures include what every client ran, except the profiler's own statements. Passwords are
+  removed from the statement texts, which are never logged.
 
 ### Table editor and structure (`Table`, `Structure`)
 
-- **Data:** a filter, **Add row**, and edits marked as new, edited (showing the old value) or
-  deleted. **Review changes** shows the exact SQL in one transaction before **Apply**.
-- **Structure:** columns with type, nullability, default and key, indexes with their columns
-  and uniqueness, and **Add column** (its form is not designed).
+- **Data** (**Done**): a filter, **Add row**, and edits marked as new, edited (showing the old
+  value) or deleted. **Review changes** shows the exact SQL in one transaction before **Apply**.
+  - A table is opened by clicking it in the tree, switching to its database first.
+  - The filter is a `WHERE` condition, run as one statement in a read-only transaction. At most
+    1,000 rows are shown, sorted by primary key.
+  - Apply runs on a session of its own. Each statement must change exactly one row; otherwise,
+    or on any error, everything is rolled back and the edits are kept.
+  - Without a primary key the table cannot be edited, rows cannot be added either. Read-only
+    connections cannot edit; production needs **Enable writing** to apply.
+  - A row is matched by its primary key and by the values loaded for the changed columns (all
+    of them for a delete), so a change made by someone else since the load is not overwritten.
+- **Structure** (**Done**): columns with type, nullability, default and key, indexes with their columns
+  and uniqueness, and **Add column**.
+  - A column is marked unique only when it is unique by itself; composite keys show in Indexes.
+  - The form (not in the design) takes a name, a type, a default value and nullability. The
+    default is a value, not an expression. The SQL is shown before **Apply**.
+  - The type must be one type name, without quotes or constraints. Read-only connections cannot
+    add columns; production needs **Enable writing** to apply.
 
 ### ER diagram (`Diagram`)
 
+**Done.**
+
 One schema at a time: a box per table with columns, types and PK/FK marks, lines for foreign
-keys, **Auto arrange** and **Export PNG**.
+keys, **Auto arrange** and **Export PNG**. It opens from the rail, with a schema selector, or
+as the **Diagram** view of a table, which points that table out.
+
+- Tables can be dragged; **Auto arrange** puts them back, referenced tables to the left.
+  Positions are not remembered after leaving the screen.
+- Zoom goes from 25% to 200%; larger schemas are scrolled.
+- Partitions are shown as their parent table. Views are left out. A foreign key to another
+  schema keeps its **FK** mark but has no line.
+- The PNG holds the whole schema in the current theme and arrangement, at up to twice the
+  size on screen. The save dialog chooses where it goes.
 
 ### Import and export (`Transfer`)
 
+**Done**, not yet tried in the native window.
+
 - **Import** CSV, JSON or SQL into a table, by drag and drop or **Choose file**.
+  - Choosing or dropping a file only picks it; **Import file** starts. UTF-8, up to 100 MB.
+  - It runs in one transaction on a session of its own: an error or **Cancel** keeps nothing.
+  - CSV: comma separated, the first line names the columns, an empty field is `NULL` and `""`
+    is empty text. A `'` added by the export's formula protection is imported as it is.
+  - JSON: an array of objects. A missing key takes the column's default. Nested values are
+    sent as JSON text, which array columns do not accept.
+  - SQL: the file names its own tables, so **Into table** does not apply. Destructive
+    statements are confirmed as in the editor. Transaction control (`BEGIN`, `COMMIT`,
+    `ROLLBACK`, `SAVEPOINT`…), `COPY` and psql commands are refused before anything runs, so
+    a plain `pg_dump` file must be made with `--inserts`, without `\` commands.
+  - Read-only connections cannot import; production needs **Enable writing**.
+  - Imports are not recorded in the history. Column mapping and preview are not designed.
 - **Export** query results or a table as CSV, JSON or SQL inserts, with optional column
   names.
+  - **Export** in the results bar opens this screen with the current result selected.
+  - A query result is exported from the rows kept; the query is never run again. A result
+    cut at the row limit, or holding values cut at 10,000 characters, says so first.
+  - A table or view is read whole, in a read-only transaction of its own.
+  - `NULL` in CSV is an empty field and empty text is `""`. JSON and SQL keep every value as
+    the server's text (JSON strings, SQL literals) or `null`/`NULL`.
+  - CSV values that a spreadsheet would run as a formula get a leading `'`, unless
+    **Protect spreadsheet formulas** is turned off.
+  - The file replaces an existing one only when complete.
 
 File drop uses Tauri's drag-and-drop event, not HTML5 drop.
 
 ### Backup and restore (`Backup`)
 
-- **Back up now:** database, contents (schema and data, schema only, data only), folder
-  (`Documents/teiu studio/backups`), compression and password encryption.
-- **Schedule:** off, daily or weekly; keep the last 7, 30 or all. Runs only while teiu studio
-  and the computer are on.
-- **Backups:** when, database, type, size and check (verified, not verified, failed).
-- **Restore:** into a new database (default) or replacing the current one.
+**Partial**: not tried in the native window.
+
+- **Back up now** (**Done**): database, contents (schema and data, schema only, data only),
+  folder (`Documents/Teiú Studio/backups`), compression and password encryption.
+  - The `pg_dump` and `pg_restore` installed by the user do the work, in the custom format. They
+    must be of the server's major version or newer; the closest one is used.
+  - They are searched in `PATH` and the usual install folders, since an app opened from the
+    Finder gets a minimal `PATH`. `TEIU_PG_BIN` names another folder.
+  - An encrypted backup is an [age](https://age-encryption.org) file (`.dump.age`), so the
+    `age` tool can also open it. The password is not kept.
+- **Schedule** (**Done**), one for each connection: **off**, daily or weekly, of one database;
+  keep the last **7**, 30 or all.
+  - It is off until the user turns it on. It runs at 02:00 local time, the first time at the
+    next 02:00, then a day or a week after the last run.
+  - It runs only while Teiú Studio and the computer are on. A missed backup runs once, when
+    the app is next open.
+  - It uses the password in the system password store and backs up schema and data. It is not
+    encrypted, since no backup password is kept. The connection does not have to be open.
+  - Every backup is verified, and a failed one is listed.
+  - Retention runs after a scheduled backup that did not fail. It removes only older
+    backups of the same database made by the schedule, keeping the newest that did not fail
+    the check. Manual backups, other files and files changed since are never removed.
+- **Backups** (**Done**): when, database, type, size and check. Each backup is read back with
+  `pg_restore` (verified, not verified or failed); a failed backup is listed without a file.
+  The list shows the backups of the current connection.
+- **Restore** (**Done**), from the list or **Restore from file…**: into a new database (default,
+  `[name]_restored`) or replacing an existing one, in one transaction.
+  - It needs a session that can write. Replacing is confirmed, in production by typing the
+    connection name.
+  - A new database is restored without owners and permissions, and is removed if the restore
+    fails.
+  - Replacing drops what the backup holds and creates it again. Objects created after the
+    backup are kept, and if one of them depends on a replaced object, nothing changes. A
+    data-only backup adds its rows.
+- After a confirmed destructive statement, the result offers **Open backups**.
 
 ### Command search (`Search`)
 
-`⌘/Ctrl K` opens one search over connections, tables, saved queries and commands, with up to
-nine results. Arrows choose, Enter opens, Esc closes.
+**Done.** `⌘/Ctrl K` or the field in the top bar opens one search over connections, tables,
+saved queries and commands, with up to nine results. Arrows choose, Enter opens, Esc closes.
+
+- Typed text is matched against the name and the kind of each result.
+- Tables are those of the current connection's database, once it is connected. Views are not
+  listed.
+- A command is offered only when its screen exists.
+- It does not open over a dialog or a waiting overlay.
 
 ## NoSQL screens
 
@@ -349,8 +514,8 @@ All **Planned**.
 
 ## Settings
 
-Screen `Settings`. **Partial**: theme and language are in the status bar; the screen itself
-is **Planned**. Defaults in bold.
+Screen `Settings`. **Partial**: it opens from the rail and with `⌘/Ctrl ,`. Themes, Language,
+Shortcuts, Editor, Connections and safety, and About are done. Backups has the defaults for new backups, and verification is locked on. About lists only PostgreSQL, the engine that works. Defaults in bold.
 
 | Section | Setting | Values |
 |---|---|---|
@@ -361,27 +526,35 @@ is **Planned**. Defaults in bold.
 | | autocomplete | **on** |
 | | uppercase keywords when formatting | **on** |
 | | wrap long lines | **off** |
-| | row limit added to `SELECT` without one | **100**, 500, 1000, none |
-| Connections and safety | confirm risky statements | **on** |
-| | production opens read-only | **on** |
-| | review table edits before saving | **on** |
+| | row limit: rows kept from each query result | 100, 500, **1000** |
+| Connections and safety | confirm risky statements | **on**, locked |
+| | production opens read-only | **on**, locked |
+| | review table edits before saving | **on**, locked |
 | | query timeout | 10 s, **30 s**, 5 min, off |
 | | disconnect when idle | 10 min, **30 min**, never |
-| Backups | folder | `Documents/teiu studio/backups` |
-| | schedule | off, **daily**, weekly |
-| | backups to keep | **7**, 30, all |
-| | compress, verify | **on** |
+| Backups | folder | `Documents/Teiú Studio/backups` |
+| | schedule | set for each connection on the backup screen, **off** |
+| | backups to keep (new schedules) | **7**, 30, all |
+| | compress | **on** |
+| | verify | **on**, locked |
 | | encrypt with a password | **off** |
 | Shortcuts | read-only list | see below |
 | About | version, platforms, databases | |
 
-The implementation has no query timeout and no idle disconnect yet.
+- **Query timeout** is a `statement_timeout` on the editor's server session, for Run and
+  Explain. Export, import and the table editor use sessions of their own and are not limited
+  by it. A new value waits until no transaction is open. **Off** leaves the server's own
+  limit, and a script can change it.
+- **Disconnect when idle** closes a connection not used for that long: no input while it is
+  active and nothing running. It never closes one with an open transaction, an operation
+  running or waiting for confirmation, or unsaved table edits, nor during an export or
+  import. Results stay. Temporary tables and session settings are lost with the session.
 
 ## AI access (MCP)
 
 Screens `Mcp` and `McpApproval`. **Planned.**
 
-teiu studio runs an MCP server that assistants start with:
+Teiú Studio runs an MCP server that assistants start with:
 
 ```json
 "teiu": { "command": "teiu-studio", "args": ["mcp"] }
@@ -424,19 +597,19 @@ access. Passwords and connection settings are never exposed.
 | Action | Keys (`⌘` or `Ctrl`) | Status |
 |---|---|---|
 | Run query or selection | `Enter` | Done |
-| Command search | `K` | Planned |
-| Explain query | `E` | Planned |
-| Save query | `S` | Planned |
-| Format query | `Shift F` | Planned |
-| New query tab | `T` | Planned |
-| Settings | `,` | Planned |
+| Command search | `K` | Done |
+| Explain query | `E` | Done |
+| Save query | `S` | Done |
+| Format query | `Shift F` | Done |
+| New query tab | `T` | Done |
+| Settings | `,` | Done |
 
 ## Storage and security
 
 **Done** for what exists.
 
 - Connections are a JSON file in the app's data folder, without passwords.
-- Passwords live only in the macOS Keychain, Windows Credential Manager or the Linux keyring.
+- Passwords and SSH key passphrases live only in the macOS Keychain, Windows Credential Manager or the Linux keyring.
   They are never written to files, logs or error messages, and never sent back to the
   interface.
 - Only the Rust side talks to databases; the interface calls it through `src/ipc`.
@@ -458,16 +631,13 @@ Controls for later phases stay disabled until they work. Progress is in [TASKS.m
 
 To decide before building the screen concerned:
 
-1. **Row limit:** the design adds `LIMIT 100` to queries without one; the app keeps up to
-   1,000 rows and does not change the SQL.
-2. **Profiler source:** the design does not say where the numbers come from. In PostgreSQL it
-   could be `pg_stat_statements`, which the server must have enabled, or only the queries run
-   in teiu studio.
-3. **Backup engine:** run `pg_dump` and `pg_restore`, which must be installed or bundled, or
-   write an exporter.
-4. **Schedule:** Settings says backups run while teiu studio is open; the backup screen also
-   shows a fixed time (02:00). A time picker is not designed.
-5. **Command search results** for engines without tables.
-6. **Missing forms:** new column, new document, edit value and expiry, add assistant and new
-   folder are only placeholders in the prototype.
-7. **Fonts:** the design system asks to confirm the official wordmark font.
+1. **Row limit:** decided. The design adds `LIMIT 100` to queries without one; the app does not
+   change the SQL, and the setting only says how many rows of a result are kept. There is no
+   "none".
+2. **Backup engine:** decided: the `pg_dump` and `pg_restore` installed by the user.
+3. **Schedule:** decided: a fixed 02:00 while Teiú Studio is open, a missed backup runs when
+   it is next open, and it is off until turned on (the design shows daily).
+4. **Command search results** for engines without tables.
+5. **Missing forms:** new document, edit value and expiry, and add assistant are only
+   placeholders in the prototype.
+6. **Fonts:** the design system asks to confirm the official wordmark font.

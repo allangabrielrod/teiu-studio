@@ -1,11 +1,11 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="docs/logo-light.svg">
-    <img src="docs/logo.svg" alt="teiu studio: a pixel-art tegu lizard blinking next to the words connect, query, manage" width="540">
+    <img src="docs/logo.svg" alt="Teiú Studio: a pixel-art tegu lizard blinking next to the words connect, query, manage" width="540">
   </picture>
 </p>
 
-# teiu studio
+# Teiú Studio
 
 [![CI](https://github.com/allangabrielrod/teiu-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/allangabrielrod/teiu-studio/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-A3DF72.svg)](LICENSE.md)
@@ -14,7 +14,7 @@ A desktop tool to connect, query and manage databases, built with Tauri 2, Rust 
 
 This first version supports **PostgreSQL**. Connections stay on your computer and passwords go to the system password store. No account is needed.
 
-> **This is an early version, tested by hand and automated tests on macOS only.** Read-only mode guards against mistakes, not against a determined script: for a real guarantee, connect with a database user that cannot write.
+> **This is an early version, tested by hand and automated tests on macOS only.** Read-only mode is enforced with a read-only transaction, but it is not a permission system: for a real guarantee, connect with a database user that cannot write.
 
 [Features](#features) · [Requirements](#requirements) · [Install the tools](#install-the-tools) · [Run](#run) · [First use](#first-use) · [Development](#development)
 
@@ -106,7 +106,7 @@ docker compose -f dev/docker-compose.yml up -d
 3. **Test and save:** *Save and connect* stores the password in the macOS Keychain, Windows Credential Manager or the Linux keyring.
 4. **Run a query:** write it in the editor and press `⌘ Enter` (macOS) or `Ctrl Enter`. With text selected, only the selection runs.
 
-The theme and language are in the status bar. SSH tunnels are not supported yet: open one yourself and connect to `localhost`.
+The theme and language are in Settings.
 
 ## Development
 

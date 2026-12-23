@@ -1,8 +1,17 @@
 /** The only module that talks to the Rust side. Types mirror src-tauri/src. */
 import { Channel, invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 
 export type SslMode = "off" | "prefer" | "require" | "verify-full";
 export type Environment = "development" | "staging" | "production";
+
+export interface Ssh {
+  host: string;
+  port: number;
+  user: string;
+  /** Path of the private key file. */
+  keyFile: string;
+}
 
 export interface Profile {
   id: string;
@@ -14,9 +23,18 @@ export interface Profile {
   ssl: SslMode;
   environment: Environment;
   readOnly: boolean;
+  ssh?: Ssh | null;
 }
 
-export type ErrorKind = "sql" | "cancelled" | "readOnly" | "connection" | "busy" | "other";
+export type ErrorKind = "sql" | "cancelled" | "readOnly" | "connection" | "ssh" | "busy" | "other";
+
+/** An SSH server key the user has not trusted yet. */
+export interface HostKey {
+  host: string;
+  port: number;
+  fingerprint: string;
+  key: string;
+}
 
 export interface DbError {
   kind: ErrorKind;
@@ -24,6 +42,7 @@ export interface DbError {
   detail: string | null;
   hint: string | null;
   line: number | null;
+  hostKey?: HostKey | null;
 }
 
 export type Cell = string | null;
@@ -31,15 +50,76 @@ export type Cell = string | null;
 export type QueryEvent =
   | { type: "columns"; names: string[] }
   | { type: "rows"; rows: Cell[][] }
-  | { type: "statementEnd"; affected: number; truncated: boolean };
+  | { type: "statementEnd"; affected: number; truncated: boolean; clipped: boolean };
+
+export type ExportFormat = "csv" | "json" | "sql";
+
+export interface ExportOptions {
+  format: ExportFormat;
+  columnNames: boolean;
+  /** CSV only: keeps spreadsheets from reading a value as a formula. */
+  guardFormulas: boolean;
+}
+
+export type ExportSource =
+  | { kind: "results"; name: string; columns: string[]; rows: Cell[][] }
+  | { kind: "table"; schema: string; table: string };
+
+export interface Exported {
+  path: string;
+  rows: number;
+}
+
+/** A file chosen or dropped to be imported. Its path stays on the Rust side. */
+export interface PickedFile {
+  token: string;
+  name: string;
+  format: "csv" | "json" | "sql";
+}
+
+/** The table that the rows of a CSV or JSON file go into. */
+export interface ImportTarget {
+  schema: string;
+  table: string;
+}
+
+export type ImportOutcome =
+  | { status: "done"; rows: number; statements: number }
+  | { status: "needsConfirmation"; risks: Risk[]; more: number; sql: string };
 
 export interface Risk {
-  kind: "deleteAll" | "updateAll" | "drop" | "truncate" | "unknown";
+  kind: "deleteAll" | "updateAll" | "drop" | "truncate" | "mergeDelete" | "rewrite" | "unknown";
   object: string | null;
   rows: number | null;
 }
 
 export type RunOutcome = { status: "done" } | { status: "needsConfirmation"; risks: Risk[] };
+
+export type ExplainOutcome =
+  | { status: "done"; plan: unknown }
+  | { status: "needsConfirmation"; risks: Risk[] };
+
+/** What one statement has cost since the server's statistics were reset. */
+export interface StatementStats {
+  id: string;
+  calls: number;
+  totalMs: number;
+  maxMs: number;
+  rows: number;
+  query: string;
+}
+
+export type StatsSnapshot =
+  | { status: "notInstalled" }
+  | { status: "notLoaded" }
+  | {
+      status: "ready";
+      statements: StatementStats[];
+      /** Statements this role is not allowed to read. */
+      hidden: number;
+      connections: number;
+      maxConnections: number;
+    };
 
 export interface NodeRef {
   kind: string;
@@ -59,8 +139,184 @@ export interface TreeNode {
 export interface TableColumns {
   schema: string;
   table: string;
-  columns: string[];
+  /** A view or materialized view, not a table. */
+  view: boolean;
+  columns: { name: string; dataType: string }[];
 }
+
+export interface HistoryEntry {
+  id: string;
+  connectionId: string;
+  /** The name at the time of the run; the connection may be gone. */
+  connectionName: string;
+  sql: string;
+  /** Milliseconds since the Unix epoch. */
+  startedAt: number;
+  durationMs: number;
+}
+
+export interface SavedQuery {
+  /** Empty for a query not saved yet. */
+  id: string;
+  name: string;
+  /** Empty when the query is in no folder. */
+  folder: string;
+  connectionId: string;
+  /** The name when it was saved; the connection may be gone. */
+  connectionName: string;
+  sql: string;
+  favorite: boolean;
+  /** Milliseconds since the Unix epoch. */
+  lastRunAt: number | null;
+}
+
+export interface Library {
+  queries: SavedQuery[];
+  folders: string[];
+}
+
+export interface TableRef {
+  database: string;
+  schema: string;
+  name: string;
+}
+
+export interface Column {
+  name: string;
+  dataType: string;
+  nullable: boolean;
+  generated: boolean;
+}
+
+export interface TableData {
+  columns: Column[];
+  primaryKey: string[];
+  rows: Cell[][];
+  /** Row and column of the values that arrived cut. */
+  clipped: [number, number][];
+  truncated: boolean;
+}
+
+export interface ColumnValue {
+  column: string;
+  value: Cell;
+}
+
+export type Change =
+  | { kind: "insert"; values: ColumnValue[] }
+  /** `old` is what was loaded: the change is refused if the row no longer holds it. */
+  | { kind: "update"; key: ColumnValue[]; values: ColumnValue[]; old: ColumnValue[] }
+  | { kind: "delete"; key: ColumnValue[]; old: ColumnValue[] };
+
+export interface StructureColumn {
+  name: string;
+  dataType: string;
+  nullable: boolean;
+  /** The default expression as the server writes it, or `identity`. */
+  default: string | null;
+  primary: boolean;
+  unique: boolean;
+  /** The `table.column` each foreign key of this column points at. */
+  references: string[];
+}
+
+export interface Index {
+  name: string;
+  columns: string[];
+  unique: boolean;
+}
+
+export interface TableStructure {
+  columns: StructureColumn[];
+  indexes: Index[];
+}
+
+export interface ColumnDefinition {
+  name: string;
+  dataType: string;
+  nullable: boolean;
+  /** A value, not an expression. */
+  default: string | null;
+}
+
+export interface DiagramColumn {
+  name: string;
+  dataType: string;
+  primary: boolean;
+  foreign: boolean;
+}
+
+export interface DiagramTable {
+  name: string;
+  columns: DiagramColumn[];
+}
+
+export interface DiagramRelation {
+  table: string;
+  columns: string[];
+  target: string;
+  targetColumns: string[];
+}
+
+export interface SchemaDiagram {
+  tables: DiagramTable[];
+  relations: DiagramRelation[];
+}
+
+export type BackupContents = "full" | "schema" | "data";
+
+export interface Backup {
+  id: string;
+  connectionId: string;
+  database: string;
+  contents: BackupContents;
+  /** Milliseconds since the Unix epoch. */
+  createdAt: number;
+  /** Empty when the backup failed and left no file. */
+  path: string;
+  size: number | null;
+  encrypted: boolean;
+  check: "verified" | "notVerified" | "failed";
+  /** Made by a schedule, so retention may remove it. */
+  scheduled: boolean;
+}
+
+export interface ScheduleSettings {
+  database: string;
+  repeat: "daily" | "weekly";
+  /** How many scheduled backups are kept; `null` keeps all. */
+  keep: number | null;
+  compress: boolean;
+}
+
+export interface BackupSchedule extends ScheduleSettings {
+  connectionId: string;
+  /** When it was turned on, in milliseconds since the Unix epoch. */
+  since: number;
+  /** When its last backup ended, whether or not it worked. */
+  lastRun: number | null;
+}
+
+export interface BackupList {
+  folder: string;
+  /** Newest first. */
+  backups: Backup[];
+  schedules: BackupSchedule[];
+}
+
+/** A file chosen to be restored. Its path stays on the Rust side. */
+export interface RestoreFile {
+  token: string;
+  name: string;
+  encrypted: boolean;
+}
+
+export type RestoreSource = { kind: "backup"; id: string } | { kind: "file"; token: string };
+
+export type RestoreTarget =
+  | { kind: "new"; database: string }
+  /** `confirmation` is the connection name the user typed, which production needs. */
+  | { kind: "replace"; database: string; confirmation: string | null };
 
 export function toDbError(error: unknown): DbError {
   if (typeof error === "object" && error !== null && "kind" in error) return error as DbError;
@@ -69,22 +325,94 @@ export function toDbError(error: unknown): DbError {
 
 export const api = {
   listConnections: () => invoke<Profile[]>("list_connections"),
-  testConnection: (profile: Profile, password: string | null) =>
-    invoke<void>("test_connection", { profile, password }),
-  /** `password: null` keeps the stored one. */
-  saveConnection: (profile: Profile, password: string | null) =>
-    invoke<Profile>("save_connection", { profile, password }),
+  testConnection: (profile: Profile, password: string | null, passphrase: string | null) =>
+    invoke<void>("test_connection", { profile, password, passphrase }),
+  /** A `null` password or passphrase keeps the stored one. */
+  saveConnection: (profile: Profile, password: string | null, passphrase: string | null) =>
+    invoke<Profile>("save_connection", { profile, password, passphrase }),
+  trustHostKey: (hostKey: HostKey) => invoke<void>("trust_host_key", { hostKey }),
   duplicateConnection: (id: string) => invoke<Profile>("duplicate_connection", { id }),
   deleteConnection: (id: string) => invoke<void>("delete_connection", { id }),
   connect: (id: string, database: string | null = null) => invoke<void>("connect", { id, database }),
   disconnect: (id: string) => invoke<void>("disconnect", { id }),
+  /** Closes only if no work would be lost. Resolves with whether it closed. */
+  disconnectIfIdle: (id: string) => invoke<boolean>("disconnect_if_idle", { id }),
   treeChildren: (id: string, node: NodeRef) => invoke<TreeNode[]>("tree_children", { id, node }),
   completion: (id: string) => invoke<TableColumns[]>("completion", { id }),
-  runQuery(id: string, sql: string, limit: number, confirmed: boolean, onEvent: (e: QueryEvent) => void) {
+  /** `timeout` is in seconds; `null` leaves the server's own. */
+  runQuery(id: string, sql: string, limit: number, confirmed: boolean, timeout: number | null, onEvent: (e: QueryEvent) => void) {
     const events = new Channel<QueryEvent>();
     events.onmessage = onEvent;
-    return invoke<RunOutcome>("run_query", { id, sql, limit, confirmed, events });
+    return invoke<RunOutcome>("run_query", { id, sql, limit, confirmed, timeout, events });
   },
+  /** Runs `EXPLAIN ANALYZE`, which executes the statement. */
+  explainQuery: (id: string, sql: string, confirmed: boolean, timeout: number | null) =>
+    invoke<ExplainOutcome>("explain_query", { id, sql, confirmed, timeout }),
+  /** Resolves with `null` when the save dialog is dismissed. `onStart` runs once it has closed. */
+  exportData(id: string, source: ExportSource, options: ExportOptions, onStart: () => void) {
+    const started = new Channel<boolean>();
+    started.onmessage = onStart;
+    return invoke<Exported | null>("export_data", { id, source, options, started });
+  },
+  cancelExport: () => invoke<void>("cancel_export"),
+  /** Resolves with `null` when the dialog is dismissed. */
+  chooseImportFile: () => invoke<PickedFile | null>("choose_import_file"),
+  /** A script with destructive statements runs only once confirmed. */
+  importFile: (id: string, token: string, target: ImportTarget | null, confirmed: boolean) =>
+    invoke<ImportOutcome>("import_file", { id, token, target, confirmed }),
+  cancelImport: () => invoke<void>("cancel_import"),
+  /** Reports files dropped on the window. Returns the function that stops it. */
+  onFileDrop(onFile: (file: PickedFile) => void, onError: (error: DbError) => void) {
+    const listeners = Promise.all([
+      listen<PickedFile>("import-file", (event) => onFile(event.payload)),
+      listen<DbError>("import-file-error", (event) => onError(event.payload)),
+    ]);
+    return () => void listeners.then((stop) => stop.forEach((unlisten) => unlisten()));
+  },
+  /** Reads the server's statement statistics. */
+  profileSnapshot: (id: string) => invoke<StatsSnapshot>("profile_snapshot", { id }),
   cancelQuery: (id: string) => invoke<void>("cancel_query", { id }),
   setWritable: (id: string, writable: boolean) => invoke<void>("set_writable", { id, writable }),
+  /** Newest first. */
+  listHistory: () => invoke<HistoryEntry[]>("list_history"),
+  clearHistory: () => invoke<void>("clear_history"),
+  listSaved: () => invoke<Library>("list_saved"),
+  /** Adds the query, or replaces the one with the same id. */
+  saveQuery: (query: SavedQuery) => invoke<SavedQuery>("save_query", { query }),
+  createFolder: (name: string) => invoke<void>("create_folder", { name }),
+  markSavedRun: (id: string) => invoke<void>("mark_saved_run", { id }),
+  tableRows: (id: string, table: TableRef, filter: string, limit: number) =>
+    invoke<TableData>("table_rows", { id, table, filter, limit }),
+  previewChanges: (id: string, table: TableRef, changes: Change[]) =>
+    invoke<string[]>("preview_changes", { id, table, changes }),
+  applyChanges: (id: string, table: TableRef, changes: Change[]) =>
+    invoke<void>("apply_changes", { id, table, changes }),
+  tableStructure: (id: string, table: TableRef) => invoke<TableStructure>("table_structure", { id, table }),
+  schemaDiagram: (id: string, database: string, schema: string) =>
+    invoke<SchemaDiagram>("schema_diagram", { id, database, schema }),
+  /** Resolves with the path written, or `null` when the save dialog is dismissed. */
+  exportDiagram: (name: string, png: Uint8Array) =>
+    invoke<string | null>("export_diagram", { name, png: Array.from(png) }),
+  previewAddColumn: (id: string, table: TableRef, column: ColumnDefinition) =>
+    invoke<string>("preview_add_column", { id, table, column }),
+  addColumn: (id: string, table: TableRef, column: ColumnDefinition) =>
+    invoke<void>("add_column", { id, table, column }),
+  /** Changes the window or dock icon until the app quits. */
+  setAppIcon: (png: Uint8Array) => invoke<void>("set_app_icon", { png: Array.from(png) }),
+  listBackups: () => invoke<BackupList>("list_backups"),
+  /** Resolves with `null` when the dialog is dismissed. */
+  chooseBackupFolder: () => invoke<string | null>("choose_backup_folder"),
+  /** Fails when the client tools for the server are missing or too old. */
+  checkBackupTools: (id: string) => invoke<void>("check_backup_tools", { id }),
+  /** `encryption` is the password that encrypts the file. */
+  backUp: (id: string, database: string, contents: BackupContents, compress: boolean, encryption: string | null) =>
+    invoke<Backup>("back_up", { id, database, contents, compress, encryption }),
+  /** Resolves with `null` when the dialog is dismissed. */
+  chooseRestoreFile: () => invoke<RestoreFile | null>("choose_restore_file"),
+  restoreBackup: (id: string, source: RestoreSource, target: RestoreTarget, encryption: string | null) =>
+    invoke<void>("restore_backup", { id, source, target, encryption }),
+  cancelBackup: () => invoke<void>("cancel_backup"),
+  /** `null` turns the schedule of the connection off. */
+  setBackupSchedule: (id: string, schedule: ScheduleSettings | null) => invoke<void>("set_backup_schedule", { id, schedule }),
+  runScheduledBackup: (id: string) => invoke<Backup>("run_scheduled_backup", { id }),
 };

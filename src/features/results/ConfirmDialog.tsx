@@ -2,35 +2,38 @@ import { useState } from "react";
 import { Modal } from "../../app/Modal";
 import { useActive, useApp, useDatabaseName, useT } from "../../app/store";
 import type { Risk } from "../../ipc";
-import type { Run } from "./run";
 
 const sentences: Record<Risk["kind"], string> = {
   deleteAll: "Deletes every row in {0}.",
   updateAll: "Changes every row in {0}.",
   truncate: "Empties {0}.",
   drop: "Removes {0}.",
+  mergeDelete: "Deletes the rows of {0} that the MERGE matches.",
+  rewrite: "Rewrites a column of {0}, which can lose its values.",
   unknown: "This script could not be analyzed and may destroy data.",
 };
 
-export function ConfirmDialog({ run }: { run: Run }) {
+export function ConfirmDialog({ sql, risks, more = 0, note, onConfirm, onCancel }: { sql: string; risks: Risk[]; more?: number; note?: string; onConfirm(): void; onCancel(): void }) {
   const t = useT();
+  const language = useApp((s) => s.language);
   const active = useActive();
   const database = useDatabaseName();
-  const { run: execute, decline } = useApp();
   const [typed, setTyped] = useState("");
   if (!active) return null;
   const production = active.environment === "production";
   return (
-    <Modal label={t("Run this statement?")} onClose={decline}>
+    <Modal label={t("Run this statement?")} onClose={onCancel}>
       <h2>{t("Run this statement?")}</h2>
-      {run.risks.map((risk, i) => (
+      {risks.map((risk, i) => (
         <div key={i}>
           {t(sentences[risk.kind], risk.object ?? "—")}
-          {risk.rows !== null && ` ${t("About {0} rows.", risk.rows.toLocaleString("en-US"))}`}
+          {risk.rows !== null && ` ${t("About {0} rows.", risk.rows.toLocaleString(language))}`}
         </div>
       ))}
+      {note && <div>{note}</div>}
+      {more > 0 && <div>{t("And {0} more destructive statements.", more)}</div>}
       <div>{t("Database")}: <b>{database}</b> · {active.name}</div>
-      <pre className="mono" style={{ margin: 0, maxHeight: 160, overflow: "auto", border: "1px solid var(--border)", borderRadius: 8, padding: "8px 14px" }}>{run.sql}</pre>
+      <pre className="mono" style={{ margin: 0, maxHeight: 160, overflow: "auto", border: "1px solid var(--border)", borderRadius: 8, padding: "8px 14px" }}>{sql}</pre>
       {production && (
         <label className="field">
           {t("Type {0} to continue", active.name)}
@@ -38,8 +41,8 @@ export function ConfirmDialog({ run }: { run: Run }) {
         </label>
       )}
       <div className="acts">
-        <button className="btn" onClick={decline} autoFocus={!production}>{t("Cancel")}</button>
-        <button className="btn bad" disabled={production && typed !== active.name} onClick={() => void execute(run.sql, true)}>{t("Run anyway")}</button>
+        <button className="btn" onClick={onCancel} autoFocus={!production}>{t("Cancel")}</button>
+        <button className="btn bad" disabled={production && typed !== active.name} onClick={onConfirm}>{t("Run anyway")}</button>
       </div>
     </Modal>
   );
