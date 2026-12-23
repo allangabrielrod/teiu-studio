@@ -13,6 +13,7 @@ use rustls_platform_verifier::BuilderVerifierExt;
 use tokio::sync::Mutex;
 use tokio_postgres::config::SslMode as PgSslMode;
 use tokio_postgres::error::{ErrorPosition, SqlState};
+use tokio_postgres::tls::MakeTlsConnect;
 use tokio_postgres::{CancelToken, Client, Config, SimpleQueryMessage};
 use tokio_postgres_rustls::MakeRustlsConnect;
 
@@ -20,9 +21,11 @@ use super::{
     DbError, ErrorKind, EventSink, Node, NodeRef, Profile, QueryEvent, Result, Session, SslMode,
     TableColumns,
 };
+use crate::ssh::{SshAccess, Tunnel};
 
 const ROWS_PER_EVENT: usize = 200;
 const MAX_CELL_CHARS: usize = 10_000;
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Encrypts without checking the server certificate. This is what libpq does for
 /// `sslmode=prefer` and `require`; `verify-full` uses the platform verifier.
@@ -122,6 +125,7 @@ fn db_error(error: tokio_postgres::Error, sql: &str) -> DbError {
         detail: db.detail().map(str::to_owned),
         hint: db.hint().map(str::to_owned),
         line,
+        host_key: None,
     }
 }
 
@@ -136,6 +140,8 @@ pub struct PgSession {
     profile: Profile,
     password: String,
     tls: MakeRustlsConnect,
+    /// Carries every connection to the server, and closes with the session.
+    tunnel: Option<Tunnel>,
     /// The editor's session. It keeps transactions and settings between runs.
     query: Mutex<Client>,
     cancel: CancelToken,
@@ -144,9 +150,26 @@ pub struct PgSession {
 }
 
 impl PgSession {
+    /// Connects without any trusted SSH host, so a tunneled profile is refused
+    /// unless opened with [`PgSession::connect_with`].
     pub async fn connect(profile: Profile, password: String) -> Result<Self> {
+        Self::connect_with(profile, password, &SshAccess::default()).await
+    }
+
+    pub async fn connect_with(profile: Profile, password: String, ssh: &SshAccess) -> Result<Self> {
         let tls = tls_connector(profile.ssl)?;
-        let client = open(&profile, &password, &profile.database, &tls).await?;
+        let tunnel = match &profile.ssh {
+            Some(settings) => Some(Tunnel::open(settings, ssh).await?),
+            None => None,
+        };
+        let client = open(
+            &profile,
+            &password,
+            &profile.database,
+            &tls,
+            tunnel.as_ref(),
+        )
+        .await?;
         if profile.opens_read_only() {
             set_read_only(&client, true).await?;
         }
@@ -155,6 +178,7 @@ impl PgSession {
             profile,
             password,
             tls,
+            tunnel,
             query: Mutex::new(client),
             cancel,
             meta: Default::default(),
@@ -167,7 +191,9 @@ impl PgSession {
         if let Some(client) = clients.get(database).filter(|c| !c.is_closed()) {
             return Ok(client.clone());
         }
-        let client = Arc::new(open(&self.profile, &self.password, database, &self.tls).await?);
+        let tunnel = self.tunnel.as_ref();
+        let client = open(&self.profile, &self.password, database, &self.tls, tunnel).await?;
+        let client = Arc::new(client);
         clients.insert(database.to_owned(), client.clone());
         Ok(client)
     }
@@ -192,6 +218,7 @@ async fn open(
     password: &str,
     database: &str,
     tls: &MakeRustlsConnect,
+    tunnel: Option<&Tunnel>,
 ) -> Result<Client> {
     let mut config = Config::new();
     config
@@ -200,7 +227,7 @@ async fn open(
         .user(&profile.user)
         .dbname(database)
         .application_name("teiu studio")
-        .connect_timeout(Duration::from_secs(10))
+        .connect_timeout(CONNECT_TIMEOUT)
         .ssl_mode(match profile.ssl {
             SslMode::Off => PgSslMode::Disable,
             SslMode::Prefer => PgSslMode::Prefer,
@@ -209,14 +236,39 @@ async fn open(
     if !password.is_empty() {
         config.password(password);
     }
-    let (client, connection) = config.connect(tls.clone()).await.map_err(|e| {
+    let failed = |e| {
         let mut error = db_error(e, "");
         error.kind = ErrorKind::Connection;
         error
-    })?;
-    // Ends when the client is dropped.
+    };
+    // The connection tasks end when their client is dropped.
+    let Some(tunnel) = tunnel else {
+        let (client, connection) = config.connect(tls.clone()).await.map_err(failed)?;
+        tokio::spawn(connection);
+        return Ok(client);
+    };
+    let stream = tunnel.stream(&profile.host, profile.port).await?;
+    // The certificate is checked against the database's name, not the tunnel's.
+    let tls = tls_for(tls, &profile.host)?;
+    let (client, connection) =
+        tokio::time::timeout(CONNECT_TIMEOUT, config.connect_raw(stream, tls))
+            .await
+            .map_err(|_| {
+                DbError::new(ErrorKind::Connection, "The database did not answer in time")
+            })?
+            .map_err(failed)?;
     tokio::spawn(connection);
     Ok(client)
+}
+
+type Stream = russh::ChannelStream<russh::client::Msg>;
+
+fn tls_for(
+    tls: &MakeRustlsConnect,
+    host: &str,
+) -> Result<<MakeRustlsConnect as MakeTlsConnect<Stream>>::TlsConnect> {
+    <MakeRustlsConnect as MakeTlsConnect<Stream>>::make_tls_connect(&mut tls.clone(), host)
+        .map_err(DbError::other)
 }
 
 /// A guard against mistakes, not a security boundary: a script can turn it off.
@@ -494,8 +546,17 @@ impl Session for PgSession {
     }
 
     async fn cancel(&self) -> Result<()> {
+        let Some(tunnel) = &self.tunnel else {
+            return self
+                .cancel
+                .cancel_query(self.tls.clone())
+                .await
+                .map_err(|e| db_error(e, ""));
+        };
+        let stream = tunnel.stream(&self.profile.host, self.profile.port).await?;
+        let tls = tls_for(&self.tls, &self.profile.host)?;
         self.cancel
-            .cancel_query(self.tls.clone())
+            .cancel_query_raw(stream, tls)
             .await
             .map_err(|e| db_error(e, ""))
     }

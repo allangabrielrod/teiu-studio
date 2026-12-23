@@ -1,6 +1,7 @@
 mod commands;
 pub mod drivers;
 pub mod guard;
+pub mod ssh;
 mod store;
 
 use tauri::Manager;
@@ -10,12 +11,13 @@ pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
             let dir = app.path().app_config_dir()?;
-            app.manage(commands::AppState::new(store::Store::new(dir)));
+            app.manage(commands::AppState::new(dir));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             commands::list_connections,
             commands::test_connection,
+            commands::trust_host_key,
             commands::save_connection,
             commands::duplicate_connection,
             commands::delete_connection,

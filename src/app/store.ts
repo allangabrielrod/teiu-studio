@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { api, toDbError, type DbError, type Profile, type TableColumns } from "../ipc";
+import { api, toDbError, type DbError, type HostKey, type Profile, type TableColumns } from "../ipc";
 import { translate, type Language } from "../i18n";
 import { applyEvent, startRun, type Run } from "../features/results/run";
 
@@ -42,6 +42,8 @@ interface State {
   notify(message: string): void;
   open(id: string): Promise<void>;
   useDatabase(database: string): Promise<void>;
+  /** Records a confirmed SSH host key and connects again. */
+  trustHostKey(id: string, hostKey: HostKey): Promise<void>;
   close(id: string): Promise<void>;
   refresh(id: string): void;
   saved(profile: Profile): Promise<void>;
@@ -177,6 +179,16 @@ export const useApp = create<State>()((set, get) => {
       } finally {
         if (get().connecting === id) set({ connecting: null });
       }
+    },
+    async trustHostKey(id, hostKey) {
+      try {
+        await api.trustHostKey(hostKey);
+      } catch (error) {
+        report(error);
+        return;
+      }
+      await get().close(id);
+      await get().open(id);
     },
     async close(id) {
       await api.disconnect(id).catch(report);

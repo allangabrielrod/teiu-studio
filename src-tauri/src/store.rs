@@ -69,6 +69,20 @@ fn entry(id: &str) -> Result<keyring::Entry> {
     keyring::Entry::new(SERVICE, id).map_err(DbError::other)
 }
 
+/// Keyring account of the SSH key passphrase of a connection.
+fn passphrase_account(id: &str) -> String {
+    format!("{id}:ssh-passphrase")
+}
+
+pub fn passphrase(id: &str) -> Result<String> {
+    password(&passphrase_account(id))
+}
+
+/// An empty passphrase removes the stored one.
+pub fn set_passphrase(id: &str, passphrase: &str) -> Result<()> {
+    set_password(&passphrase_account(id), passphrase)
+}
+
 pub fn password(id: &str) -> Result<String> {
     match entry(id)?.get_password() {
         Ok(password) => Ok(password),
@@ -112,6 +126,7 @@ mod tests {
                 ssl: SslMode::Prefer,
                 environment: Environment::Development,
                 read_only: false,
+                ssh: None,
             })
             .unwrap();
         saved.name = "renamed".into();
@@ -125,6 +140,23 @@ mod tests {
         );
         store.remove(&saved.id).unwrap();
         assert!(store.list().unwrap().is_empty());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn loads_a_profile_saved_without_ssh_settings() {
+        // Arrange
+        let dir = std::env::temp_dir().join(format!("teiu-store-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let json = r#"[{"id":"a","name":"n","host":"h","port":5432,"database":"d",
+            "user":"u","ssl":"prefer","environment":"development","readOnly":false}]"#;
+        fs::write(dir.join("connections.json"), json).unwrap();
+
+        // Act
+        let loaded = Store::new(dir.clone()).get("a");
+
+        // Assert
+        assert!(loaded.unwrap().ssh.is_none());
         fs::remove_dir_all(dir).unwrap();
     }
 }

@@ -23,6 +23,7 @@ Progress of teiu studio. `[x]` done, `[ ]` to do.
 
 - [ ] Native window on macOS, including the position of the window buttons
 - [ ] TLS connections (`Require` and `Verify full`) against a server with TLS
+- [ ] SSH tunnel on Windows and Linux
 - [ ] The app running on Windows and Linux
 
 ## Phase 2 — Remaining screens (PostgreSQL)
@@ -37,6 +38,7 @@ Progress of teiu studio. `[x]` done, `[ ]` to do.
 - [ ] Search (`⌘K` / `Ctrl K`)
 - [ ] Settings screen
 - [ ] Format query
+- [x] SSH tunnel for connections
 
 ## Phase 3 — More engines
 
@@ -61,7 +63,7 @@ Progress of teiu studio. `[x]` done, `[ ]` to do.
 
 ## Ideas and debts
 
-- [ ] SSH tunnel
+- [ ] SSH tunnel: `ssh-agent`, password sign-in, host certificates and a file picker for the key
 - [ ] Remember the last database picked for each connection
 - [ ] App icon that follows the theme
 - [ ] Windows and Linux icon that fills the tile

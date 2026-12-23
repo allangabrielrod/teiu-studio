@@ -22,6 +22,17 @@ pub enum Environment {
     Production,
 }
 
+/// The SSH server a connection goes through.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Ssh {
+    pub host: String,
+    pub port: u16,
+    pub user: String,
+    /// Path of the private key file. Its passphrase is never part of the profile.
+    pub key_file: String,
+}
+
 /// A saved connection. The password is never part of it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -36,6 +47,8 @@ pub struct Profile {
     pub ssl: SslMode,
     pub environment: Environment,
     pub read_only: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ssh: Option<Ssh>,
 }
 
 impl Profile {
@@ -52,11 +65,24 @@ pub enum ErrorKind {
     Cancelled,
     ReadOnly,
     Connection,
+    /// The tunnel failed, before the database was involved.
+    Ssh,
     Busy,
     Other,
 }
 
+/// An SSH server key the user has not trusted yet. All of it is public.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HostKey {
+    pub host: String,
+    pub port: u16,
+    pub fingerprint: String,
+    /// The key in OpenSSH format.
+    pub key: String,
+}
+
 #[derive(Debug, Clone, Serialize, thiserror::Error)]
+#[serde(rename_all = "camelCase")]
 #[error("{message}")]
 pub struct DbError {
     pub kind: ErrorKind,
@@ -65,6 +91,7 @@ pub struct DbError {
     pub hint: Option<String>,
     /// 1-based line of the script where the server located the problem.
     pub line: Option<u32>,
+    pub host_key: Option<Box<HostKey>>,
 }
 
 impl DbError {
@@ -75,6 +102,7 @@ impl DbError {
             detail: None,
             hint: None,
             line: None,
+            host_key: None,
         }
     }
 

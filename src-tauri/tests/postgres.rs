@@ -20,6 +20,7 @@ fn profile() -> Profile {
         ssl: SslMode::Prefer,
         environment: Environment::Development,
         read_only: false,
+        ssh: None,
     }
 }
 
