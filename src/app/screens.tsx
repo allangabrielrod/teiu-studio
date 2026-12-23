@@ -4,7 +4,8 @@ import { Settings } from "../features/settings/Settings";
 import { PlanScreen } from "../features/plan/PlanScreen";
 import { HistoryScreen } from "../features/history/HistoryScreen";
 import { ObjectTree } from "../features/tree/ObjectTree";
-import type { ToolName } from "./store";
+import { TableScreen } from "../features/table/TableScreen";
+import { useApp, type ToolName } from "./store";
 
 interface ScreenEntry {
   /** Shown in the window title; an English key for `t()`. */
@@ -13,11 +14,13 @@ interface ScreenEntry {
   component: ComponentType;
 }
 
+/** Also shows the table opened from the tree, so the tree keeps what is open. */
 function SqlWorkspace() {
+  const screen = useApp((s) => s.screen);
   return (
     <>
       <ObjectTree />
-      <Workspace />
+      {screen.name === "table" ? <TableScreen table={screen.table} /> : <Workspace />}
     </>
   );
 }

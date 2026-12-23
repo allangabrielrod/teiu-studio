@@ -33,6 +33,9 @@ pub fn run() {
             commands::set_writable,
             commands::list_history,
             commands::clear_history,
+            commands::table_rows,
+            commands::preview_changes,
+            commands::apply_changes,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

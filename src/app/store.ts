@@ -2,13 +2,14 @@ import { create } from "zustand";
 import { api, toDbError, type DbError, type Profile, type Risk, type TableColumns } from "../ipc";
 import { translate, type Language } from "../i18n";
 import { applyEvent, startRun, type Run } from "../features/results/run";
+import { useTables, type OpenTable } from "../features/table/store";
 
 export const ROW_LIMIT = 1000;
 
 export type ToolName =
   | "workspace" | "saved" | "history" | "plan" | "profiler"
   | "diagram" | "transfer" | "backup" | "mcp" | "settings";
-export type Screen = { name: ToolName } | { name: "form"; id: string | null };
+export type Screen = { name: ToolName } | { name: "form"; id: string | null } | { name: "table"; table: OpenTable };
 export interface Tab { id: number; label: string; sql: string }
 /** The last EXPLAIN ANALYZE of a tab. */
 export interface Explain {
@@ -57,6 +58,8 @@ interface State {
   notify(message: string): void;
   open(id: string): Promise<void>;
   useDatabase(database: string): Promise<void>;
+  /** Shows a table, first switching to its database if needed. */
+  openTable(table: OpenTable): Promise<void>;
   close(id: string): Promise<void>;
   refresh(id: string): void;
   saved(profile: Profile): Promise<void>;
@@ -213,6 +216,15 @@ export const useApp = create<State>()((set, get) => {
         if (get().connecting === id) set({ connecting: null });
       }
     },
+    async openTable(table) {
+      const id = table.connectionId;
+      // Connecting keeps the current screen's place in the tree, then picks the database.
+      await get().open(id);
+      const current = () => get().databases[id] ?? get().connections.find((c) => c.id === id)?.database;
+      if (get().activeId !== id || !get().connected[id]) return;
+      if (current() !== table.database) await get().useDatabase(table.database);
+      if (get().activeId === id && current() === table.database) set({ screen: { name: "table", table } });
+    },
     async close(id) {
       await api.disconnect(id).catch(report);
       dropSession(id);
@@ -224,6 +236,8 @@ export const useApp = create<State>()((set, get) => {
     async saved(profile) {
       // Saving closes the old session on the Rust side.
       dropSession(profile.id);
+      // It may point at another server now, where the pending edits do not belong.
+      useTables.getState().forget(profile.id);
       set((s) => ({ databases: without(s.databases, profile.id) }));
       await get().load();
       await get().open(profile.id);
@@ -236,6 +250,7 @@ export const useApp = create<State>()((set, get) => {
       try {
         await api.deleteConnection(id);
         dropSession(id);
+        useTables.getState().forget(id);
         set((s) => ({
           deleting: null,
           activeId: s.activeId === id ? null : s.activeId,

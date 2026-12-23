@@ -29,7 +29,8 @@ Progress of teiu studio. `[x]` done, `[ ]` to do.
 
 - [ ] Saved queries
 - [x] Query history
-- [ ] Table editor and table structure
+- [x] Table editor
+- [ ] Table structure
 - [x] Query planner
 - [ ] Profiler
 - [ ] ER diagram

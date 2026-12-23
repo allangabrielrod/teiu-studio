@@ -1,6 +1,7 @@
 //! Contract every database engine implements. Only PostgreSQL exists today.
 
 pub mod postgres;
+mod postgres_edit;
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
@@ -124,6 +125,58 @@ pub struct TableColumns {
     pub columns: Vec<String>,
 }
 
+/// A table of the database the session is on.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TableRef {
+    pub database: String,
+    pub schema: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Column {
+    pub name: String,
+    pub data_type: String,
+    pub nullable: bool,
+    /// The server computes it, so it cannot be written.
+    pub generated: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TableData {
+    pub columns: Vec<Column>,
+    /// Empty when the table has none; its rows then cannot be edited.
+    pub primary_key: Vec<String>,
+    pub rows: Vec<Vec<Option<String>>>,
+    /// Row and column of the values that were too long to send whole.
+    pub clipped: Vec<(usize, usize)>,
+    pub truncated: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ColumnValue {
+    pub column: String,
+    pub value: Option<String>,
+}
+
+/// One pending edit of a row. `key` holds the primary key as it was read.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum Change {
+    Insert {
+        values: Vec<ColumnValue>,
+    },
+    Update {
+        key: Vec<ColumnValue>,
+        values: Vec<ColumnValue>,
+    },
+    Delete {
+        key: Vec<ColumnValue>,
+    },
+}
+
 pub type EventSink<'a> = &'a mut (dyn FnMut(QueryEvent) + Send);
 
 #[async_trait]
@@ -139,4 +192,10 @@ pub trait Session: Send + Sync {
     /// The planner's row estimate for a table, if it has one.
     async fn estimate_rows(&self, table: &str) -> Result<Option<i64>>;
     async fn completion(&self) -> Result<Vec<TableColumns>>;
+    /// Reads at most `limit` rows matching `filter`, a `WHERE` condition.
+    async fn table_rows(&self, table: &TableRef, filter: &str, limit: usize) -> Result<TableData>;
+    /// The statements `apply_changes` runs for the same changes.
+    fn change_statements(&self, table: &TableRef, changes: &[Change]) -> Result<Vec<String>>;
+    /// Applies every change in one transaction, or none of them.
+    async fn apply_changes(&self, table: &TableRef, changes: &[Change]) -> Result<()>;
 }

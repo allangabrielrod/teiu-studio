@@ -77,6 +77,38 @@ export interface HistoryEntry {
   durationMs: number;
 }
 
+export interface TableRef {
+  database: string;
+  schema: string;
+  name: string;
+}
+
+export interface Column {
+  name: string;
+  dataType: string;
+  nullable: boolean;
+  generated: boolean;
+}
+
+export interface TableData {
+  columns: Column[];
+  primaryKey: string[];
+  rows: Cell[][];
+  /** Row and column of the values that arrived cut. */
+  clipped: [number, number][];
+  truncated: boolean;
+}
+
+export interface ColumnValue {
+  column: string;
+  value: Cell;
+}
+
+export type Change =
+  | { kind: "insert"; values: ColumnValue[] }
+  | { kind: "update"; key: ColumnValue[]; values: ColumnValue[] }
+  | { kind: "delete"; key: ColumnValue[] };
+
 export function toDbError(error: unknown): DbError {
   if (typeof error === "object" && error !== null && "kind" in error) return error as DbError;
   return { kind: "other", message: String(error), detail: null, hint: null, line: null };
@@ -108,4 +140,10 @@ export const api = {
   /** Newest first. */
   listHistory: () => invoke<HistoryEntry[]>("list_history"),
   clearHistory: () => invoke<void>("clear_history"),
+  tableRows: (id: string, table: TableRef, filter: string, limit: number) =>
+    invoke<TableData>("table_rows", { id, table, filter, limit }),
+  previewChanges: (id: string, table: TableRef, changes: Change[]) =>
+    invoke<string[]>("preview_changes", { id, table, changes }),
+  applyChanges: (id: string, table: TableRef, changes: Change[]) =>
+    invoke<void>("apply_changes", { id, table, changes }),
 };

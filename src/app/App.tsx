@@ -48,8 +48,9 @@ export function App() {
   if (!loaded) return <div className={`app t-${theme}`} />;
 
   const welcome = connections.length === 0 && screen.name === "workspace";
-  const entry = screen.name === "form" ? undefined : screens[screen.name];
-  const heading = screen.name === "form" ? (screen.id ? "Edit connection" : "New connection") : entry?.title;
+  // A table is opened from the tree and lives in the SQL workspace.
+  const entry = screen.name === "form" ? undefined : screens[screen.name === "table" ? "workspace" : screen.name];
+  const heading = screen.name === "form" ? (screen.id ? "Edit connection" : "New connection") : screen.name === "table" ? "Table editor" : entry?.title;
   const title = welcome || !heading ? "teiu studio" : `${t(heading)} — teiu studio`;
 
   return (

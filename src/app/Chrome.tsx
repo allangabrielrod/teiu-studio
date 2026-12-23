@@ -43,7 +43,7 @@ const tools = [
 export function Rail() {
   const t = useT();
   const show = useApp((s) => s.show);
-  const current = useApp((s) => s.screen.name);
+  const current = useApp((s) => (s.screen.name === "table" ? "workspace" : s.screen.name));
   return (
     <nav className="rail" aria-label="Tools">
       {tools.map(([icon, name, label]) => (

@@ -9,7 +9,8 @@ use tokio::sync::Mutex;
 
 use crate::drivers::postgres::PgSession;
 use crate::drivers::{
-    DbError, ErrorKind, Node, NodeRef, Profile, QueryEvent, Result, Session, TableColumns,
+    Change, DbError, ErrorKind, Node, NodeRef, Profile, QueryEvent, Result, Session, TableColumns,
+    TableData, TableRef,
 };
 use crate::guard::{self, Risk, RiskKind};
 use crate::history::{Entry, History};
@@ -286,6 +287,47 @@ pub async fn cancel_query(state: State<'_, AppState>, id: String) -> Result<()> 
 #[tauri::command]
 pub async fn set_writable(state: State<'_, AppState>, id: String, writable: bool) -> Result<()> {
     state.session(&id).await?.set_writable(writable).await
+}
+
+#[tauri::command]
+pub async fn table_rows(
+    state: State<'_, AppState>,
+    id: String,
+    table: TableRef,
+    filter: String,
+    limit: usize,
+) -> Result<TableData> {
+    let session = state.session(&id).await?;
+    session
+        .table_rows(&table, &filter, limit.clamp(1, 100_000))
+        .await
+}
+
+#[tauri::command]
+pub async fn preview_changes(
+    state: State<'_, AppState>,
+    id: String,
+    table: TableRef,
+    changes: Vec<Change>,
+) -> Result<Vec<String>> {
+    state
+        .session(&id)
+        .await?
+        .change_statements(&table, &changes)
+}
+
+#[tauri::command]
+pub async fn apply_changes(
+    state: State<'_, AppState>,
+    id: String,
+    table: TableRef,
+    changes: Vec<Change>,
+) -> Result<()> {
+    state
+        .session(&id)
+        .await?
+        .apply_changes(&table, &changes)
+        .await
 }
 
 /// Needs the database from dev/docker-compose.yml.
