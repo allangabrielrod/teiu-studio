@@ -420,12 +420,21 @@ mod tests {
     }
 
     #[test]
-    fn reads_an_empty_csv_field_as_null_and_quotes_as_empty_text() {
+    fn reads_an_empty_csv_field_as_null() {
         // Act
         let rows = parse_csv("a,b\r\n,\"\"\r\n").unwrap().rows;
 
         // Assert
-        assert_eq!(rows, [[Some(None), value("")]]);
+        assert_eq!(rows[0][0], Some(None));
+    }
+
+    #[test]
+    fn reads_quotes_with_nothing_inside_as_empty_text() {
+        // Act
+        let rows = parse_csv("a,b\r\n,\"\"\r\n").unwrap().rows;
+
+        // Assert
+        assert_eq!(rows[0][1], value(""));
     }
 
     #[test]

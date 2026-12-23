@@ -76,12 +76,20 @@ describe("Settings", () => {
     ]);
   });
 
-  it("offers the query timeout and idle disconnect choices", () => {
+  it("offers the query timeout choices", () => {
     // Act
-    const html = render("safety");
+    const enabled = render("safety").match(/<button[^>]*>[^<]*<\/button>/g)!.filter((b) => !b.includes("disabled"));
 
     // Assert
-    expect(buttons(html).filter((b) => !b.includes("disabled"))).toHaveLength(7);
+    expect(["10 s", "30 s", "5 min", "Off"].filter((label) => enabled.some((b) => b.includes(`>${label}<`)))).toEqual(["10 s", "30 s", "5 min", "Off"]);
+  });
+
+  it("offers the idle disconnect choices", () => {
+    // Act
+    const enabled = render("safety").match(/<button[^>]*>[^<]*<\/button>/g)!.filter((b) => !b.includes("disabled"));
+
+    // Assert
+    expect(["10 min", "30 min", "Never"].filter((label) => enabled.some((b) => b.includes(`>${label}<`)))).toEqual(["10 min", "30 min", "Never"]);
   });
 
   it("does not let the verification of backups be switched off", () => {

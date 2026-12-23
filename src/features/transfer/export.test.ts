@@ -113,7 +113,7 @@ describe("useExport", () => {
     expect(useApp.getState().toast).toBe("");
   });
 
-  it("reports a failure and becomes idle again", async () => {
+  it("reports a failed export", async () => {
     // Arrange
     exportData.mockRejectedValue("disk full");
 
@@ -121,7 +121,18 @@ describe("useExport", () => {
     await useExport.getState().start("c", source, options);
 
     // Assert
-    expect([useExport.getState().phase, useApp.getState().toast]).toEqual(["idle", "disk full"]);
+    expect(useApp.getState().toast).toBe("disk full");
+  });
+
+  it("becomes idle after a failed export", async () => {
+    // Arrange
+    exportData.mockRejectedValue("disk full");
+
+    // Act
+    await useExport.getState().start("c", source, options);
+
+    // Assert
+    expect(useExport.getState().phase).toBe("idle");
   });
 
   it("does not start a second export while one is running", async () => {

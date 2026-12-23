@@ -94,23 +94,38 @@ fn some(text: &str) -> Option<String> {
     Some(text.into())
 }
 
+const CSV: &str = "id,note\n1,\"O'Brien \\ '); --\"\n2,\n";
+
 #[tokio::test]
-async fn imports_csv_rows_and_counts_them() {
+async fn imports_csv_rows_as_written() {
     // Arrange
     let table = Table::new("id int, note text").await;
-    let data = table.rows(parse_csv("id,note\n1,\"O'Brien \\ '); --\"\n2,\n").unwrap());
+    let data = table.rows(parse_csv(CSV).unwrap());
+
+    // Act
+    table.session.import(&data, not_cancelled()).await.unwrap();
+
+    // Assert
+    let found = table.contents().await;
+    table.drop().await;
+    assert_eq!(
+        found,
+        [[some("1"), some("O'Brien \\ '); --")], [some("2"), None]]
+    );
+}
+
+#[tokio::test]
+async fn counts_the_imported_csv_rows() {
+    // Arrange
+    let table = Table::new("id int, note text").await;
+    let data = table.rows(parse_csv(CSV).unwrap());
 
     // Act
     let done = table.session.import(&data, not_cancelled()).await.unwrap();
 
     // Assert
-    let found = table.contents().await;
     table.drop().await;
     assert_eq!(done.rows, 2);
-    assert_eq!(
-        found,
-        [[some("1"), some("O'Brien \\ '); --")], [some("2"), None]]
-    );
 }
 
 #[tokio::test]
@@ -178,7 +193,7 @@ async fn refuses_a_column_name_that_is_not_in_the_table() {
 }
 
 #[tokio::test]
-async fn runs_a_script_and_counts_what_it_inserted() {
+async fn counts_the_rows_a_script_inserted() {
     // Arrange
     let table = Table::new("id int").await;
     let data = table
@@ -189,7 +204,22 @@ async fn runs_a_script_and_counts_what_it_inserted() {
 
     // Assert
     table.drop().await;
-    assert_eq!((done.rows, done.statements), (2, 3));
+    assert_eq!(done.rows, 2);
+}
+
+#[tokio::test]
+async fn counts_the_statements_of_a_script() {
+    // Arrange
+    let table = Table::new("id int").await;
+    let data = table
+        .script("SET client_min_messages = warning; INSERT INTO {t} VALUES (1), (2); SELECT 1;");
+
+    // Act
+    let done = table.session.import(&data, not_cancelled()).await.unwrap();
+
+    // Assert
+    table.drop().await;
+    assert_eq!(done.statements, 3);
 }
 
 #[tokio::test]

@@ -127,7 +127,7 @@ describe("StructureView", () => {
     expect(api.tableStructure).toHaveBeenCalledTimes(2);
   });
 
-  it("keeps the form and shows the error when the server refuses the column", async () => {
+  it("shows the error when the server refuses the column", async () => {
     // Arrange
     api.addColumn.mockRejectedValue("denied");
     await render();
@@ -138,6 +138,19 @@ describe("StructureView", () => {
 
     // Assert
     expect(host.querySelector("[role=alert]")?.textContent).toBe("denied");
+  });
+
+  it("keeps the form when the server refuses the column", async () => {
+    // Arrange
+    api.addColumn.mockRejectedValue("denied");
+    await render();
+    await review();
+
+    // Act
+    await click("Apply to shop_dev");
+
+    // Assert
+    expect(host.textContent).toContain("Apply to shop_dev");
   });
 
   it("does not offer a new column on a read-only connection", async () => {
