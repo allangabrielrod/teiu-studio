@@ -8,6 +8,7 @@ React (src/)  ──invoke──▶  commands.rs  ──▶  Session trait  ─�
                            saved.rs ───▶  saved_queries.json, saved_folders.json
                            guard.rs  ──▶  destructive statement detection
                            export.rs ──▶  CSV, JSON and SQL files
+                           import.rs ◀──  CSV, JSON and SQL files
 ```
 
 The interface never talks to a database and never receives a stored password.
@@ -70,6 +71,17 @@ here and the server's disagree. The plan reaches the interface as PostgreSQL's J
 query result come from the interface. A table is read by `read_table` on a session of its
 own, inside `BEGIN READ ONLY`. The file is written under a temporary name and renamed when
 complete.
+
+## Importing
+
+The interface never names a path: `choose_import_file` opens the dialog, and dropped files are
+handled by the window event in `lib.rs`. Both give the interface a token and the file name.
+`import.rs` reads the file into rows or statements, and `Session::import` runs them in one
+transaction on a session of its own, which refuses to start on a session that cannot write.
+
+Each statement of a script is sent with the extended protocol, which accepts one command, so
+a script cannot slip a `COMMIT` past the splitter in `import.rs`. Destructive statements are
+found by `guard.rs`; the text that was confirmed is the text that runs.
 
 ## Safety limits
 

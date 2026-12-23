@@ -34,3 +34,5 @@ All notable changes are listed here. The format follows
 - Table structure: columns with their keys, indexes, and **Add column**, which shows the SQL before
   it runs.
 - Export of query results and tables as CSV, JSON or SQL inserts.
+- Import of CSV and JSON files into a table, and of SQL files, in one transaction, by file
+  dialog or drag and drop.

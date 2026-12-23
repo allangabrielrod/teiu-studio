@@ -24,9 +24,11 @@ use super::{
     StructureColumn, TableColumns, TableData, TableRef, TableStructure,
 };
 use super::{postgres_edit, postgres_structure};
+use crate::import::{self, ImportData, Imported};
 
 const ROWS_PER_EVENT: usize = 200;
 const MAX_CELL_CHARS: usize = 10_000;
+const ROWS_PER_INSERT: usize = 500;
 
 /// Encrypts without checking the server certificate. This is what libpq does for
 /// `sslmode=prefer` and `require`; `verify-full` uses the platform verifier.
@@ -348,6 +350,64 @@ async fn run_in_transaction(client: &Client, statements: &[String]) -> Result<()
         }
     }
     Ok(())
+}
+
+/// One command of an import. The extended protocol refuses a second one.
+async fn run_one(client: &Client, sql: &str) -> Result<u64> {
+    client
+        .execute_typed(sql, &[])
+        .await
+        .map_err(|e| db_error(e, sql))
+}
+
+async fn import_in(client: &Client, data: &ImportData) -> Result<Imported> {
+    let mut done = Imported {
+        rows: 0,
+        statements: 0,
+    };
+    match data {
+        ImportData::Rows {
+            schema,
+            table,
+            rows,
+        } => {
+            for (number, chunk) in rows.rows.chunks(ROWS_PER_INSERT).enumerate() {
+                let sql = postgres_edit::insert(schema, table, &rows.columns, chunk)?;
+                done.rows += run_one(client, &sql).await.map_err(|mut error| {
+                    let first = number * ROWS_PER_INSERT + 1;
+                    let range = format!("Rows {first} to {} of the file", first + chunk.len() - 1);
+                    error.line = None;
+                    error.detail = Some(match error.detail {
+                        Some(detail) => format!("{range}. {detail}"),
+                        None => range,
+                    });
+                    error
+                })?;
+                done.statements += 1;
+            }
+        }
+        ImportData::Script(statements) => {
+            for statement in statements {
+                let affected = run_one(client, &statement.sql).await.map_err(|mut error| {
+                    error.line = Some(statement.line + error.line.unwrap_or(1) - 1);
+                    error
+                })?;
+                if import::inserts(statement) {
+                    done.rows += affected;
+                }
+                done.statements += 1;
+            }
+        }
+    }
+    Ok(done)
+}
+
+/// Returns once `cancel` becomes true.
+async fn asked_to_stop(cancel: &mut watch::Receiver<bool>) {
+    // Nobody left to ask is not a request to stop.
+    if cancel.wait_for(|cancelled| *cancelled).await.is_err() {
+        std::future::pending::<()>().await;
+    }
 }
 
 async fn commit(client: &Client) -> Result<()> {
@@ -996,21 +1056,69 @@ impl Session for PgSession {
             }
             Ok(())
         };
-        let asked_to_stop = async move {
-            // Nobody left to ask is not a request to stop.
-            if cancel.wait_for(|cancelled| *cancelled).await.is_err() {
-                std::future::pending::<()>().await;
-            }
-        };
         tokio::select! {
             biased;
-            _ = asked_to_stop => {
+            _ = asked_to_stop(&mut cancel) => {
                 // Without this the server would go on with the query.
                 let _ = token.cancel_query(self.tls.clone()).await;
                 Err(DbError::new(ErrorKind::Cancelled, "Export cancelled"))
             }
             result = read => result,
         }
+    }
+
+    async fn import(
+        &self,
+        data: &ImportData,
+        mut cancel: watch::Receiver<bool>,
+    ) -> Result<Imported> {
+        if !self.writable.load(Ordering::SeqCst) {
+            return Err(DbError::new(
+                ErrorKind::ReadOnly,
+                "This connection is read-only",
+            ));
+        }
+        if let ImportData::Script(statements) = data {
+            import::refuse(statements)?;
+        }
+        // A session of its own, so a script cannot reach the editor's, and
+        // dropping it rolls back whatever was not committed.
+        let client = open(
+            &self.profile,
+            &self.password,
+            &self.profile.database,
+            &self.tls,
+        )
+        .await?;
+        let token = client.cancel_token();
+        let cancelled = || DbError::new(ErrorKind::Cancelled, "Import cancelled");
+        let begin = "SET lock_timeout = '10s'; BEGIN";
+        client
+            .batch_execute(begin)
+            .await
+            .map_err(|e| db_error(e, begin))?;
+        let done = tokio::select! {
+            biased;
+            _ = asked_to_stop(&mut cancel) => {
+                let _ = token.cancel_query(self.tls.clone()).await;
+                return Err(cancelled());
+            }
+            result = import_in(&client, data) => result?,
+        };
+        // Past this point a cancel comes too late, and is not reported as done.
+        if *cancel.borrow() {
+            return Err(cancelled());
+        }
+        client.batch_execute("COMMIT").await.map_err(|e| {
+            let mut error = db_error(e, "COMMIT");
+            error.line = None;
+            if error.kind == ErrorKind::Connection {
+                error.hint =
+                    Some("Check the table to see whether the file was imported.".to_owned());
+            }
+            error
+        })?;
+        Ok(done)
     }
 }
 

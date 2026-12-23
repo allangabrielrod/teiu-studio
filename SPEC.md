@@ -367,9 +367,21 @@ keys, **Auto arrange** and **Export PNG**.
 
 ### Import and export (`Transfer`)
 
-**Partial**: exporting is done; importing is **Planned** and disabled.
+**Done**, not yet tried in the native window.
 
 - **Import** CSV, JSON or SQL into a table, by drag and drop or **Choose file**.
+  - Choosing or dropping a file only picks it; **Import file** starts. UTF-8, up to 100 MB.
+  - It runs in one transaction on a session of its own: an error or **Cancel** keeps nothing.
+  - CSV: comma separated, the first line names the columns, an empty field is `NULL` and `""`
+    is empty text. A `'` added by the export's formula protection is imported as it is.
+  - JSON: an array of objects. A missing key takes the column's default. Nested values are
+    sent as JSON text, which array columns do not accept.
+  - SQL: the file names its own tables, so **Into table** does not apply. Destructive
+    statements are confirmed as in the editor. Transaction control (`BEGIN`, `COMMIT`,
+    `ROLLBACK`, `SAVEPOINT`…), `COPY` and psql commands are refused before anything runs, so
+    a plain `pg_dump` file must be made with `--inserts`, without `\` commands.
+  - Read-only connections cannot import; production needs **Enable writing**.
+  - Imports are not recorded in the history. Column mapping and preview are not designed.
 - **Export** query results or a table as CSV, JSON or SQL inserts, with optional column
   names.
   - **Export** in the results bar opens this screen with the current result selected.

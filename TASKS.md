@@ -22,6 +22,7 @@ Progress of teiu studio. `[x]` done, `[ ]` to do.
 ## To verify
 
 - [ ] The export save dialog, and exporting and cancelling from the native window
+- [ ] The import file dialog, file drop, and cancelling from the native window
 - [ ] Native window on macOS, including the position of the window buttons
 - [ ] TLS connections (`Require` and `Verify full`) against a server with TLS
 - [ ] The app running on Windows and Linux
@@ -36,7 +37,7 @@ Progress of teiu studio. `[x]` done, `[ ]` to do.
 - [ ] Profiler
 - [ ] ER diagram
 - [x] Export to CSV, JSON and SQL inserts
-- [ ] Import
+- [x] Import from CSV, JSON and SQL files
 - [ ] Backup and restore
 - [ ] Search (`⌘K` / `Ctrl K`)
 - [x] Settings screen: themes, language, shortcuts and about
