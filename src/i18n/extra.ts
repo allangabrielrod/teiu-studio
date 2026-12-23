@@ -64,4 +64,7 @@ export const extra: Record<string, [string, string, string]> = {
   "Write a query in the editor to see its plan.": ["Escreva uma consulta no editor para ver o plano.", "Escribe una consulta en el editor para ver su plan.", "在编辑器中编写查询以查看其计划。"],
   "Writes the changes to the table.": ["Grava as alterações na tabela.", "Escribe los cambios en la tabla.", "将更改写入表。"],
   "{0} ms total": ["{0} ms no total", "{0} ms en total", "共 {0} 毫秒"],
+  "No history yet": ["Ainda não há histórico", "Aún no hay historial", "暂无历史记录"],
+  "Queries you run will show up here.": ["As consultas que você executar aparecem aqui.", "Las consultas que ejecutes aparecerán aquí.", "您运行的查询会显示在这里。"],
+  "No matching queries": ["Nenhuma consulta encontrada", "Ninguna consulta coincide", "没有匹配的查询"],
 };

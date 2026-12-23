@@ -1,9 +1,9 @@
 //! Connection profiles in a JSON file; passwords only in the system's password store.
 
-use std::fs;
 use std::path::PathBuf;
 
 use crate::drivers::{DbError, Profile, Result};
+use crate::json_file;
 
 const SERVICE: &str = "studio.teiu.app";
 
@@ -19,11 +19,7 @@ impl Store {
     }
 
     pub fn list(&self) -> Result<Vec<Profile>> {
-        match fs::read(&self.path) {
-            Ok(bytes) => serde_json::from_slice(&bytes).map_err(DbError::other),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
-            Err(e) => Err(DbError::other(e)),
-        }
+        json_file::read(&self.path)
     }
 
     pub fn get(&self, id: &str) -> Result<Profile> {
@@ -31,17 +27,6 @@ impl Store {
             .into_iter()
             .find(|p| p.id == id)
             .ok_or_else(|| DbError::other("Unknown connection"))
-    }
-
-    fn write(&self, profiles: &[Profile]) -> Result<()> {
-        if let Some(dir) = self.path.parent() {
-            fs::create_dir_all(dir).map_err(DbError::other)?;
-        }
-        let json = serde_json::to_vec_pretty(profiles).map_err(DbError::other)?;
-        // Write aside and rename, so a crash never leaves half a file.
-        let temporary = self.path.with_extension("tmp");
-        fs::write(&temporary, json).map_err(DbError::other)?;
-        fs::rename(&temporary, &self.path).map_err(DbError::other)
     }
 
     /// Adds or replaces a profile. An empty id gets a new one.
@@ -54,14 +39,14 @@ impl Store {
             Some(existing) => *existing = profile.clone(),
             None => profiles.push(profile.clone()),
         }
-        self.write(&profiles)?;
+        json_file::write(&self.path, &profiles)?;
         Ok(profile)
     }
 
     pub fn remove(&self, id: &str) -> Result<()> {
         let mut profiles = self.list()?;
         profiles.retain(|p| p.id != id);
-        self.write(&profiles)
+        json_file::write(&self.path, &profiles)
     }
 }
 
@@ -93,6 +78,8 @@ pub fn set_password(id: &str, password: &str) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
     use crate::drivers::{Environment, SslMode};
 

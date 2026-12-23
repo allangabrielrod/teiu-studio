@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 use tauri::State;
@@ -11,17 +12,20 @@ use crate::drivers::{
     DbError, ErrorKind, Node, NodeRef, Profile, QueryEvent, Result, Session, TableColumns,
 };
 use crate::guard::{self, Risk, RiskKind};
+use crate::history::{Entry, History};
 use crate::store::{self, Store};
 
 pub struct AppState {
     pub store: Store,
+    history: History,
     sessions: Mutex<HashMap<String, Arc<dyn Session>>>,
 }
 
 impl AppState {
-    pub fn new(store: Store) -> Self {
+    pub fn new(store: Store, history: History) -> Self {
         Self {
             store,
+            history,
             sessions: Default::default(),
         }
     }
@@ -241,10 +245,37 @@ pub async fn run_query(
         // Fails only if the window is gone, when there is no one left to tell.
         let _ = events.send(event);
     };
-    session
+    let connection_name = state.store.get(&id)?.name;
+    let started_at = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64;
+    let clock = Instant::now();
+    let result = session
         .execute(&sql, limit.clamp(1, 100_000), &mut sink)
-        .await?;
+        .await;
+    let entry = Entry {
+        id: String::new(),
+        connection_id: id,
+        connection_name,
+        sql,
+        started_at,
+        duration_ms: clock.elapsed().as_millis() as u64,
+    };
+    // The query has already run: failing to remember it must not hide its outcome.
+    let _ = state.history.record_run(entry, &result);
+    result?;
     Ok(RunOutcome::Done)
+}
+
+#[tauri::command]
+pub fn list_history(state: State<'_, AppState>) -> Result<Vec<Entry>> {
+    state.history.list()
+}
+
+#[tauri::command]
+pub fn clear_history(state: State<'_, AppState>) -> Result<()> {
+    state.history.clear()
 }
 
 #[tauri::command]

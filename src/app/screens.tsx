@@ -2,6 +2,7 @@ import type { ComponentType } from "react";
 import { Workspace } from "../features/editor/Workspace";
 import { Settings } from "../features/settings/Settings";
 import { PlanScreen } from "../features/plan/PlanScreen";
+import { HistoryScreen } from "../features/history/HistoryScreen";
 import { ObjectTree } from "../features/tree/ObjectTree";
 import type { ToolName } from "./store";
 
@@ -26,4 +27,5 @@ export const screens: Partial<Record<ToolName, ScreenEntry>> = {
   workspace: { title: "SQL workspace", component: SqlWorkspace },
   settings: { title: "Settings", component: Settings },
   plan: { title: "Query planner", component: PlanScreen },
+  history: { title: "Query history", component: HistoryScreen },
 };

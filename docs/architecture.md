@@ -4,6 +4,7 @@
 React (src/)  ──invoke──▶  commands.rs  ──▶  Session trait  ──▶  PostgreSQL
               ◀─Channel──                    (drivers/)
                            store.rs  ──▶  connections.json + system password store
+                           history.rs ─▶  history.json (passwords removed by redact.rs)
                            guard.rs  ──▶  destructive statement detection
 ```
 
@@ -21,6 +22,7 @@ The interface never talks to a database and never receives a stored password.
 | `src/features/settings` | settings screen and locally stored preferences |
 | `src/features/results` | run state, virtualized grid, confirmation |
 | `src/features/plan` | query planner: plan steps and index suggestion |
+| `src/features/history` | history screen and History tab |
 | `src/theme` | CSS variables generated from `tokens.json` |
 | `src/i18n` | translations keyed by the English text |
 
@@ -41,7 +43,8 @@ The PostgreSQL session keeps:
 2. The script is sent with the simple query protocol, so every value arrives as text.
 3. Columns and rows go to the interface in blocks through a Tauri channel.
 4. Rows past the limit are read and discarded. Cancelling instead would roll back writes.
-5. `cancel_query` uses a PostgreSQL cancel token, which works while the client is busy.
+5. The run is recorded in the history. `json_file.rs` reads and writes such local lists.
+6. `cancel_query` uses a PostgreSQL cancel token, which works while the client is busy.
 
 A lost query client is not reopened silently, because an open transaction would be lost
 without the user knowing.

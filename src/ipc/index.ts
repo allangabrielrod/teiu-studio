@@ -66,6 +66,17 @@ export interface TableColumns {
   columns: string[];
 }
 
+export interface HistoryEntry {
+  id: string;
+  connectionId: string;
+  /** The name at the time of the run; the connection may be gone. */
+  connectionName: string;
+  sql: string;
+  /** Milliseconds since the Unix epoch. */
+  startedAt: number;
+  durationMs: number;
+}
+
 export function toDbError(error: unknown): DbError {
   if (typeof error === "object" && error !== null && "kind" in error) return error as DbError;
   return { kind: "other", message: String(error), detail: null, hint: null, line: null };
@@ -94,4 +105,7 @@ export const api = {
     invoke<ExplainOutcome>("explain_query", { id, sql, confirmed }),
   cancelQuery: (id: string) => invoke<void>("cancel_query", { id }),
   setWritable: (id: string, writable: boolean) => invoke<void>("set_writable", { id, writable }),
+  /** Newest first. */
+  listHistory: () => invoke<HistoryEntry[]>("list_history"),
+  clearHistory: () => invoke<void>("clear_history"),
 };

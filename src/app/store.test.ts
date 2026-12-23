@@ -2,8 +2,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const connect = vi.fn();
 const explainQuery = vi.fn();
+const clearHistory = vi.fn(async () => {});
+const runQuery = vi.fn(async () => ({ status: "done" }));
 vi.mock("../ipc", () => ({
-  api: { connect, explainQuery, completion: vi.fn(async () => []) },
+  api: { connect, explainQuery, clearHistory, runQuery, completion: vi.fn(async () => []) },
   toDbError: (e: unknown) => ({ kind: "connection", message: String(e) }),
 }));
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
@@ -68,4 +70,66 @@ describe("explain", () => {
     // Assert
     expect(explainQuery).not.toHaveBeenCalled();
   });
+});
+
+describe("openQuery", () => {
+  beforeEach(() => {
+    connect.mockReset();
+    useApp.setState({ connections: [], activeId: "a", screen: { name: "history" } });
+  });
+
+  it("loads the query into a new editor tab", async () => {
+    // Act
+    await useApp.getState().openQuery("SELECT 1", "gone");
+
+    // Assert
+    const { tabs, tabId, screen } = useApp.getState();
+    expect([tabs.find((t) => t.id === tabId)?.sql, screen.name]).toEqual(["SELECT 1", "workspace"]);
+  });
+
+  it("stays on the current connection when the query's one was deleted", async () => {
+    // Act
+    await useApp.getState().openQuery("SELECT 1", "gone");
+
+    // Assert
+    expect(useApp.getState().activeId).toBe("a");
+  });
+});
+
+it("opens the query's connection when it still exists", async () => {
+  // Arrange
+  connect.mockResolvedValue(undefined);
+  useApp.setState({
+    connections: [{ id: "b", name: "b", host: "h", port: 5432, database: "d", user: "u", ssl: "off", environment: "development", readOnly: false }],
+    activeId: "a",
+    connected: {},
+  });
+
+  // Act
+  await useApp.getState().openQuery("SELECT 1", "b");
+
+  // Assert
+  expect(useApp.getState().activeId).toBe("b");
+});
+
+it("announces a history change after a run", async () => {
+  // Arrange
+  useApp.setState({ activeId: "a", connected: { a: true }, runs: {}, plans: {}, historyVersion: 0 });
+
+  // Act
+  await useApp.getState().run("SELECT 1");
+
+  // Assert
+  expect(useApp.getState().historyVersion).toBe(1);
+});
+
+it("announces a history change after clearing it", async () => {
+  // Arrange
+  useApp.setState({ historyVersion: 0 });
+
+  // Act
+  await useApp.getState().clearHistory();
+
+  // Assert
+  expect(useApp.getState().historyVersion).toBe(1);
 });
