@@ -6,6 +6,7 @@ React (src/)  ──invoke──▶  commands.rs  ──▶  Session trait  ─�
                            store.rs  ──▶  connections.json + system password store
                            history.rs ─▶  history.json (passwords removed by redact.rs)
                            guard.rs  ──▶  destructive statement detection
+                           export.rs ──▶  CSV, JSON and SQL files
 ```
 
 The interface never talks to a database and never receives a stored password.
@@ -59,6 +60,13 @@ without the user knowing.
 confirmation of `run_query`. It refuses a script with more than one statement and, unlike
 Run, prepares the statement: the server then accepts a single command, even if the parser
 here and the server's disagree. The plan reaches the interface as PostgreSQL's JSON.
+
+## Exporting
+
+`export_data` opens the save dialog itself, so the interface never chooses a path. Rows of a
+query result come from the interface. A table is read by `read_table` on a session of its
+own, inside `BEGIN READ ONLY`. The file is written under a temporary name and renamed when
+complete.
 
 ## Safety limits
 

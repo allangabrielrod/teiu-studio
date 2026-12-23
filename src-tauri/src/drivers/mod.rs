@@ -5,6 +5,7 @@ mod postgres_edit;
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
+use tokio::sync::watch;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -93,9 +94,24 @@ pub type Result<T> = std::result::Result<T, DbError>;
     rename_all_fields = "camelCase"
 )]
 pub enum QueryEvent {
-    Columns { names: Vec<String> },
-    Rows { rows: Vec<Vec<Option<String>>> },
-    StatementEnd { affected: u64, truncated: bool },
+    Columns {
+        names: Vec<String>,
+    },
+    Rows {
+        rows: Vec<Vec<Option<String>>>,
+    },
+    StatementEnd {
+        affected: u64,
+        truncated: bool,
+        /// Some value was too long to send whole.
+        clipped: bool,
+    },
+}
+
+/// What reading a whole table produces: its column names, then every row.
+pub enum ReadItem {
+    Columns(Vec<String>),
+    Row(Vec<Option<String>>),
 }
 
 /// Where a node sits in the object tree.
@@ -186,6 +202,8 @@ pub enum Change {
 }
 
 pub type EventSink<'a> = &'a mut (dyn FnMut(QueryEvent) + Send);
+/// Fails to stop the read, for example when the rows cannot be written.
+pub type RowSink<'a> = &'a mut (dyn FnMut(ReadItem) -> Result<()> + Send);
 
 #[async_trait]
 pub trait Session: Send + Sync {
@@ -206,4 +224,13 @@ pub trait Session: Send + Sync {
     fn change_statements(&self, table: &TableRef, changes: &[Change]) -> Result<Vec<String>>;
     /// Applies every change in one transaction, or none of them.
     async fn apply_changes(&self, table: &TableRef, changes: &[Change]) -> Result<()>;
+    /// Reads all of a table or view, whole values included, in a read-only
+    /// transaction of its own. Stops when `cancel` becomes true.
+    async fn read_table(
+        &self,
+        schema: &str,
+        table: &str,
+        sink: RowSink<'_>,
+        cancel: watch::Receiver<bool>,
+    ) -> Result<()>;
 }

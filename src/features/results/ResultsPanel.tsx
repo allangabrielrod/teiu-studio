@@ -3,6 +3,7 @@ import { useActive, useApp, useT } from "../../app/store";
 import type { DbError } from "../../ipc";
 import { walker } from "../../theme";
 import { ConnectionHistory } from "../history/ConnectionHistory";
+import { canExport } from "../transfer/export";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { Grid } from "./Grid";
 import type { Run } from "./run";
@@ -39,7 +40,7 @@ export function ResultsPanel({ mode, setMode }: { mode: Mode; setMode(mode: Mode
         <button className={`tab ${view === "history" ? "on" : ""}`} aria-pressed={view === "history"} onClick={() => show("history")}>{t("History")}</button>
         <button className="tab" disabled title={t("Not available yet")}>{t("Profile")}</button>
         <span className="sp mu">{view === "results" ? summary : ""}</span>
-        <button className="btn" disabled title={t("Not available yet")}>{t("Export")}</button>
+        <button className="btn" disabled={view !== "results" || !canExport(run)} onClick={() => useApp.getState().show({ name: "transfer" })}>{t("Export")}</button>
         <button className="btn" aria-pressed={mode === "max"} onClick={() => toggle("max")}>{t(mode === "max" ? "Restore" : "Maximize")}</button>
         <button className="btn" aria-pressed={mode === "hidden"} onClick={() => toggle("hidden")}>{t(mode === "hidden" ? "Show" : "Hide")}</button>
       </div>
