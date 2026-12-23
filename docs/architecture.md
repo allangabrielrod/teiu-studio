@@ -27,6 +27,7 @@ The interface never talks to a database and never receives a stored password.
 | `src/features/plan` | query planner: plan steps and index suggestion |
 | `src/features/history` | history screen and History tab |
 | `src/features/saved` | saved queries screen, preview and save dialog |
+| `src/features/diagram` | ER diagram: layout, screen and PNG drawing |
 | `src/features/table` | table editor: loaded rows, pending edits and review |
 | `src/theme` | CSS variables generated from `tokens.json` |
 | `src/i18n` | translations keyed by the English text |
@@ -71,6 +72,9 @@ here and the server's disagree. The plan reaches the interface as PostgreSQL's J
 query result come from the interface. A table is read by `read_table` on a session of its
 own, inside `BEGIN READ ONLY`. The file is written under a temporary name and renamed when
 complete.
+
+`export_diagram` does the same for the ER diagram: the interface draws the PNG on a canvas and
+sends its bytes, and Rust asks where to write them.
 
 ## Importing
 

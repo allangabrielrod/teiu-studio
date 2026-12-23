@@ -35,6 +35,8 @@ All notable changes are listed here. The format follows
   the SQL before it runs in one transaction.
 - Table structure: columns with their keys, indexes, and **Add column**, which shows the SQL before
   it runs.
+- ER diagram of a schema, from the rail or a table's Diagram view: tables with their keys and
+  foreign key lines, dragging, zoom, **Auto arrange** and **Export PNG**.
 - Export of query results and tables as CSV, JSON or SQL inserts.
 - Import of CSV and JSON files into a table, and of SQL files, in one transaction, by file
   dialog or drag and drop.

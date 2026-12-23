@@ -196,6 +196,30 @@ export interface ColumnDefinition {
   default: string | null;
 }
 
+export interface DiagramColumn {
+  name: string;
+  dataType: string;
+  primary: boolean;
+  foreign: boolean;
+}
+
+export interface DiagramTable {
+  name: string;
+  columns: DiagramColumn[];
+}
+
+export interface DiagramRelation {
+  table: string;
+  columns: string[];
+  target: string;
+  targetColumns: string[];
+}
+
+export interface SchemaDiagram {
+  tables: DiagramTable[];
+  relations: DiagramRelation[];
+}
+
 export function toDbError(error: unknown): DbError {
   if (typeof error === "object" && error !== null && "kind" in error) return error as DbError;
   return { kind: "other", message: String(error), detail: null, hint: null, line: null };
@@ -260,6 +284,11 @@ export const api = {
   applyChanges: (id: string, table: TableRef, changes: Change[]) =>
     invoke<void>("apply_changes", { id, table, changes }),
   tableStructure: (id: string, table: TableRef) => invoke<TableStructure>("table_structure", { id, table }),
+  schemaDiagram: (id: string, database: string, schema: string) =>
+    invoke<SchemaDiagram>("schema_diagram", { id, database, schema }),
+  /** Resolves with the path written, or `null` when the save dialog is dismissed. */
+  exportDiagram: (name: string, png: Uint8Array) =>
+    invoke<string | null>("export_diagram", { name, png: Array.from(png) }),
   previewAddColumn: (id: string, table: TableRef, column: ColumnDefinition) =>
     invoke<string>("preview_add_column", { id, table, column }),
   addColumn: (id: string, table: TableRef, column: ColumnDefinition) =>

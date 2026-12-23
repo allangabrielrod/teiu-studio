@@ -52,6 +52,8 @@ pub fn run() {
             commands::preview_changes,
             commands::apply_changes,
             commands::table_structure,
+            commands::schema_diagram,
+            commands::export_diagram,
             commands::preview_add_column,
             commands::add_column,
             commands::export_data,

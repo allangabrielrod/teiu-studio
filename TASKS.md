@@ -35,7 +35,7 @@ Progress of teiu studio. `[x]` done, `[ ]` to do.
 - [x] Table structure
 - [x] Query planner
 - [ ] Profiler
-- [ ] ER diagram
+- [x] ER diagram
 - [x] Export to CSV, JSON and SQL inserts
 - [x] Import from CSV, JSON and SQL files
 - [ ] Backup and restore

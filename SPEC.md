@@ -285,8 +285,8 @@ guards against mistakes, not against intent.
 
 ## Other screens
 
-All **Planned**, except saved queries, History, the query planner, the table editor and structure and
-where a status is given.
+All **Planned**, except saved queries, History, the query planner, the table editor and structure, the ER
+diagram and where a status is given.
 
 ### Saved queries (`Saved`)
 
@@ -364,8 +364,19 @@ session**, and the slowest queries with calls, mean, max, rows and **Explain**.
 
 ### ER diagram (`Diagram`)
 
+**Done.**
+
 One schema at a time: a box per table with columns, types and PK/FK marks, lines for foreign
-keys, **Auto arrange** and **Export PNG**.
+keys, **Auto arrange** and **Export PNG**. It opens from the rail, with a schema selector, or
+as the **Diagram** view of a table, which points that table out.
+
+- Tables can be dragged; **Auto arrange** puts them back, referenced tables to the left.
+  Positions are not remembered after leaving the screen.
+- Zoom goes from 25% to 200%; larger schemas are scrolled.
+- Partitions are shown as their parent table. Views are left out. A foreign key to another
+  schema keeps its **FK** mark but has no line.
+- The PNG holds the whole schema in the current theme and arrangement, at up to twice the
+  size on screen. The save dialog chooses where it goes.
 
 ### Import and export (`Transfer`)
 
