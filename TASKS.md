@@ -22,6 +22,7 @@ Progress of teiu studio. `[x]` done, `[ ]` to do.
 ## To verify
 
 - [ ] `⌘K` / `Ctrl K` and focus in the native window
+- [ ] The home screen in the native window
 - [ ] The export save dialog, and exporting and cancelling from the native window
 - [ ] The import file dialog, file drop, and cancelling from the native window
 - [ ] Backup and restore in the native window: folder and file dialogs, and finding the client
@@ -30,6 +31,7 @@ Progress of teiu studio. `[x]` done, `[ ]` to do.
   store while the app is in the background
 - [ ] Native window on macOS, including the position of the window buttons
 - [ ] TLS connections (`Require` and `Verify full`) against a server with TLS
+- [ ] SSH tunnel on Windows and Linux
 - [ ] The app running on Windows and Linux
 - [ ] The themed icon in the macOS dock, the Windows taskbar and Linux desktops
 
@@ -46,6 +48,7 @@ Progress of teiu studio. `[x]` done, `[ ]` to do.
 - [x] Import from CSV, JSON and SQL files
 - [x] Backup and restore: manual, scheduled, retention and verification
 - [x] Search (`⌘K` / `Ctrl K`)
+- [x] Home screen (`WelcomeBack`)
 - [x] Settings screen: themes, language, shortcuts and about
 - [x] Editor preferences
 - [x] App icon that follows the theme, and full-tile icon on Windows and Linux
@@ -54,6 +57,7 @@ Progress of teiu studio. `[x]` done, `[ ]` to do.
 - [x] Format query
 - [x] Workspace gaps: column types in suggestions, connection hint, new tab shortcut
 - [x] Object browser remembers open nodes and the last database of each connection
+- [x] SSH tunnel for connections
 
 ## Phase 3 — More engines
 
@@ -78,5 +82,6 @@ Progress of teiu studio. `[x]` done, `[ ]` to do.
 
 ## Ideas and debts
 
-- [ ] SSH tunnel
+- [ ] Backup and restore through an SSH tunnel (needs a local forward for `pg_dump`)
+- [ ] SSH tunnel: `ssh-agent`, password sign-in, host certificates and a file picker for the key
 - [ ] Split the frontend bundle

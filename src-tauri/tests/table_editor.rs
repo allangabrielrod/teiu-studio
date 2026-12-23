@@ -18,6 +18,7 @@ fn profile() -> Profile {
         ssl: SslMode::Prefer,
         environment: Environment::Development,
         read_only: false,
+        ssh: None,
     }
 }
 
@@ -359,6 +360,7 @@ async fn never_writes_on_a_read_only_connection() {
     let fixture = Fixture::filled("read_only").await;
     let read_only = connect(Profile {
         read_only: true,
+        ssh: None,
         ..profile()
     })
     .await;

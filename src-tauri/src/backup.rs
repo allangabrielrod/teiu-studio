@@ -270,6 +270,26 @@ pub fn tool(name: &str, dirs: &[PathBuf], server: u32) -> Result<Tool> {
     Ok(usable(name, find(name, dirs), server)?.swap_remove(0))
 }
 
+/// `pg_dump` and `pg_restore` open connections of their own, which cannot use
+/// the app's SSH tunnel. Connecting them directly would send the password past
+/// it, possibly to another server, so tunneled connections are refused.
+pub fn check_direct(profile: &Profile) -> Result<()> {
+    match profile.ssh {
+        None => Ok(()),
+        Some(_) => Err(DbError::other(
+            "Backup and restore are not available through an SSH tunnel",
+        )),
+    }
+}
+
+/// Fails when the connection cannot be backed up from this computer.
+pub fn check_tools(profile: &Profile, server: u32, dirs: &[PathBuf]) -> Result<()> {
+    check_direct(profile)?;
+    tool("pg_dump", dirs, server)?;
+    tool("pg_restore", dirs, server)?;
+    Ok(())
+}
+
 /// A connection string that only names the database, whatever its name holds.
 fn dbname(database: &str) -> String {
     let escaped = database.replace('\\', "\\\\").replace('\'', "\\'");
@@ -277,7 +297,8 @@ fn dbname(database: &str) -> String {
 }
 
 /// `tool` set to connect as `profile` does, without the password in its arguments.
-fn connecting(tool: &Tool, profile: &Profile, password: &str, database: &str) -> Command {
+fn connecting(tool: &Tool, profile: &Profile, password: &str, database: &str) -> Result<Command> {
+    check_direct(profile)?;
     // Every field is named, so that a new way of reaching a server, such as a
     // tunnel the tools cannot use, does not compile until it is handled here.
     let Profile {
@@ -290,6 +311,8 @@ fn connecting(tool: &Tool, profile: &Profile, password: &str, database: &str) ->
         ssl,
         environment: _,
         read_only: _,
+        // Refused above.
+        ssh: None | Some(_),
     } = profile;
     let mut command = command(&tool.path);
     // Inherited libpq settings could send the tool to another server.
@@ -321,7 +344,7 @@ fn connecting(tool: &Tool, profile: &Profile, password: &str, database: &str) ->
         .arg(format!("--port={port}"))
         .arg(format!("--username={user}"))
         .arg(dbname(database));
-    command
+    Ok(command)
 }
 
 fn cancelled(what: &str) -> DbError {
@@ -644,6 +667,8 @@ pub async fn back_up(
     dirs: &[PathBuf],
     cancel: watch::Receiver<bool>,
 ) -> Result<Backup> {
+    // Before anything is listed: a refusal is not a failed backup.
+    check_direct(job.profile)?;
     let mut backup = entry(
         &job.profile.id,
         job.database,
@@ -698,7 +723,7 @@ async fn write(
     path: &Path,
     cancel: watch::Receiver<bool>,
 ) -> Result<()> {
-    let mut command = connecting(dump, job.profile, job.password, job.database);
+    let mut command = connecting(dump, job.profile, job.password, job.database)?;
     command
         .arg("--format=custom")
         .stdin(Stdio::null())
@@ -781,6 +806,8 @@ pub async fn restore(
     dirs: &[PathBuf],
     cancel: watch::Receiver<bool>,
 ) -> Result<()> {
+    // Before a database is created for the restore.
+    check_direct(job.profile)?;
     check_restore(job.profile, session.writable(), job.target)?;
     let mut start = [0; ARCHIVE_HEADER.len()];
     if archive(job.file, job.encryption)?
@@ -840,7 +867,7 @@ async fn load(
     database: &str,
     cancel: watch::Receiver<bool>,
 ) -> Result<()> {
-    let mut command = connecting(tool, job.profile, job.password, database);
+    let mut command = connecting(tool, job.profile, job.password, database)?;
     command
         .arg("--single-transaction")
         .stdin(Stdio::piped())

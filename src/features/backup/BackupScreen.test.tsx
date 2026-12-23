@@ -125,6 +125,17 @@ describe("BackupScreen", () => {
     expect(repeat().value).toBe("off");
   });
 
+  it("does not offer a schedule to a tunneled connection", async () => {
+    // Arrange
+    connectTo({ ...connection, ssh: { host: "jump", port: 22, user: "u", keyFile: "/k" } });
+
+    // Act
+    await render();
+
+    // Assert
+    expect(repeat().disabled).toBe(true);
+  });
+
   it("turns the schedule on for the current database", async () => {
     // Arrange
     await render();

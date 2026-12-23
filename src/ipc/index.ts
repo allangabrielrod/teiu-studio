@@ -5,6 +5,14 @@ import { listen } from "@tauri-apps/api/event";
 export type SslMode = "off" | "prefer" | "require" | "verify-full";
 export type Environment = "development" | "staging" | "production";
 
+export interface Ssh {
+  host: string;
+  port: number;
+  user: string;
+  /** Path of the private key file. */
+  keyFile: string;
+}
+
 export interface Profile {
   id: string;
   name: string;
@@ -15,9 +23,18 @@ export interface Profile {
   ssl: SslMode;
   environment: Environment;
   readOnly: boolean;
+  ssh?: Ssh | null;
 }
 
-export type ErrorKind = "sql" | "cancelled" | "readOnly" | "connection" | "busy" | "other";
+export type ErrorKind = "sql" | "cancelled" | "readOnly" | "connection" | "ssh" | "busy" | "other";
+
+/** An SSH server key the user has not trusted yet. */
+export interface HostKey {
+  host: string;
+  port: number;
+  fingerprint: string;
+  key: string;
+}
 
 export interface DbError {
   kind: ErrorKind;
@@ -25,6 +42,7 @@ export interface DbError {
   detail: string | null;
   hint: string | null;
   line: number | null;
+  hostKey?: HostKey | null;
 }
 
 export type Cell = string | null;
@@ -306,11 +324,12 @@ export function toDbError(error: unknown): DbError {
 
 export const api = {
   listConnections: () => invoke<Profile[]>("list_connections"),
-  testConnection: (profile: Profile, password: string | null) =>
-    invoke<void>("test_connection", { profile, password }),
-  /** `password: null` keeps the stored one. */
-  saveConnection: (profile: Profile, password: string | null) =>
-    invoke<Profile>("save_connection", { profile, password }),
+  testConnection: (profile: Profile, password: string | null, passphrase: string | null) =>
+    invoke<void>("test_connection", { profile, password, passphrase }),
+  /** A `null` password or passphrase keeps the stored one. */
+  saveConnection: (profile: Profile, password: string | null, passphrase: string | null) =>
+    invoke<Profile>("save_connection", { profile, password, passphrase }),
+  trustHostKey: (hostKey: HostKey) => invoke<void>("trust_host_key", { hostKey }),
   duplicateConnection: (id: string) => invoke<Profile>("duplicate_connection", { id }),
   deleteConnection: (id: string) => invoke<void>("delete_connection", { id }),
   connect: (id: string, database: string | null = null) => invoke<void>("connect", { id, database }),

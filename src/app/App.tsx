@@ -3,6 +3,7 @@ import { ConnectionForm } from "../features/connections/ConnectionForm";
 import { DeleteDialog } from "../features/connections/DeleteDialog";
 import { useTableTitle } from "../features/table/TableScreen";
 import { Welcome } from "../features/connections/Welcome";
+import { HomeScreen } from "../features/home/HomeScreen";
 import { SaveDialog } from "../features/saved/SaveDialog";
 import { CommandSearch } from "../features/search/CommandSearch";
 import { Rail, StatusBar, TopBar } from "./Chrome";
@@ -96,9 +97,11 @@ export function App() {
 
   if (!loaded) return <div className={`app t-${theme}`} />;
 
-  const welcome = connections.length === 0 && screen.name === "workspace";
+  // Without connections there is no home to go back to, only the first run.
+  const welcome = connections.length === 0 && (screen.name === "home" || screen.name === "workspace");
+  const home = !welcome && screen.name === "home";
   // A table is opened from the tree and lives in the SQL workspace.
-  const entry = screen.name === "form" ? undefined : screens[screen.name === "table" ? "workspace" : screen.name];
+  const entry = screen.name === "form" || screen.name === "home" ? undefined : screens[screen.name === "table" ? "workspace" : screen.name];
   const heading = screen.name === "form" ? (screen.id ? "Edit connection" : "New connection") : screen.name === "table" ? tableTitle : entry?.title;
   const title = welcome || !heading ? "teiu studio" : `${t(heading)} — teiu studio`;
 
@@ -107,6 +110,8 @@ export function App() {
       <TitleBar title={title} />
       {welcome ? (
         <Welcome />
+      ) : home ? (
+        <HomeScreen />
       ) : (
         <>
           <TopBar />

@@ -1,7 +1,9 @@
 import { useRef, useState } from "react";
 import { useApp, useT } from "../../app/store";
-import { api, toDbError, type Environment, type Profile, type SslMode } from "../../ipc";
+import { api, toDbError, type DbError, type Environment, type HostKey, type Profile, type SslMode } from "../../ipc";
 import { walker } from "../../theme";
+import { ConnectionError } from "./ConnectionError";
+import { sshDraft, tunnelSettings, typedSecret, type SshDraft } from "./tunnel";
 
 const engines = [["PG", "PostgreSQL"], ["MY", "MySQL"], ["MS", "SQL Server"], ["OR", "Oracle"], ["MG", "MongoDB"], ["RD", "Redis"], ["CS", "Cassandra"]];
 const sslModes: [SslMode, string][] = [["off", "Off"], ["prefer", "Prefer"], ["require", "Require"], ["verify-full", "Verify full"]];
@@ -9,7 +11,7 @@ const environments: [Environment, string][] = [["development", "Development"], [
 
 const blank: Profile = { id: "", name: "", host: "localhost", port: 5432, database: "postgres", user: "", ssl: "prefer", environment: "development", readOnly: false };
 
-type Result = { ok: true } | { ok: false; message: string; hint: string | null } | null;
+type Result = { ok: true } | { ok: false; error: DbError; save: boolean } | null;
 
 export function ConnectionForm({ id }: { id: string | null }) {
   const t = useT();
@@ -17,6 +19,9 @@ export function ConnectionForm({ id }: { id: string | null }) {
   const [profile, setProfile] = useState<Profile>(() => connections.find((c) => c.id === id) ?? blank);
   const [port, setPort] = useState(String(profile.port));
   const [password, setPassword] = useState("");
+  const [sshOn, setSshOn] = useState(() => !!profile.ssh);
+  const [ssh, setSsh] = useState<SshDraft>(() => sshDraft(profile.ssh));
+  const [passphrase, setPassphrase] = useState("");
   const [result, setResult] = useState<Result>(null);
   const [busy, setBusy] = useState("");
   /** Raised by Cancel, so a late answer is ignored. */
@@ -27,26 +32,38 @@ export function ConnectionForm({ id }: { id: string | null }) {
     setResult(null);
   };
 
+  const setTunnel = (key: keyof SshDraft, value: string) => {
+    setSsh((s) => ({ ...s, [key]: value }));
+    setResult(null);
+  };
+
   const submit = async (save: boolean) => {
     const current = ++attempt.current;
-    const value = { ...profile, name: profile.name.trim() || profile.database, port: Number(port) };
-    // Blank on an existing connection keeps the stored password.
-    const secret = id && !password ? null : password;
+    const value = { ...profile, name: profile.name.trim() || profile.database, port: Number(port), ssh: tunnelSettings(sshOn, ssh) };
+    const secret = typedSecret(id, password);
+    const keySecret = sshOn ? typedSecret(id, passphrase) : null;
     setResult(null);
     setBusy(t(save ? "Connecting…" : "Testing the connection…"));
     try {
-      await api.testConnection(value, secret);
+      await api.testConnection(value, secret, keySecret);
       if (current !== attempt.current) return;
-      if (save) await saved(await api.saveConnection(value, secret));
+      if (save) await saved(await api.saveConnection(value, secret, keySecret));
       else setResult({ ok: true });
     } catch (error) {
-      if (current === attempt.current) {
-        const { message, hint } = toDbError(error);
-        setResult({ ok: false, message, hint });
-      }
+      if (current === attempt.current) setResult({ ok: false, error: toDbError(error), save });
     } finally {
       if (current === attempt.current) setBusy("");
     }
+  };
+
+  const trust = async (hostKey: HostKey, save: boolean) => {
+    try {
+      await api.trustHostKey(hostKey);
+    } catch (error) {
+      setResult({ ok: false, error: toDbError(error), save });
+      return;
+    }
+    await submit(save);
   };
 
   const text = (label: string, value: string, change: (v: string) => void, props: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
@@ -97,10 +114,26 @@ export function ConnectionForm({ id }: { id: string | null }) {
               <input type="checkbox" checked={profile.readOnly} onChange={(e) => set("readOnly", e.target.checked)} />
               {t("Read-only connection")}
             </label>
+            <label className="check wide">
+              <input type="checkbox" checked={sshOn} onChange={(e) => { setSshOn(e.target.checked); setResult(null); }} />
+              {t("Connect through an SSH tunnel")}
+            </label>
+            {sshOn && (
+              <>
+                {text("SSH host", ssh.host, (v) => setTunnel("host", v), { required: true, placeholder: "bastion.example.com" })}
+                {text("SSH port", ssh.port, (v) => setTunnel("port", v), { required: true, type: "number", min: 1, max: 65535 })}
+                {text("SSH user", ssh.user, (v) => setTunnel("user", v), { required: true })}
+                {text("Private key file", ssh.keyFile, (v) => setTunnel("keyFile", v), { required: true, placeholder: t("Choose a key file") })}
+                {text("Key passphrase", passphrase, setPassphrase, { type: "password", placeholder: id && profile.ssh ? t("Saved. Leave blank to keep it") : "" })}
+                <div className="mu wide">{t("The host and port of the database are the ones the SSH server sees.")}</div>
+              </>
+            )}
             <div className="mu wide">{t("Passwords are saved in your system's password store: Windows Credential Manager, macOS Keychain or the Linux keyring.")}</div>
             {result?.ok && <div role="status" className="ok wide">{t("Connection works.")}</div>}
             {result && !result.ok && (
-              <div role="alert" className="err wide"><b>{t("Could not connect.")}</b><div className="mono">{result.message}</div>{result.hint && <div>{t(result.hint)}</div>}</div>
+              <div className="wide">
+                <ConnectionError title={t("Could not connect.")} error={result.error} tunneled={sshOn} onTrust={(key) => void trust(key, result.save)} />
+              </div>
             )}
             <div className="acts wide">
               {id && <button type="button" className="btn bad" style={{ marginRight: "auto" }} onClick={() => askDelete(id)}>{t("Delete connection")}</button>}

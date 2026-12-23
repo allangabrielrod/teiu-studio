@@ -162,6 +162,8 @@ async fn scheduled(
     dirs: &[PathBuf],
     cancel: watch::Receiver<bool>,
 ) -> Result<Backup> {
+    // Refused before connecting, and not listed, as a manual backup is.
+    check_direct(profile)?;
     let mut target = profile.clone();
     target.database.clone_from(&settings.database);
     let connected = match password {

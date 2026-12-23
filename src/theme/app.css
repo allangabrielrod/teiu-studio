@@ -114,3 +114,15 @@ button:disabled, input:disabled { cursor: default; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .drop{min-height:120px;border:2px dashed var(--border-strong);border-radius:8px;display:flex;align-items:center;justify-content:center;text-align:center;padding:0 12px;color:var(--muted);overflow-wrap:anywhere}
 .drop b{color:var(--text)}
+/* Home */
+.home { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; }
+.home-body { width: 100%; max-width: 1152px; flex: none; margin: auto; padding: 32px 24px; display: flex; flex-direction: column; gap: 20px; }
+.home-find { height: 44px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 14px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--surface); color: var(--muted); font-size: 14px; }
+.home-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.home-card { display: flex; flex-direction: column; gap: 8px; min-width: 0; height: 116px; padding: 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); font: inherit; text-align: left; }
+.home-card:hover { border-color: var(--accent); }
+.home-row { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 8px 14px; border: 0; border-bottom: 1px solid var(--border); background: transparent; color: var(--text); font: inherit; text-align: left; }
+.home-row:last-child { border-bottom: 0; }
+button.home-row:hover { background: var(--surface-2); }
+.home-line { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.home-link { display: flex; align-items: center; gap: 12px; padding: 0; border: 0; background: transparent; color: var(--text); font: inherit; }

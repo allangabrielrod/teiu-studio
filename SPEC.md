@@ -139,11 +139,31 @@ desktop may keep showing the default. The tray icon stays monochrome.
 | Screen | Status | Contents |
 |---|---|---|
 | `Welcome` | Done | Mascot, wordmark, tagline, "Add your first database to get started", **New connection** and **Choose a theme**. |
-| `WelcomeBack` | Planned | Command search, recent connections with time of last use, "Pick up where you left off" (saved queries and history), and "Needs attention": slow queries, missing or verified backups. |
+| `WelcomeBack` | Done | Command search, recent connections with time of last use, "Pick up where you left off" (saved queries, with links to them and to History), and "Needs attention": slow queries, outdated or verified backups. |
+
+`WelcomeBack` is what the app opens on once there are connections, and the mascot and name in
+the top bar lead back to it. Showing it reads only what is on this computer: it never connects
+or reads a password.
+
+- Up to four connections, the last used first. Use means connecting, opening or running a query.
+- Up to four saved queries, the last run first. The section is hidden when there are none.
+- **Slow queries** come from what the profiler last read since the app started, so there are
+  none until it is opened.
+- **Outdated backup:** a database whose newest backup made here is older than 3 days. One never
+  backed up here is not listed. There is no schedule, so no next backup is announced.
+- "Needs attention" is hidden when there is nothing to report.
 
 ### New and edit connection
 
-**Partial**: PostgreSQL only, no SSH tunnel.
+**Partial**: PostgreSQL only.
+
+The SSH tunnel signs in with a private key; its passphrase, which the design has no field for,
+goes to the system password store. The server's host key must be in the app's own
+`known_hosts` or in `~/.ssh/known_hosts`. An unknown key is recorded only after the user
+confirms its fingerprint, and a changed or revoked key is always refused. Backup and restore
+are not available on a tunneled connection, because `pg_dump` and `pg_restore` cannot use the
+tunnel. Errors say whether
+SSH or the database failed.
 
 Every engine has a name, an environment (**Development**, Staging or Production), a
 read-only option and an SSH tunnel (host, port 22, user, private key file). Passwords go to
@@ -163,7 +183,7 @@ Actions: **Test connection** (success, or the address that did not answer and wh
 **Save and connect**, **Cancel**.
 
 Editing keeps the engine fixed. An empty password keeps the stored one. A stored password is
-only reused for the host, port and user it was saved for.
+only reused for the host, port, user and SSH tunnel (host, port, user) it was saved for.
 
 ### Connection menu
 
@@ -582,7 +602,7 @@ access. Passwords and connection settings are never exposed.
 **Done** for what exists.
 
 - Connections are a JSON file in the app's data folder, without passwords.
-- Passwords live only in the macOS Keychain, Windows Credential Manager or the Linux keyring.
+- Passwords and SSH key passphrases live only in the macOS Keychain, Windows Credential Manager or the Linux keyring.
   They are never written to files, logs or error messages, and never sent back to the
   interface.
 - Only the Rust side talks to databases; the interface calls it through `src/ipc`.

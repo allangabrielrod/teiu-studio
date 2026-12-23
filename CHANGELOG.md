@@ -11,6 +11,8 @@ All notable changes are listed here. The format follows
 - Scheduled backups for each connection, daily or weekly at 02:00 while the app is open, off
   until turned on, with removal of old scheduled backups (the last 7, 30 or all are kept). The
   backup defaults in Settings now work.
+- Home screen for those who have connections, also reached from the top bar: command search,
+  recent connections, recent saved queries, and slow queries and backups that need attention.
 - Profiler: queries per minute, mean latency, slow queries, connections, a latency chart,
   session recording and the slowest queries, from `pg_stat_statements`.
 - Profile tab next to the results, with the timing of the last run.
@@ -58,3 +60,4 @@ All notable changes are listed here. The format follows
 - Export of query results and tables as CSV, JSON or SQL inserts.
 - Import of CSV and JSON files into a table, and of SQL files, in one transaction, by file
   dialog or drag and drop.
+- SSH tunnel for connections, signing in with a private key, with host key verification.
