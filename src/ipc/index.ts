@@ -99,6 +99,8 @@ export interface TreeNode {
 export interface TableColumns {
   schema: string;
   table: string;
+  /** A view or materialized view, not a table. */
+  view: boolean;
   columns: { name: string; dataType: string }[];
 }
 

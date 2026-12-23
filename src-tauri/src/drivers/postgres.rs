@@ -880,18 +880,19 @@ impl Session for PgSession {
     async fn completion(&self) -> Result<Vec<TableColumns>> {
         let client = self.meta(None).await?;
         let sql = "SELECT n.nspname::text, c.relname::text, array_agg(a.attname::text ORDER BY a.attnum), \
-                   array_agg(format_type(a.atttypid, a.atttypmod) ORDER BY a.attnum) \
+                   array_agg(format_type(a.atttypid, a.atttypmod) ORDER BY a.attnum), c.relkind IN ('v', 'm') \
                    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
                    JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped \
                    WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f') \
                    AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema' \
-                   GROUP BY 1, 2 ORDER BY 1, 2";
+                   GROUP BY 1, 2, c.relkind ORDER BY 1, 2";
         let rows = client.query(sql, &[]).await.map_err(|e| db_error(e, sql))?;
         Ok(rows
             .iter()
             .map(|r| TableColumns {
                 schema: r.get(0),
                 table: r.get(1),
+                view: r.get(4),
                 columns: r
                     .get::<_, Vec<String>>(2)
                     .into_iter()
@@ -1363,5 +1364,23 @@ mod tests {
 
         // Assert
         assert_eq!(diagram.tables[0].columns.len(), 0);
+    }
+
+    #[tokio::test]
+    async fn suggestions_mark_views_apart_from_tables() {
+        // Arrange
+        let session = PgSession::connect(sample(), "teiu".into())
+            .await
+            .expect("is the compose database up?");
+
+        // Act
+        let tables = session.completion().await.unwrap();
+
+        // Assert
+        let view = |name: &str| tables.iter().find(|t| t.table == name).unwrap().view;
+        assert_eq!(
+            (view("orders"), view("paid_orders"), view("sales_by_month")),
+            (false, true, true)
+        );
     }
 }

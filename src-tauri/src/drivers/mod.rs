@@ -142,6 +142,8 @@ pub struct Node {
 pub struct TableColumns {
     pub schema: String,
     pub table: String,
+    /// A view or materialized view, not a table.
+    pub view: bool,
     pub columns: Vec<ColumnType>,
 }
 

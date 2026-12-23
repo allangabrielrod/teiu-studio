@@ -1,5 +1,6 @@
 /** Strings the app has that the design catalogs do not: [pt-BR, es, zh-CN]. */
 export const extra: Record<string, [string, string, string]> = {
+  "Nothing matches.": ["Nada encontrado.", "No hay coincidencias.", "没有匹配项。"],
   "Columns": ["Colunas", "Columnas", "列"],
   "Constraints": ["Restrições", "Restricciones", "约束"],
   "Triggers": ["Gatilhos", "Disparadores", "触发器"],

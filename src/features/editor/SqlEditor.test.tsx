@@ -17,7 +17,7 @@ Range.prototype.getBoundingClientRect = () => new DOMRect();
 const { useApp } = await import("../../app/store");
 const { SqlEditor, sqlSupport } = await import("./SqlEditor");
 
-const tables = [{ schema: "public", table: "orders", columns: [{ name: "total", dataType: "numeric(10,2)" }, { name: "createdAt", dataType: "date" }] }];
+const tables = [{ schema: "public", table: "orders", view: false, columns: [{ name: "total", dataType: "numeric(10,2)" }, { name: "createdAt", dataType: "date" }] }];
 
 async function suggestions(doc: string) {
   const state = EditorState.create({ doc, extensions: [sqlSupport(tables)] });

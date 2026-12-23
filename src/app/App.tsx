@@ -4,10 +4,11 @@ import { DeleteDialog } from "../features/connections/DeleteDialog";
 import { useTableTitle } from "../features/table/TableScreen";
 import { Welcome } from "../features/connections/Welcome";
 import { SaveDialog } from "../features/saved/SaveDialog";
+import { CommandSearch } from "../features/search/CommandSearch";
 import { Rail, StatusBar, TopBar } from "./Chrome";
 import { isMac } from "./platform";
 import { screens } from "./screens";
-import { opensNewTab, opensSettings, savesQuery } from "./shortcuts";
+import { opensNewTab, opensSearch, opensSettings, savesQuery } from "./shortcuts";
 import { useApp, useT } from "./store";
 import { TitleBar } from "./TitleBar";
 
@@ -17,6 +18,19 @@ export function App() {
 
   useEffect(() => void load(), [load]);
   useEffect(() => void (document.documentElement.lang = language), [language]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!opensSearch(e)) return;
+      // Captured first, so the editor never sees it.
+      e.preventDefault();
+      e.stopPropagation();
+      // Every dialog and waiting overlay has a veil; the search never opens behind one.
+      const { loaded, searching, setSearching } = useApp.getState();
+      if (loaded && !searching && !document.querySelector(".veil")) setSearching(true);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!opensSettings(e)) return;
@@ -103,6 +117,7 @@ export function App() {
       )}
       <DeleteDialog />
       <SaveDialog />
+      <CommandSearch />
       {toast && <div className="toast" role="status">{toast}</div>}
     </div>
   );

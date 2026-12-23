@@ -286,7 +286,7 @@ guards against mistakes, not against intent.
 ## Other screens
 
 All **Planned**, except saved queries, History, the query planner, the table editor and structure, the ER
-diagram and where a status is given.
+diagram, command search and where a status is given.
 
 ### Saved queries (`Saved`)
 
@@ -420,8 +420,14 @@ File drop uses Tauri's drag-and-drop event, not HTML5 drop.
 
 ### Command search (`Search`)
 
-`⌘/Ctrl K` opens one search over connections, tables, saved queries and commands, with up to
-nine results. Arrows choose, Enter opens, Esc closes.
+**Done.** `⌘/Ctrl K` or the field in the top bar opens one search over connections, tables,
+saved queries and commands, with up to nine results. Arrows choose, Enter opens, Esc closes.
+
+- Typed text is matched against the name and the kind of each result.
+- Tables are those of the current connection's database, once it is connected. Views are not
+  listed.
+- A command is offered only when its screen exists.
+- It does not open over a dialog or a waiting overlay.
 
 ## NoSQL screens
 
@@ -512,7 +518,7 @@ access. Passwords and connection settings are never exposed.
 | Action | Keys (`⌘` or `Ctrl`) | Status |
 |---|---|---|
 | Run query or selection | `Enter` | Done |
-| Command search | `K` | Planned |
+| Command search | `K` | Done |
 | Explain query | `E` | Done |
 | Save query | `S` | Done |
 | Format query | `Shift F` | Done |
