@@ -23,7 +23,7 @@ describe("DataView", () => {
       clipped: [],
       truncated: false,
     });
-    const pending = { key: [{ column: "id", value: "1" }], original: { id: "1" }, values: {}, deleted: true };
+    const pending = { key: [{ column: "id", value: "1" }], original: { id: "1" }, clipped: [], values: {}, deleted: true };
     useTables.setState({ tables: { [tableKey(table)]: { ...emptyTable, changed: { '["1"]': pending } } } });
     const host = document.createElement("div");
 
