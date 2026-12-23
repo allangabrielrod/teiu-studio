@@ -3,9 +3,8 @@ import { api, toDbError, type DbError, type HostKey, type Profile, type Risk, ty
 import { translate, type Language } from "../i18n";
 import { applyEvent, startRun, type Run } from "../features/results/run";
 import { useTables, type OpenTable } from "../features/table/store";
+import { usePreferences } from "../features/settings/preferences";
 import { readDatabases, useTreeMemory, writeDatabases } from "../features/tree/memory";
-
-export const ROW_LIMIT = 1000;
 
 export type ToolName =
   | "workspace" | "saved" | "history" | "plan" | "profiler"
@@ -399,7 +398,7 @@ export const useApp = create<State>()((set, get) => {
       const finish = (change: Partial<Run>) =>
         updateRun(tabId, number, (run) => ({ ...run, ...change, elapsedMs: performance.now() - run.startedAt }));
       try {
-        const outcome = await api.runQuery(id, sql, ROW_LIMIT, confirmed, (event) =>
+        const outcome = await api.runQuery(id, sql, usePreferences.getState().values.rowLimit, confirmed, (event) =>
           updateRun(tabId, number, (run) => applyEvent(run, event)),
         );
         if (outcome.status === "needsConfirmation") finish({ status: "confirm", risks: outcome.risks });

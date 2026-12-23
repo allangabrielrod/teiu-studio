@@ -1,5 +1,6 @@
 /** Strings the app has that the design catalogs do not: [pt-BR, es, zh-CN]. */
 export const extra: Record<string, [string, string, string]> = {
+  "Rows kept from each query result. The SQL is not changed.": ["Linhas mantidas de cada resultado de consulta. O SQL não é alterado.", "Filas que se conservan de cada resultado de consulta. El SQL no se modifica.", "每个查询结果保留的行数。SQL 不会被修改。"],
   "Nothing matches.": ["Nada encontrado.", "No hay coincidencias.", "没有匹配项。"],
   "Columns": ["Colunas", "Columnas", "列"],
   "Constraints": ["Restrições", "Restricciones", "约束"],

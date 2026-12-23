@@ -43,7 +43,8 @@ Progress of teiu studio. `[x]` done, `[ ]` to do.
 - [ ] Backup and restore
 - [x] Search (`⌘K` / `Ctrl K`)
 - [x] Settings screen: themes, language, shortcuts and about
-- [ ] Editor, safety and backup preferences (controls shown disabled in Settings)
+- [x] Editor preferences
+- [ ] Safety and backup preferences (controls shown disabled in Settings)
 - [x] Format query
 - [x] Workspace gaps: column types in suggestions, connection hint, new tab shortcut
 - [x] Object browser remembers open nodes and the last database of each connection

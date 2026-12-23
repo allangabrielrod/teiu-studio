@@ -1,8 +1,9 @@
 import { history, undo } from "@codemirror/commands";
 import { EditorState, type Transaction, type TransactionSpec } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
-import { describe, expect, it } from "vitest";
-import { formatChange, formatKey, formatSql } from "./format";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { defaults, usePreferences } from "../settings/preferences";
+import { formatChange, formatEditor, formatKey, formatSql } from "./format";
 
 const editor = (doc: string, anchor = 0, head = anchor) =>
   EditorState.create({ doc, selection: { anchor, head }, extensions: [history()] });
@@ -24,6 +25,14 @@ describe("formatSql", () => {
 
     // Assert
     expect(result).toBe("select\n  1");
+  });
+
+  it("indents with the given width", () => {
+    // Act
+    const result = formatSql("select 1", { tabWidth: 4 });
+
+    // Assert
+    expect(result).toBe("SELECT\n    1");
   });
 
   it("formats arithmetic with a modulo", () => {
@@ -128,5 +137,43 @@ describe("formatKey", () => {
 
     // Assert
     expect(state.doc.toString()).toBe("SELECT\n  1");
+  });
+});
+
+describe("formatEditor", () => {
+  let state: EditorState;
+  const view = {
+    get state() {
+      return state;
+    },
+    dispatch: (spec: TransactionSpec) => (state = state.update(spec).state),
+  } as unknown as EditorView;
+
+  beforeEach(() => {
+    vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
+    usePreferences.setState({ values: defaults });
+    state = editor("select 1");
+  });
+
+  it("keeps the keyword case when uppercase keywords is off", () => {
+    // Arrange
+    usePreferences.getState().set("uppercaseKeywords", false);
+
+    // Act
+    formatEditor(view);
+
+    // Assert
+    expect(state.doc.toString()).toBe("select\n  1");
+  });
+
+  it("indents with the chosen tab width", () => {
+    // Arrange
+    usePreferences.getState().set("tabWidth", 4);
+
+    // Act
+    formatEditor(view);
+
+    // Assert
+    expect(state.doc.toString()).toBe("SELECT\n    1");
   });
 });

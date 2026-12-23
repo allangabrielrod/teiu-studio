@@ -6,6 +6,7 @@ import { isolateHistory } from "@codemirror/commands";
 import type { EditorState, TransactionSpec } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { formatDialect, postgresql } from "sql-formatter";
+import { usePreferences } from "../settings/preferences";
 
 interface Token {
   kind: "comment" | "string" | "word" | "other";
@@ -16,6 +17,7 @@ interface Token {
 
 export interface FormatOptions {
   uppercase?: boolean;
+  tabWidth?: number;
 }
 
 // Only what PostgreSQL treats as blank: a non-breaking space is part of a name.
@@ -117,12 +119,12 @@ function continuations(text: string, tokens: Token[]): string {
 }
 
 /** The formatted script, or `null` when it cannot be formatted safely. */
-export function formatSql(script: string, { uppercase = true }: FormatOptions = {}): string | null {
+export function formatSql(script: string, { uppercase = true, tabWidth = 2 }: FormatOptions = {}): string | null {
   const before = lex(script);
   if (!before.complete) return null;
   let formatted: string;
   try {
-    formatted = formatDialect(script, { dialect: postgresql, keywordCase: uppercase ? "upper" : "preserve", tabWidth: 2 });
+    formatted = formatDialect(script, { dialect: postgresql, keywordCase: uppercase ? "upper" : "preserve", tabWidth });
   } catch {
     return null;
   }
@@ -163,8 +165,10 @@ export function formatChange(state: EditorState, options?: FormatOptions): Trans
   };
 }
 
-export function formatEditor(view: Pick<EditorView, "state" | "dispatch">, options?: FormatOptions): void {
-  const change = formatChange(view.state, options);
+/** Formats as chosen in Settings. */
+export function formatEditor(view: Pick<EditorView, "state" | "dispatch">): void {
+  const { uppercaseKeywords, tabWidth } = usePreferences.getState().values;
+  const change = formatChange(view.state, { uppercase: uppercaseKeywords, tabWidth });
   if (change) view.dispatch(change);
 }
 
