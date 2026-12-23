@@ -8,6 +8,9 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- Query timeout (30 seconds by default) for Run and Explain, and disconnection of idle
+  connections (after 30 minutes by default) that never drops an open transaction or unsaved
+  edits. Both are set in Settings.
 - Command search with `⌘/Ctrl K` or the field in the top bar: connections, tables, saved
   queries and commands.
 - The object browser remembers what was open, and each connection the last database picked,

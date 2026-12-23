@@ -180,9 +180,9 @@ function Safety() {
     <>
       <Guard name="Confirm risky statements" help="DROP, TRUNCATE, and UPDATE or DELETE without WHERE" />
       <Guard name="Production opens read-only" help="You switch to writing for one session at a time" />
-      <Toggle id="reviewEdits" name="Review table edits before saving" help="Show the SQL that will run" />
-      <Choice id="queryTimeout" name="Query timeout" help="Cancel queries that run longer" options={[[10, "10 s"], [30, "30 s"], [300, "5 min"], [null, "Off"]]} />
-      <Choice id="idleDisconnect" name="Disconnect when idle" help="Close unused connections" options={[[10, "10 min"], [30, "30 min"], [null, "Never"]]} />
+      <Guard name="Review table edits before saving" help="Show the SQL that will run" />
+      <Choice id="queryTimeout" name="Query timeout" help="Cancel queries that run longer" ready options={[[10, "10 s"], [30, "30 s"], [300, "5 min"], [null, "Off"]]} />
+      <Choice id="idleDisconnect" name="Disconnect when idle" help="Close unused connections" ready options={[[10, "10 min"], [30, "30 min"], [null, "Never"]]} />
       <Row name="Passwords" help="Kept by your system, never in a teiu studio file">
         <span className="mono">{isMac ? "macOS Keychain" : t("Credential Manager or keyring")}</span>
       </Row>

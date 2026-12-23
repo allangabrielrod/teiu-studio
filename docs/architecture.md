@@ -56,6 +56,11 @@ reading the structure uses the catalog client.
 5. The run is recorded in the history. `json_file.rs` reads and writes such local lists.
 6. `cancel_query` uses a PostgreSQL cancel token, which works while the client is busy.
 
+The query timeout is a `statement_timeout` set on the query client only while it is outside a
+transaction, which `pg_stat_activity` tells from a catalog client. The same check keeps
+`disconnect_if_idle` from closing a session with an open transaction; `src/app/idle.ts`
+decides when to ask.
+
 A lost query client is not reopened silently, because an open transaction would be lost
 without the user knowing.
 
