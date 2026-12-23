@@ -270,6 +270,19 @@ fn dbname(database: &str) -> String {
 
 /// `tool` set to connect as `profile` does, without the password in its arguments.
 fn connecting(tool: &Tool, profile: &Profile, password: &str, database: &str) -> Command {
+    // Every field is named, so that a new way of reaching a server, such as a
+    // tunnel the tools cannot use, does not compile until it is handled here.
+    let Profile {
+        id: _,
+        name: _,
+        host,
+        port,
+        database: _,
+        user,
+        ssl,
+        environment: _,
+        read_only: _,
+    } = profile;
     let mut command = command(&tool.path);
     // Inherited libpq settings could send the tool to another server.
     for (name, _) in std::env::vars_os() {
@@ -277,18 +290,18 @@ fn connecting(tool: &Tool, profile: &Profile, password: &str, database: &str) ->
             command.env_remove(name);
         }
     }
-    let ssl = match profile.ssl {
+    let mode = match ssl {
         SslMode::Off => "disable",
         SslMode::Prefer => "prefer",
         SslMode::Require => "require",
         SslMode::VerifyFull => "verify-full",
     };
     command
-        .env("PGSSLMODE", ssl)
+        .env("PGSSLMODE", mode)
         .env("PGAPPNAME", "teiu studio")
         .env("PGCONNECT_TIMEOUT", "10");
     // The system's trust store, as the app's own sessions use. libpq 16 and newer.
-    if profile.ssl == SslMode::VerifyFull && tool.major >= 16 {
+    if *ssl == SslMode::VerifyFull && tool.major >= 16 {
         command.env("PGSSLROOTCERT", "system");
     }
     if !password.is_empty() {
@@ -296,9 +309,9 @@ fn connecting(tool: &Tool, profile: &Profile, password: &str, database: &str) ->
     }
     command
         .arg("--no-password")
-        .arg(format!("--host={}", profile.host))
-        .arg(format!("--port={}", profile.port))
-        .arg(format!("--username={}", profile.user))
+        .arg(format!("--host={host}"))
+        .arg(format!("--port={port}"))
+        .arg(format!("--username={user}"))
         .arg(dbname(database));
     command
 }
