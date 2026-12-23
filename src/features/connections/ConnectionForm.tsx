@@ -9,7 +9,7 @@ const environments: [Environment, string][] = [["development", "Development"], [
 
 const blank: Profile = { id: "", name: "", host: "localhost", port: 5432, database: "postgres", user: "", ssl: "prefer", environment: "development", readOnly: false };
 
-type Result = { ok: true } | { ok: false; message: string } | null;
+type Result = { ok: true } | { ok: false; message: string; hint: string | null } | null;
 
 export function ConnectionForm({ id }: { id: string | null }) {
   const t = useT();
@@ -40,7 +40,10 @@ export function ConnectionForm({ id }: { id: string | null }) {
       if (save) await saved(await api.saveConnection(value, secret));
       else setResult({ ok: true });
     } catch (error) {
-      if (current === attempt.current) setResult({ ok: false, message: toDbError(error).message });
+      if (current === attempt.current) {
+        const { message, hint } = toDbError(error);
+        setResult({ ok: false, message, hint });
+      }
     } finally {
       if (current === attempt.current) setBusy("");
     }
@@ -97,7 +100,7 @@ export function ConnectionForm({ id }: { id: string | null }) {
             <div className="mu wide">{t("Passwords are saved in your system's password store: Windows Credential Manager, macOS Keychain or the Linux keyring.")}</div>
             {result?.ok && <div role="status" className="ok wide">{t("Connection works.")}</div>}
             {result && !result.ok && (
-              <div role="alert" className="err wide"><b>{t("Could not connect.")}</b><div className="mono">{result.message}</div></div>
+              <div role="alert" className="err wide"><b>{t("Could not connect.")}</b><div className="mono">{result.message}</div>{result.hint && <div>{t(result.hint)}</div>}</div>
             )}
             <div className="acts wide">
               {id && <button type="button" className="btn bad" style={{ marginRight: "auto" }} onClick={() => askDelete(id)}>{t("Delete connection")}</button>}

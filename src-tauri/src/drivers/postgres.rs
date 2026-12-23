@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::io::ErrorKind as IoErrorKind;
 use std::pin::pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -19,8 +20,8 @@ use tokio_postgres_rustls::MakeRustlsConnect;
 
 use super::postgres_edit;
 use super::{
-    Change, Column, ColumnValue, DbError, ErrorKind, EventSink, Node, NodeRef, Profile, QueryEvent,
-    ReadItem, Result, RowSink, Session, SslMode, TableColumns, TableData, TableRef,
+    Change, Column, ColumnType, ColumnValue, DbError, ErrorKind, EventSink, Node, NodeRef, Profile,
+    QueryEvent, ReadItem, Result, RowSink, Session, SslMode, TableColumns, TableData, TableRef,
 };
 
 const ROWS_PER_EVENT: usize = 200;
@@ -124,6 +125,50 @@ fn db_error(error: tokio_postgres::Error, sql: &str) -> DbError {
         detail: db.detail().map(str::to_owned),
         hint: db.hint().map(str::to_owned),
         line,
+    }
+}
+
+/// What to check after a failed connection. The texts are fixed, so nothing the user typed,
+/// a password or a connection string, can end up in them.
+fn connection_hint(error: &tokio_postgres::Error) -> &'static str {
+    let mut io = None;
+    let mut message = error.to_string();
+    let mut source = std::error::Error::source(error);
+    while let Some(cause) = source {
+        if let Some(cause) = cause.downcast_ref::<std::io::Error>() {
+            io = Some(cause.kind());
+        }
+        message = format!("{message}: {cause}");
+        source = cause.source();
+    }
+    hint_for(error.code(), io, &message)
+}
+
+fn hint_for(code: Option<&SqlState>, io: Option<IoErrorKind>, message: &str) -> &'static str {
+    match code {
+        Some(&SqlState::INVALID_PASSWORD) => "Check the user and the password.",
+        Some(&SqlState::INVALID_AUTHORIZATION_SPECIFICATION) => {
+            "Check the user, the SSL mode, and that the server accepts connections from this computer."
+        }
+        Some(&SqlState::INVALID_CATALOG_NAME) => "Check the database name.",
+        Some(&SqlState::TOO_MANY_CONNECTIONS) => {
+            "The server has too many connections. Close some and try again."
+        }
+        Some(&SqlState::CANNOT_CONNECT_NOW) => {
+            "The server is starting up or shutting down. Try again in a moment."
+        }
+        _ if message.contains("password missing") => "Enter the password in the connection.",
+        _ if message.contains("TLS") => {
+            "Check the SSL mode, and the server certificate if you use Verify full."
+        }
+        _ if message.contains("failed to lookup address") => "Check the host name.",
+        _ if io == Some(IoErrorKind::ConnectionRefused) => {
+            "Check that the server is running and listening on this host and port."
+        }
+        _ if io == Some(IoErrorKind::TimedOut) => {
+            "Check the host, the port, and that no firewall is blocking the connection."
+        }
+        _ => "Check the host, the port and the SSL mode.",
     }
 }
 
@@ -316,8 +361,10 @@ async fn open(
         config.password(password);
     }
     let (client, connection) = config.connect(tls.clone()).await.map_err(|e| {
+        let hint = connection_hint(&e);
         let mut error = db_error(e, "");
         error.kind = ErrorKind::Connection;
+        error.hint.get_or_insert_with(|| hint.to_owned());
         error
     })?;
     // Ends when the client is dropped.
@@ -672,7 +719,8 @@ impl Session for PgSession {
 
     async fn completion(&self) -> Result<Vec<TableColumns>> {
         let client = self.meta(None).await?;
-        let sql = "SELECT n.nspname::text, c.relname::text, array_agg(a.attname::text ORDER BY a.attnum) \
+        let sql = "SELECT n.nspname::text, c.relname::text, array_agg(a.attname::text ORDER BY a.attnum), \
+                   array_agg(format_type(a.atttypid, a.atttypmod) ORDER BY a.attnum) \
                    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
                    JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped \
                    WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f') \
@@ -684,7 +732,12 @@ impl Session for PgSession {
             .map(|r| TableColumns {
                 schema: r.get(0),
                 table: r.get(1),
-                columns: r.get(2),
+                columns: r
+                    .get::<_, Vec<String>>(2)
+                    .into_iter()
+                    .zip(r.get::<_, Vec<String>>(3))
+                    .map(|(name, data_type)| ColumnType { name, data_type })
+                    .collect(),
             })
             .collect())
     }
@@ -844,5 +897,147 @@ impl Session for PgSession {
             }
             result = read => result,
         }
+    }
+}
+
+/// Needs the database from dev/docker-compose.yml.
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::drivers::Environment;
+
+    fn sample() -> Profile {
+        Profile {
+            id: "test".into(),
+            name: "shop_dev".into(),
+            host: "127.0.0.1".into(),
+            port: 55432,
+            database: "shop_dev".into(),
+            user: "teiu".into(),
+            ssl: SslMode::Prefer,
+            environment: Environment::Development,
+            read_only: false,
+        }
+    }
+
+    async fn failure(profile: Profile, password: &str) -> DbError {
+        PgSession::connect(profile, password.into())
+            .await
+            .err()
+            .expect("the connection should fail")
+    }
+
+    #[tokio::test]
+    async fn a_wrong_password_hints_at_the_credentials() {
+        // Act
+        let error = failure(sample(), "not-the-password").await;
+
+        // Assert
+        assert_eq!(
+            error.hint.as_deref(),
+            Some("Check the user and the password.")
+        );
+    }
+
+    #[tokio::test]
+    async fn an_unknown_database_hints_at_its_name() {
+        // Arrange
+        let profile = Profile {
+            database: "no_such_database".into(),
+            ..sample()
+        };
+
+        // Act
+        let error = failure(profile, "teiu").await;
+
+        // Assert
+        assert_eq!(error.hint.as_deref(), Some("Check the database name."));
+    }
+
+    #[tokio::test]
+    async fn a_closed_port_hints_at_the_server_and_port() {
+        // Arrange
+        let profile = Profile {
+            port: 1,
+            ..sample()
+        };
+
+        // Act
+        let error = failure(profile, "teiu").await;
+
+        // Assert
+        assert_eq!(
+            error.hint.as_deref(),
+            Some("Check that the server is running and listening on this host and port.")
+        );
+    }
+
+    #[tokio::test]
+    async fn an_unresolvable_host_hints_at_its_name() {
+        // Arrange
+        let profile = Profile {
+            host: "no-such-host.invalid".into(),
+            ..sample()
+        };
+
+        // Act
+        let error = failure(profile, "teiu").await;
+
+        // Assert
+        assert_eq!(error.hint.as_deref(), Some("Check the host name."));
+    }
+
+    #[tokio::test]
+    async fn a_server_without_tls_hints_at_the_ssl_mode() {
+        // Arrange
+        let profile = Profile {
+            ssl: SslMode::Require,
+            ..sample()
+        };
+
+        // Act
+        let error = failure(profile, "teiu").await;
+
+        // Assert
+        assert_eq!(
+            error.hint.as_deref(),
+            Some("Check the SSL mode, and the server certificate if you use Verify full.")
+        );
+    }
+
+    #[test]
+    fn a_timeout_hints_at_the_network() {
+        // Act
+        let hint = hint_for(None, Some(IoErrorKind::TimedOut), "connection timed out");
+
+        // Assert
+        assert_eq!(
+            hint,
+            "Check the host, the port, and that no firewall is blocking the connection."
+        );
+    }
+
+    #[tokio::test]
+    async fn a_failed_connection_never_shows_the_password() {
+        // Act
+        let error = failure(sample(), "s3cr3t-value").await;
+
+        // Assert
+        assert!(!format!("{error:?}").contains("s3cr3t-value"));
+    }
+
+    #[tokio::test]
+    async fn suggestions_carry_the_column_types() {
+        // Arrange
+        let session = PgSession::connect(sample(), "teiu".into())
+            .await
+            .expect("is the compose database up?");
+
+        // Act
+        let tables = session.completion().await.unwrap();
+
+        // Assert
+        let id = &tables.iter().find(|t| t.table == "orders").unwrap().columns[0];
+        assert_eq!((id.name.as_str(), id.data_type.as_str()), ("id", "bigint"));
     }
 }

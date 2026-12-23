@@ -81,7 +81,7 @@ export interface TreeNode {
 export interface TableColumns {
   schema: string;
   table: string;
-  columns: string[];
+  columns: { name: string; dataType: string }[];
 }
 
 export interface HistoryEntry {

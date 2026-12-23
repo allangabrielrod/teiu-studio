@@ -36,6 +36,8 @@ button:disabled, input:disabled { cursor: default; }
 .sql .cm-selectionBackground, .sql .cm-focused .cm-selectionBackground { background: var(--selected) !important; }
 .sql .cm-tooltip { background: var(--surface); color: var(--text); border: 1px solid var(--border-strong); border-radius: 8px; }
 .sql .cm-tooltip-autocomplete ul li[aria-selected] { background: var(--selected); color: var(--on-selected); }
+.sql .cm-tooltip-autocomplete ul li { display: flex; align-items: center; gap: 8px; }
+.sql .cm-completionDetail { margin-left: auto; font-style: normal; font-size: 11px; opacity: .75; }
 
 /* Virtualized result grid */
 .grid { flex: 1; min-height: 0; overflow: auto; font: 12.5px 'Fira Code', monospace; }

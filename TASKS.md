@@ -42,6 +42,7 @@ Progress of teiu studio. `[x]` done, `[ ]` to do.
 - [x] Settings screen: themes, language, shortcuts and about
 - [ ] Editor, safety and backup preferences (controls shown disabled in Settings)
 - [x] Format query
+- [x] Workspace gaps: column types in suggestions, connection hint, new tab shortcut
 
 ## Phase 3 — More engines
 

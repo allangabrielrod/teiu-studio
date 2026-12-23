@@ -5,7 +5,7 @@ import { Welcome } from "../features/connections/Welcome";
 import { Rail, StatusBar, TopBar } from "./Chrome";
 import { isMac } from "./platform";
 import { screens } from "./screens";
-import { opensSettings } from "./shortcuts";
+import { opensNewTab, opensSettings } from "./shortcuts";
 import { useApp, useT } from "./store";
 import { TitleBar } from "./TitleBar";
 
@@ -31,6 +31,19 @@ export function App() {
     };
     window.addEventListener("contextmenu", block);
     return () => window.removeEventListener("contextmenu", block);
+  }, []);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!opensNewTab(e)) return;
+      const { connections, screen, deleting, newTab, show } = useApp.getState();
+      if (connections.length === 0 || screen.name === "form" || deleting) return;
+      e.preventDefault();
+      newTab();
+      show({ name: "workspace" });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   }, []);
 
   useEffect(() => {
