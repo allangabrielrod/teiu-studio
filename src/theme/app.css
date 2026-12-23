@@ -45,3 +45,11 @@ button:disabled, input:disabled { cursor: default; }
 .grid-cell { flex: none; padding: 0 12px; line-height: 30px; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
 .grid-cell.null { color: var(--muted); font-style: italic; }
 .database { height: 30px; max-width: 220px; padding: 0 8px; font: 12.5px 'Fira Code', monospace; }
+
+/* Query history */
+.tab { border-top: 0; border-left: 0; border-right: 0; background: transparent; font: inherit; }
+.tab.on { border-bottom: 2px solid var(--accent); }
+.history { flex: 1; min-height: 0; overflow: auto; }
+.history td.query { width: 100%; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.link { border: 0; padding: 0; background: transparent; color: var(--accent); font: inherit; }
+.link:hover { text-decoration: underline; }

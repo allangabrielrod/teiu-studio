@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useActive, useApp, useT } from "../../app/store";
 import { walker } from "../../theme";
+import { ConnectionHistory } from "../history/ConnectionHistory";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { Grid } from "./Grid";
 import type { Run } from "./run";
@@ -15,6 +16,12 @@ export function ResultsPanel({ mode, setMode }: { mode: Mode; setMode(mode: Mode
     return current && current.connectionId === s.activeId ? current : undefined;
   });
   const toggle = (value: Mode) => setMode(mode === value ? "split" : value);
+  const [view, setView] = useState<"results" | "history">("results");
+  const show = (next: typeof view) => { setView(next); if (mode === "hidden") setMode("split"); };
+  // A run that starts takes the user to its outcome.
+  useEffect(() => {
+    if (run?.status === "running") setView("results");
+  }, [run?.seq, run?.status]);
 
   let summary = "";
   if (run?.status === "done") {
@@ -26,15 +33,15 @@ export function ResultsPanel({ mode, setMode }: { mode: Mode; setMode(mode: Mode
   return (
     <section className="panel" style={{ flex: mode === "hidden" ? "none" : 1, height: mode === "hidden" ? 51 : undefined }}>
       <div className="bar">
-        <span className="tab on">{t("Results")}</span>
-        <button className="tab" disabled title={t("Not available yet")}>{t("History")}</button>
+        <button className={`tab ${view === "results" ? "on" : ""}`} aria-pressed={view === "results"} onClick={() => show("results")}>{t("Results")}</button>
+        <button className={`tab ${view === "history" ? "on" : ""}`} aria-pressed={view === "history"} onClick={() => show("history")}>{t("History")}</button>
         <button className="tab" disabled title={t("Not available yet")}>{t("Profile")}</button>
-        <span className="sp mu">{summary}</span>
+        <span className="sp mu">{view === "results" ? summary : ""}</span>
         <button className="btn" disabled title={t("Not available yet")}>{t("Export")}</button>
         <button className="btn" aria-pressed={mode === "max"} onClick={() => toggle("max")}>{t(mode === "max" ? "Restore" : "Maximize")}</button>
         <button className="btn" aria-pressed={mode === "hidden"} onClick={() => toggle("hidden")}>{t(mode === "hidden" ? "Show" : "Hide")}</button>
       </div>
-      {mode !== "hidden" && (active ? <Body run={run} /> : null)}
+      {mode !== "hidden" && active && (view === "history" ? <ConnectionHistory connectionId={active.id} /> : <Body run={run} />)}
       {run?.status === "confirm" && <ConfirmDialog run={run} />}
     </section>
   );

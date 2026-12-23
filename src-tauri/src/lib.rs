@@ -1,6 +1,9 @@
 mod commands;
 pub mod drivers;
 pub mod guard;
+mod history;
+mod json_file;
+mod redact;
 mod store;
 
 use tauri::Manager;
@@ -10,7 +13,8 @@ pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
             let dir = app.path().app_config_dir()?;
-            app.manage(commands::AppState::new(store::Store::new(dir)));
+            let history = history::History::new(dir.clone());
+            app.manage(commands::AppState::new(store::Store::new(dir), history));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -26,6 +30,8 @@ pub fn run() {
             commands::run_query,
             commands::cancel_query,
             commands::set_writable,
+            commands::list_history,
+            commands::clear_history,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

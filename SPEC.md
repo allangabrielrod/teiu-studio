@@ -230,7 +230,9 @@ Screens `Main`, `Autocomplete`, `Running`, `QueryError`, `NoRows`, `Search`.
 
 ### Results
 
-**Partial**: Export, History and Profile tabs are **Planned**.
+**Partial**: Export and Profile tabs are **Planned**.
+
+The History tab lists what was run on the current connection, as in [History](#history-history).
 
 - View tabs: Results, History, Profile. A summary shows rows and time, then **Export**.
 - A virtualized grid; `NULL` is distinct from empty text.
@@ -275,7 +277,7 @@ guards against mistakes, not against intent.
 
 ## Other screens
 
-All **Planned**.
+All **Planned**, except History.
 
 ### Saved queries (`Saved`)
 
@@ -285,8 +287,18 @@ query.
 
 ### History (`History`)
 
+**Done.**
+
 Search and a filter by connection. Each entry has the query, connection, time, duration and
-**Open**. **Clear history** asks first, keeps saved queries and cannot be undone.
+**Open**, which loads the query into a new editor tab on its connection, without running it.
+**Clear history** asks first, keeps saved queries and cannot be undone.
+
+- Every script sent to the server is recorded, including failed and cancelled runs.
+- History stays on this computer and is never logged. It keeps the last 1,000 runs; scripts
+  over 100 KB are not recorded.
+- In a statement that mentions a password, string literals are stored as `<redacted>` and
+  comments are dropped. A secret in a statement that never says "password" is not detected.
+- History survives deleting its connection.
 
 ### Query planner (`Plan`)
 

@@ -28,7 +28,7 @@ Progress of teiu studio. `[x]` done, `[ ]` to do.
 ## Phase 2 — Remaining screens (PostgreSQL)
 
 - [ ] Saved queries
-- [ ] Query history
+- [x] Query history
 - [ ] Table editor and table structure
 - [ ] Query plan and profiler
 - [ ] ER diagram

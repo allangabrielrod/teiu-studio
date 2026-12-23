@@ -31,6 +31,8 @@ interface State {
   tabId: number;
   runs: Record<number, Run>;
   deleting: string | null;
+  /** Bumped when the history on disk changes. */
+  historyVersion: number;
   theme: string;
   language: Language;
   toast: string;
@@ -49,6 +51,9 @@ interface State {
   askDelete(id: string | null): void;
   remove(id: string): Promise<void>;
   newTab(): void;
+  /** Loads a query into a new tab, on its connection if it still exists. Does not run it. */
+  openQuery(sql: string, connectionId: string): Promise<void>;
+  clearHistory(): Promise<void>;
   closeTab(id: number): void;
   pickTab(id: number): void;
   setSql(tabId: number, sql: string): void;
@@ -106,6 +111,7 @@ export const useApp = create<State>()((set, get) => {
     tabId: 1,
     runs: {},
     deleting: null,
+    historyVersion: 0,
     theme: stored("teiu-theme", "teiu"),
     language: stored("teiu-language", "en-US") as Language,
     toast: "",
@@ -216,6 +222,20 @@ export const useApp = create<State>()((set, get) => {
       const id = ++tabSeq;
       set((s) => ({ tabs: [...s.tabs, { id, label: `query_${id}.sql`, sql: "" }], tabId: id }));
     },
+    async openQuery(sql, connectionId) {
+      get().newTab();
+      get().setSql(get().tabId, sql);
+      if (get().connections.some((c) => c.id === connectionId)) await get().open(connectionId);
+      else set({ screen: { name: "workspace" } });
+    },
+    async clearHistory() {
+      try {
+        await api.clearHistory();
+        set((s) => ({ historyVersion: s.historyVersion + 1 }));
+      } catch (error) {
+        report(error);
+      }
+    },
     closeTab(id) {
       set((s) => {
         if (s.tabs.length === 1 || s.runs[id]?.status === "running") return {};
@@ -247,6 +267,7 @@ export const useApp = create<State>()((set, get) => {
       } catch (error) {
         finish({ status: "failed", error: toDbError(error) });
       }
+      set((s) => ({ historyVersion: s.historyVersion + 1 }));
     },
     decline() {
       const { tabId, runs } = get();

@@ -37,4 +37,7 @@ export const extra: Record<string, [string, string, string]> = {
   "Press Run": ["Pressione Executar", "Pulsa Ejecutar", "点击运行"],
   "Language": ["Idioma", "Idioma", "语言"],
   "Theme": ["Tema", "Tema", "主题"],
+  "No history yet": ["Ainda não há histórico", "Aún no hay historial", "暂无历史记录"],
+  "Queries you run will show up here.": ["As consultas que você executar aparecem aqui.", "Las consultas que ejecutes aparecerán aquí.", "您运行的查询会显示在这里。"],
+  "No matching queries": ["Nenhuma consulta encontrada", "Ninguna consulta coincide", "没有匹配的查询"],
 };
