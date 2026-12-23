@@ -3,7 +3,7 @@
 A desktop tool to connect, query and manage databases. Built with Tauri 2, Rust and React.
 
 This first version supports **PostgreSQL**: saved connections, object browser, SQL editor with
-run and cancel, a result grid, confirmation of destructive statements and read-only production
+run and cancel, a database selector, a result grid, confirmation of destructive statements and read-only production
 sessions. The interface is in English (en-US) by default.
 
 ## Run it
@@ -43,5 +43,17 @@ cd src-tauri && cargo test   # needs the sample database
   connect with a database user that cannot write.
 - Each result shows up to 1,000 rows. The server still sends the rest, which is read and
   discarded, so very large selects take a while.
-- The editor runs on the connection's own database, not on others browsed in the tree.
+- The editor runs on the database picked at the top, not on the one selected in the tree.
 - No SSH tunnel yet.
+
+## Docs
+
+- [CONTRIBUTING.md](CONTRIBUTING.md) — setup and workflow
+- [docs/architecture.md](docs/architecture.md) — how the parts connect
+- [TASKS.md](TASKS.md) — progress
+- [CHANGELOG.md](CHANGELOG.md)
+- [AGENTS.md](AGENTS.md) — instructions for coding agents
+
+## License
+
+[MIT](LICENSE.md)

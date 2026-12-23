@@ -1,0 +1,68 @@
+# Tasks
+
+Progress of teiu studio. `[x]` done, `[ ]` to do.
+
+## Phase 1 — PostgreSQL vertical slice
+
+- [x] Tauri 2 + React + Rust project, themes and translations from the design system
+- [x] Saved connections, passwords in the system password store
+- [x] Object browser and database selector
+- [x] SQL editor with completion, run and cancel
+- [x] Result grid limited to 1,000 rows
+- [x] Confirmation of destructive statements, read-only production
+- [x] Sample database and tests
+
+## Project setup
+
+- [x] CI workflow
+- [ ] First green CI run on GitHub
+- [x] Contributor and architecture docs, changelog, license
+- [ ] Make `development` or `master` with the app the default branch on GitHub
+
+## To verify
+
+- [ ] Native window on macOS, including the position of the window buttons
+- [ ] TLS connections (`Require` and `Verify full`) against a server with TLS
+- [ ] The app running on Windows and Linux
+
+## Phase 2 — Remaining screens (PostgreSQL)
+
+- [ ] Saved queries
+- [ ] Query history
+- [ ] Table editor and table structure
+- [ ] Query plan and profiler
+- [ ] ER diagram
+- [ ] Import and export
+- [ ] Backup and restore
+- [ ] Search (`⌘K` / `Ctrl K`)
+- [ ] Settings screen
+- [ ] Format query
+
+## Phase 3 — More engines
+
+- [ ] MySQL
+- [ ] SQL Server (check the state of the Rust drivers first)
+- [ ] Oracle (check the state of the Rust drivers first)
+- [ ] MongoDB, Redis, Cassandra
+
+## Phase 4 — AI access
+
+- [ ] MCP server with per-assistant, per-database permissions
+
+## Tests
+
+- [ ] Rewrite the existing tests to follow the testing rules in AGENTS.md
+
+## Release (deferred until the app is mature)
+
+- [ ] Release workflow on version tags, creating a draft GitHub release
+- [ ] x64 and ARM64 builds for macOS, Linux and Windows, also covered by the CI build
+- [ ] Decide on code signing for macOS and Windows
+
+## Ideas and debts
+
+- [ ] SSH tunnel
+- [ ] Remember the last database picked for each connection
+- [ ] App icon that follows the theme
+- [ ] Windows and Linux icon that fills the tile
+- [ ] Split the frontend bundle
