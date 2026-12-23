@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { shortDate } from "../../app/dates";
 import { useApp } from "../../app/store";
 import { api, toDbError, type Library, type SavedQuery } from "../../ipc";
 
@@ -22,7 +23,7 @@ export function formatLastRun(lastRunAt: number | null, now: number, language: s
   if (then.toDateString() === day.toDateString()) return t("yesterday");
   day.setDate(day.getDate() - 5);
   day.setHours(0, 0, 0, 0);
-  return then >= day ? t("this week") : then.toLocaleDateString(language);
+  return then >= day ? t("this week") : shortDate(then, language, now);
 }
 
 /** The stored queries and folders; `undefined` until they are read. */

@@ -290,4 +290,29 @@ describe("BackupScreen", () => {
     // Assert
     expect(host.querySelector<HTMLOptionElement>('option[value="new"]')!.disabled).toBe(true);
   });
+
+  it("gives each of its panels a key of its own", async () => {
+    // Arrange
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    connectTo(connection);
+
+    // Act
+    await render();
+
+    // Assert
+    const messages = errors.mock.calls.map((call) => String(call[0]));
+    errors.mockRestore();
+    expect(messages.filter((message) => message.includes("same key"))).toEqual([]);
+  });
+
+  it("gives the backup folder the whole width of the form", async () => {
+    // Arrange
+    connectTo(connection);
+
+    // Act
+    await render();
+
+    // Assert
+    expect(host.querySelector<HTMLInputElement>('input[aria-label="Save to"]')!.closest<HTMLElement>(".field")!.style.gridColumn).toBe("1 / -1");
+  });
 });

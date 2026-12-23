@@ -1,4 +1,5 @@
 import { useEffect, type ReactNode } from "react";
+import { shortDate } from "../../app/dates";
 import { modKey } from "../../app/platform";
 import { useApp, useT } from "../../app/store";
 import { mascot } from "../../theme";
@@ -151,7 +152,7 @@ function Attention() {
         <Item
           key={b.id}
           color="--string"
-          title={t("{0} was last backed up on {1}", b.database, new Date(b.createdAt).toLocaleDateString(language, { month: "short", day: "numeric" }))}
+          title={t("{0} was last backed up on {1}", b.database, shortDate(b.createdAt, language))}
           detail={`${name(b.connectionId)} · ${t("No backup in the past 3 days")}`}
           action={t("Back up")}
           onAction={() => void backUp(b.connectionId, b.database)}

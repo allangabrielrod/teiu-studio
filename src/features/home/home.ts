@@ -1,4 +1,5 @@
 /** What the home screen shows, taken only from data already on this computer. */
+import { clockTime, shortDate } from "../../app/dates";
 import type { Backup, Profile, SavedQuery, StatsSnapshot } from "../../ipc";
 import { slowCount, slowest } from "../profiler/profiler";
 
@@ -22,10 +23,10 @@ export function recentQueries(queries: SavedQuery[]) {
 export function formatLastUsed(usedAt: number, now: number, language: string, t: (key: string) => string) {
   const then = new Date(usedAt);
   const day = new Date(now);
-  if (then.toDateString() === day.toDateString()) return then.toLocaleTimeString(language, { hour: "2-digit", minute: "2-digit" });
+  if (then.toDateString() === day.toDateString()) return clockTime(then, language);
   day.setDate(day.getDate() - 1);
   if (then.toDateString() === day.toDateString()) return t("yesterday");
-  return then.toLocaleDateString(language, { month: "short", day: "numeric" });
+  return shortDate(then, language, now);
 }
 
 /** Backups that left a file worth restoring, of connections that still exist, newest first. */

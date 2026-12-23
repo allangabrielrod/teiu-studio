@@ -79,6 +79,6 @@ describe("formatLastRun", () => {
     const label = on(16);
 
     // Assert
-    expect(label).toBe("12/16/2026");
+    expect(label).toBe("Dec 16");
   });
 });

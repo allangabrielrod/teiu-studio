@@ -120,4 +120,15 @@ describe("ProfilerScreen", () => {
     expect(snapshot).not.toHaveBeenCalled();
     vi.useRealTimers();
   });
+
+  it("says that it is measuring while the chart has no point", async () => {
+    // Arrange
+    snapshot.mockResolvedValue(ready("SELECT 1"));
+
+    // Act
+    await render();
+
+    // Assert
+    expect(host.textContent).toContain("Measuring. The first points appear in a few seconds.");
+  });
 });

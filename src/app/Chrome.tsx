@@ -79,11 +79,16 @@ export function ThemeSelect() {
 
 export function StatusBar() {
   const t = useT();
-  const { activeId, connected, connecting } = useApp();
-  const status = activeId && connected[activeId] ? `● ${t("Connected")}` : connecting ? t("Connecting…") : t("Not connected");
+  const { activeId, connected, connecting, writable } = useApp();
+  const active = useActive();
+  const open = !!activeId && !!connected[activeId];
+  // Production stays read-only until writing is enabled for the session.
+  const readOnly = !!active && (active.readOnly || (active.environment === "production" && !writable[active.id]));
+  const status = open ? `● ${t("Connected")}` : connecting ? t("Connecting…") : t("Not connected");
   return (
     <div className="status">
       <span>{status}</span>
+      {open && <span>{t(readOnly ? "Read-only" : "Read and write")}</span>}
       <span className="sp">UTF-8</span>
       <span>teiu studio 0.1</span>
     </div>

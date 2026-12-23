@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { clockTime, shortDate } from "../../app/dates";
 import { useApp } from "../../app/store";
 import { api, toDbError, type HistoryEntry } from "../../ipc";
 
@@ -15,10 +16,10 @@ export function formatWhen(startedAt: number, now: number, language: string, yes
   const then = new Date(startedAt);
   const day = new Date(now);
   if (then.toDateString() === day.toDateString()) {
-    return then.toLocaleTimeString(language, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+    return clockTime(then, language);
   }
   day.setDate(day.getDate() - 1);
-  return then.toDateString() === day.toDateString() ? yesterday : then.toLocaleDateString(language);
+  return then.toDateString() === day.toDateString() ? yesterday : shortDate(then, language, now);
 }
 
 /** The stored history, newest first; `undefined` until it is read. */

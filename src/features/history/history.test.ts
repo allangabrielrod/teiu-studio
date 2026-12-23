@@ -52,6 +52,6 @@ describe("formatWhen", () => {
     const when = formatWhen(new Date(2026, 11, 1, 9, 0).getTime(), now, "en-US", "yesterday");
 
     // Assert
-    expect(when).toBe("12/1/2026");
+    expect(when).toBe("Dec 1");
   });
 });

@@ -34,8 +34,8 @@ export function BackupScreen() {
     <main className="main" style={{ overflow: "auto" }}>
       {connected && problem && <Problem error={problem} />}
       <div style={{ display: "flex", gap: 10, flex: "none" }}>
-        <BackUpPanel key={id} databases={databases} />
-        <SchedulePanel key={id} databases={databases} />
+        <BackUpPanel key={`backup-${id}`} databases={databases} />
+        <SchedulePanel key={`schedule-${id}`} databases={databases} />
       </div>
       <BackupList />
       {picked && picked.connectionId === id && <RestorePanel key={JSON.stringify(picked.source)} picked={picked} databases={databases} />}
@@ -102,7 +102,7 @@ function BackUpPanel({ databases }: { databases: string[] }) {
             {Object.entries(contentsNames).map(([value, name]) => <option key={value} value={value}>{t(name)}</option>)}
           </select>
         </label>
-        <div className="field">
+        <div className="field" style={{ gridColumn: "1 / -1" }}>
           {t("Save to")}
           <div style={{ display: "flex", gap: 6 }}>
             <input aria-label={t("Save to")} readOnly value={folder} title={folder} style={{ flex: 1, minWidth: 0 }} />

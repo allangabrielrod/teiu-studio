@@ -283,4 +283,8 @@ export const extra: Record<string, [string, string, string]> = {
   "Deletes the rows of {0} that the MERGE matches.": ["Apaga as linhas de {0} que o MERGE encontrar.", "Elimina las filas de {0} que coincidan en el MERGE.", "删除 MERGE 在 {0} 中匹配的行。"],
   "Rewrites a column of {0}, which can lose its values.": ["Reescreve uma coluna de {0}, o que pode perder os valores dela.", "Reescribe una columna de {0}, lo que puede perder sus valores.", "重写 {0} 的一列，可能丢失其值。"],
   "The statement runs to be measured, and its changes are rolled back.": ["A instrução é executada para ser medida, e as alterações são desfeitas.", "La sentencia se ejecuta para medirla y sus cambios se revierten.", "语句会执行以进行测量，其更改将回滚。"],
+  "Read-only": ["Somente leitura", "Solo lectura", "只读"],
+  "Read and write": ["Leitura e escrita", "Lectura y escritura", "读写"],
+  "Paused. Resume to measure.": ["Pausado. Retome para medir.", "En pausa. Reanuda para medir.", "已暂停。继续后开始测量。"],
+  "Measuring. The first points appear in a few seconds.": ["Medindo. Os primeiros pontos aparecem em alguns segundos.", "Midiendo. Los primeros puntos aparecen en unos segundos.", "测量中。数秒后显示首批数据点。"],
 };

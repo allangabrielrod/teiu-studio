@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { clockTime } from "../../app/dates";
 import { useActive, useApp, useDatabaseName, useT } from "../../app/store";
 import type { StatementStats } from "../../ipc";
 import { Failure, Waiting } from "../results/ResultsPanel";
@@ -153,6 +154,11 @@ function Chart({ id }: { id: string }) {
         aria-label={peak ? t("Mean latency per minute, peaking at {0}", formatMs(peak)) : t("No latency measured yet")}
         style={{ display: "flex", alignItems: "flex-end", gap: 6, height: 160, padding: "12px 16px 0" }}
       >
+        {means.every((ms) => ms === null) && (
+          <span className="mu" style={{ alignSelf: "center", margin: "0 auto" }}>
+            {t(paused ? "Paused. Resume to measure." : "Measuring. The first points appear in a few seconds.")}
+          </span>
+        )}
         {means.map((ms, i) => (
           <div
             key={i}
@@ -184,7 +190,7 @@ function Slowest() {
   const statements = recording
     ? since(recording.start.data.statements, (end ?? recording.start).data.statements)
     : snapshot.statements;
-  const time = (at: number) => new Date(at).toLocaleTimeString(language);
+  const time = (at: number) => clockTime(at, language);
   const note = !recording
     ? t("since the server's statistics were reset")
     : recording.end

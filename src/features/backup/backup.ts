@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { clockTime, shortDate } from "../../app/dates";
 import { useApp } from "../../app/store";
 import { translate } from "../../i18n";
 import { api, toDbError, type Backup, type BackupContents, type BackupSchedule, type DbError, type RestoreSource, type RestoreTarget, type ScheduleSettings } from "../../ipc";
@@ -215,5 +216,5 @@ export const contentsNames: Record<BackupContents, string> = {
 };
 
 export function when(language: Parameters<typeof translate>[0], milliseconds: number) {
-  return new Date(milliseconds).toLocaleString(language, { dateStyle: "medium", timeStyle: "short" });
+  return `${shortDate(milliseconds, language)}, ${clockTime(milliseconds, language)}`;
 }
