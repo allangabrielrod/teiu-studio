@@ -1,7 +1,8 @@
 import type { ComponentType } from "react";
 import { useApp, useT } from "../../app/store";
 import { DataView } from "./DataView";
-import type { OpenTable } from "./store";
+import { StructureView } from "./StructureView";
+import { tableKey, useTables, type OpenTable, type TableView } from "./store";
 
 export interface ViewProps {
   table: OpenTable;
@@ -10,17 +11,25 @@ export interface ViewProps {
 }
 
 /** The views of a table. A tab is enabled once it has a component. */
-const views: { id: string; label: string; component?: ComponentType<ViewProps> }[] = [
-  { id: "data", label: "Data", component: DataView },
-  { id: "structure", label: "Structure" },
-  { id: "diagram", label: "Diagram" },
+const views: { id: TableView; label: string; title: string; component?: ComponentType<ViewProps> }[] = [
+  { id: "data", label: "Data", title: "Table editor", component: DataView },
+  { id: "structure", label: "Structure", title: "Table structure", component: StructureView },
+  { id: "diagram", label: "Diagram", title: "ER diagram" },
 ];
+
+const useView = (table: OpenTable | null) => {
+  const id = useTables((s) => (table && s.tables[tableKey(table)]?.view) || "data");
+  return views.find((view) => view.id === id)!;
+};
+
+/** The window title of the view shown for a table. */
+export const useTableTitle = (table: OpenTable | null) => useView(table).title;
 
 export function TableScreen({ table }: { table: OpenTable }) {
   const t = useT();
-  // Only one view exists, so there is nothing to switch yet.
-  const current = views[0];
+  const current = useView(table);
   const View = current.component!;
+  const setView = useTables((s) => s.setView);
   const database = useApp((s) => s.databases[table.connectionId] ?? s.connections.find((c) => c.id === table.connectionId)?.database);
   const connected = useApp((s) => !!s.connected[table.connectionId]);
   const openTable = useApp((s) => s.openTable);
@@ -35,6 +44,7 @@ export function TableScreen({ table }: { table: OpenTable }) {
           aria-current={view.id === current.id ? "page" : undefined}
           disabled={!view.component}
           title={view.component ? undefined : t("Not available yet")}
+          onClick={() => setView(table, view.id)}
         >
           {t(view.label)}
         </button>
@@ -46,7 +56,7 @@ export function TableScreen({ table }: { table: OpenTable }) {
     <main className="main">
       <section className="panel" style={{ flex: 1 }}>
         {connected && database === table.database ? (
-          <View table={table} tabs={tabs} />
+          <View key={tableKey(table)} table={table} tabs={tabs} />
         ) : (
           <>
             <div className="bar">{tabs}</div>

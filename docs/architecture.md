@@ -41,7 +41,8 @@ The PostgreSQL session keeps:
 - **one catalog client per database**, so browsing does not wait for a running query.
 
 The table editor opens a new session for each read and each apply, so it never joins a
-transaction left open in the editor.
+transaction left open in the editor. Adding a column in the structure view does the same;
+reading the structure uses the catalog client.
 
 ## Running a query
 

@@ -283,8 +283,8 @@ guards against mistakes, not against intent.
 
 ## Other screens
 
-All **Planned**, except saved queries, History, the query planner, the data view of the table
-editor and where a status is given.
+All **Planned**, except saved queries, History, the query planner, the table editor and structure and
+where a status is given.
 
 ### Saved queries (`Saved`)
 
@@ -352,8 +352,13 @@ session**, and the slowest queries with calls, mean, max, rows and **Explain**.
     connections cannot edit; production needs **Enable writing** to apply.
   - Rows are matched by primary key only: a change made by someone else since the load is
     overwritten.
-- **Structure** (**Planned**): columns with type, nullability, default and key, indexes with their columns
-  and uniqueness, and **Add column** (its form is not designed).
+- **Structure** (**Done**): columns with type, nullability, default and key, indexes with their columns
+  and uniqueness, and **Add column**.
+  - A column is marked unique only when it is unique by itself; composite keys show in Indexes.
+  - The form (not in the design) takes a name, a type, a default value and nullability. The
+    default is a value, not an expression. The SQL is shown before **Apply**.
+  - The type must be one type name, without quotes or constraints. Read-only connections cannot
+    add columns; production needs **Enable writing** to apply.
 
 ### ER diagram (`Diagram`)
 
@@ -526,6 +531,6 @@ To decide before building the screen concerned:
 4. **Schedule:** Settings says backups run while teiu studio is open; the backup screen also
    shows a fixed time (02:00). A time picker is not designed.
 5. **Command search results** for engines without tables.
-6. **Missing forms:** new column, new document, edit value and expiry, and add assistant are
-   only placeholders in the prototype.
+6. **Missing forms:** new document, edit value and expiry, and add assistant are only
+   placeholders in the prototype.
 7. **Fonts:** the design system asks to confirm the official wordmark font.

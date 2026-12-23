@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { ConnectionForm } from "../features/connections/ConnectionForm";
 import { DeleteDialog } from "../features/connections/DeleteDialog";
+import { useTableTitle } from "../features/table/TableScreen";
 import { Welcome } from "../features/connections/Welcome";
 import { SaveDialog } from "../features/saved/SaveDialog";
 import { Rail, StatusBar, TopBar } from "./Chrome";
@@ -71,12 +72,14 @@ export function App() {
     return () => window.removeEventListener("keydown", save);
   }, []);
 
+  const tableTitle = useTableTitle(screen.name === "table" ? screen.table : null);
+
   if (!loaded) return <div className={`app t-${theme}`} />;
 
   const welcome = connections.length === 0 && screen.name === "workspace";
   // A table is opened from the tree and lives in the SQL workspace.
   const entry = screen.name === "form" ? undefined : screens[screen.name === "table" ? "workspace" : screen.name];
-  const heading = screen.name === "form" ? (screen.id ? "Edit connection" : "New connection") : screen.name === "table" ? "Table editor" : entry?.title;
+  const heading = screen.name === "form" ? (screen.id ? "Edit connection" : "New connection") : screen.name === "table" ? tableTitle : entry?.title;
   const title = welcome || !heading ? "teiu studio" : `${t(heading)} — teiu studio`;
 
   return (

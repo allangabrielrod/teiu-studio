@@ -44,6 +44,9 @@ pub fn run() {
             commands::table_rows,
             commands::preview_changes,
             commands::apply_changes,
+            commands::table_structure,
+            commands::preview_add_column,
+            commands::add_column,
             commands::export_data,
             commands::cancel_export,
         ])

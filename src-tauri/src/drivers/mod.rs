@@ -2,6 +2,7 @@
 
 pub mod postgres;
 mod postgres_edit;
+mod postgres_structure;
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
@@ -201,6 +202,46 @@ pub enum Change {
     },
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StructureColumn {
+    pub name: String,
+    pub data_type: String,
+    pub nullable: bool,
+    /// The default expression as the server writes it, or `identity`.
+    pub default: Option<String>,
+    pub primary: bool,
+    /// Unique by itself, through a constraint or index on this column alone.
+    pub unique: bool,
+    /// The `table.column` each foreign key of this column points at.
+    pub references: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Index {
+    pub name: String,
+    /// Column names, or the expressions indexed.
+    pub columns: Vec<String>,
+    pub unique: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TableStructure {
+    pub columns: Vec<StructureColumn>,
+    pub indexes: Vec<Index>,
+}
+
+/// A column to add to a table.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ColumnDefinition {
+    pub name: String,
+    pub data_type: String,
+    pub nullable: bool,
+    /// A value, not an expression.
+    pub default: Option<String>,
+}
+
 pub type EventSink<'a> = &'a mut (dyn FnMut(QueryEvent) + Send);
 /// Fails to stop the read, for example when the rows cannot be written.
 pub type RowSink<'a> = &'a mut (dyn FnMut(ReadItem) -> Result<()> + Send);
@@ -224,6 +265,10 @@ pub trait Session: Send + Sync {
     fn change_statements(&self, table: &TableRef, changes: &[Change]) -> Result<Vec<String>>;
     /// Applies every change in one transaction, or none of them.
     async fn apply_changes(&self, table: &TableRef, changes: &[Change]) -> Result<()>;
+    async fn table_structure(&self, table: &TableRef) -> Result<TableStructure>;
+    /// The statement `add_column` runs for the same column.
+    fn add_column_statement(&self, table: &TableRef, column: &ColumnDefinition) -> Result<String>;
+    async fn add_column(&self, table: &TableRef, column: &ColumnDefinition) -> Result<()>;
     /// Reads all of a table or view, whole values included, in a read-only
     /// transaction of its own. Stops when `cancel` becomes true.
     async fn read_table(

@@ -147,6 +147,37 @@ export type Change =
   | { kind: "update"; key: ColumnValue[]; values: ColumnValue[] }
   | { kind: "delete"; key: ColumnValue[] };
 
+export interface StructureColumn {
+  name: string;
+  dataType: string;
+  nullable: boolean;
+  /** The default expression as the server writes it, or `identity`. */
+  default: string | null;
+  primary: boolean;
+  unique: boolean;
+  /** The `table.column` each foreign key of this column points at. */
+  references: string[];
+}
+
+export interface Index {
+  name: string;
+  columns: string[];
+  unique: boolean;
+}
+
+export interface TableStructure {
+  columns: StructureColumn[];
+  indexes: Index[];
+}
+
+export interface ColumnDefinition {
+  name: string;
+  dataType: string;
+  nullable: boolean;
+  /** A value, not an expression. */
+  default: string | null;
+}
+
 export function toDbError(error: unknown): DbError {
   if (typeof error === "object" && error !== null && "kind" in error) return error as DbError;
   return { kind: "other", message: String(error), detail: null, hint: null, line: null };
@@ -196,4 +227,9 @@ export const api = {
     invoke<string[]>("preview_changes", { id, table, changes }),
   applyChanges: (id: string, table: TableRef, changes: Change[]) =>
     invoke<void>("apply_changes", { id, table, changes }),
+  tableStructure: (id: string, table: TableRef) => invoke<TableStructure>("table_structure", { id, table }),
+  previewAddColumn: (id: string, table: TableRef, column: ColumnDefinition) =>
+    invoke<string>("preview_add_column", { id, table, column }),
+  addColumn: (id: string, table: TableRef, column: ColumnDefinition) =>
+    invoke<void>("add_column", { id, table, column }),
 };

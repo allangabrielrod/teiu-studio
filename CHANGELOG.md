@@ -31,4 +31,6 @@ All notable changes are listed here. The format follows
 - The editor keeps each tab's selection and undo history when you switch screens.
 - Table editor: open a table from the tree, filter it, and add, edit or delete rows, reviewing
   the SQL before it runs in one transaction.
+- Table structure: columns with their keys, indexes, and **Add column**, which shows the SQL before
+  it runs.
 - Export of query results and tables as CSV, JSON or SQL inserts.

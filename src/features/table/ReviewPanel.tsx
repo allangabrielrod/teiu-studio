@@ -2,13 +2,13 @@ import { useDatabaseName, useActive, useApp, useT } from "../../app/store";
 import { tableKey, useTables, type OpenTable } from "./store";
 
 /** Highlights the string literals of a statement, and its leading command. */
-function Statement({ sql }: { sql: string }) {
+export function Statement({ sql }: { sql: string }) {
   const parts = sql.split(/(E?'(?:[^'\\]|''|\\.)*'|"(?:[^"]|"")*")/);
   return (
     <>
       {parts.map((part, i) => {
         if (i % 2) return part.startsWith('"') ? part : <span key={i} className="s">{part}</span>;
-        return part.split(/\b(BEGIN|COMMIT|UPDATE|INSERT INTO|DELETE FROM|SET|WHERE|AND|VALUES|DEFAULT VALUES|NULL)\b/).map((word, j) =>
+        return part.split(/\b(BEGIN|COMMIT|UPDATE|INSERT INTO|DELETE FROM|SET|WHERE|AND|VALUES|DEFAULT VALUES|ALTER TABLE|ADD COLUMN|DEFAULT|NOT NULL|NULL)\b/).map((word, j) =>
           j % 2 ? <span key={`${i}:${j}`} className="k">{word}</span> : word,
         );
       })}
