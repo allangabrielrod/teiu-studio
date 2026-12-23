@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import { Icon } from "../../app/icons";
 import { useActive, useApp, useT } from "../../app/store";
 import { ResultsPanel } from "../results/ResultsPanel";
+import { formatEditor } from "./format";
 import { SqlEditor, textToRun } from "./SqlEditor";
 
 const DEFAULT_HEIGHT = 340;
@@ -39,7 +40,7 @@ export function Workspace() {
           </div>
           <button className="btn sp" disabled title={t("Not available yet")} aria-label={t("Save")}><Icon name="bookmark" size={14} /></button>
           <button className="btn" disabled title={t("Not available yet")} aria-label={t("Explain query")}><Icon name="plan" size={14} /></button>
-          <button className="btn" disabled title={t("Not available yet")}>{t("Format query")}</button>
+          <button className="btn" title={t("Format query")} onClick={() => view.current && formatEditor(view.current)}>{t("Format")}</button>
           <button className="btn pri" disabled={!connected} onClick={() => view.current && void run(textToRun(view.current))}>
             <Icon name="run" size={14} />
             {t("Run")}

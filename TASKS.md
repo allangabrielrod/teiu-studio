@@ -37,7 +37,7 @@ Progress of teiu studio. `[x]` done, `[ ]` to do.
 - [ ] Search (`⌘K` / `Ctrl K`)
 - [x] Settings screen: themes, language, shortcuts and about
 - [ ] Editor, safety and backup preferences (controls shown disabled in Settings)
-- [ ] Format query
+- [x] Format query
 
 ## Phase 3 — More engines
 

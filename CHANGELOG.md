@@ -14,6 +14,7 @@ All notable changes are listed here. The format follows
 - SQL editor with completion, run and cancel.
 - Result grid showing up to 1,000 rows per result.
 - Confirmation of destructive statements and read-only production sessions.
+- Format query button and `⌘/Ctrl Shift F`, for the selection or the whole editor.
 - Fifteen themes; English (US), Portuguese (Brazil), Spanish and Simplified Chinese.
 - CI, contributor and architecture docs, and the MIT license.
 - Settings screen with theme previews, language, shortcuts and about, opened from the rail or
