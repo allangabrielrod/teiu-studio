@@ -17,7 +17,7 @@ export function TopBar() {
     <div className="top">
       <button className="home-link" title={t("Home")} aria-label={t("Home")} onClick={() => show({ name: "home" })}>
         <img src={mascot(theme)} alt="" style={{ height: 30, imageRendering: "pixelated" }} />
-        <b style={{ fontSize: 19 }}>teiu studio</b>
+        <b style={{ fontSize: 19 }}>Teiú Studio</b>
       </button>
       {active && (
         <>
@@ -90,7 +90,7 @@ export function StatusBar() {
       <span>{status}</span>
       {open && <span>{t(readOnly ? "Read-only" : "Read and write")}</span>}
       <span className="sp">UTF-8</span>
-      <span>teiu studio 0.1</span>
+      <span>Teiú Studio 0.1</span>
     </div>
   );
 }

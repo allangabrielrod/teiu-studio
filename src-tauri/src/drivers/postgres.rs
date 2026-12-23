@@ -688,7 +688,7 @@ async fn open(
         .port(profile.port)
         .user(&profile.user)
         .dbname(database)
-        .application_name("teiu studio")
+        .application_name("Teiu Studio")
         .connect_timeout(CONNECT_TIMEOUT)
         .ssl_mode(match profile.ssl {
             SslMode::Off => PgSslMode::Disable,

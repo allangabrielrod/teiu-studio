@@ -18,6 +18,8 @@ All notable changes are listed here. The format follows
 
 ### Fixed
 
+- The app's name is written Teiú Studio everywhere. New backups go to
+  `Documents/Teiú Studio/backups` unless another folder was chosen.
 - Dates and times are written the same way on every screen, and the row estimate of a
   confirmation follows the language.
 - The status bar shows whether the connection can write.

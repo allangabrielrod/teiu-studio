@@ -29,7 +29,7 @@ pub fn run() {
                 .or_else(|_| app.path().home_dir())?;
             app.manage(backup_commands::BackupState::new(backup::Backups::new(
                 dir.clone(),
-                documents.join("teiu studio").join("backups"),
+                documents.join("Teiú Studio").join("backups"),
             )));
             app.manage(saved::SavedQueries::new(dir.clone()));
             let known_hosts = dir.join("known_hosts");

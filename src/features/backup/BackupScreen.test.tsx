@@ -187,7 +187,7 @@ describe("BackupScreen", () => {
     await render();
 
     // Assert
-    expect(host.textContent).toContain("Scheduled backups run only while teiu studio and your computer are on.");
+    expect(host.textContent).toContain("Scheduled backups run only while Teiú Studio and your computer are on.");
   });
 
   it("marks the backups made by the schedule", async () => {

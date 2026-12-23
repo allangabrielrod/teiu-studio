@@ -1,6 +1,6 @@
-# teiu studio specification
+# Teiú Studio specification
 
-What teiu studio is meant to be, screen by screen, and how much of it exists.
+What Teiú Studio is meant to be, screen by screen, and how much of it exists.
 
 The source of truth for layout and wording is the design on claude.ai:
 
@@ -30,7 +30,8 @@ Contents: [Product](#product) · [Platforms and window](#platforms-and-window) �
 
 A desktop tool to connect, query and manage SQL and NoSQL databases.
 
-- **Name:** teiu studio, always lowercase. The *teiu* is the tegu lizard.
+- **Name:** Teiú Studio. The *teiú* is the tegu lizard. Technical identifiers, such as the
+  `teiu-studio` program, stay without the accent.
 - **Tagline:** connect · query · manage.
 - **Voice:** short and plain. Buttons name the action: "Run", "Save and connect".
 - **Databases:** PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Redis and Cassandra.
@@ -190,7 +191,7 @@ only reused for the host, port, user and SSH tunnel (host, port, user) it was sa
 **Done.** Each connection has a ⋯ menu, also on right-click: **Edit connection**,
 **Duplicate**, **Disconnect**, **Delete connection**. The implementation adds **Refresh**.
 
-Deleting says what is lost and what is kept: teiu studio forgets the connection and its
+Deleting says what is lost and what is kept: Teiú Studio forgets the connection and its
 saved password, AI assistants lose access, the database is not touched, and saved queries and
 history stay. A production connection requires typing its name.
 
@@ -259,7 +260,7 @@ Screens `Main`, `Autocomplete`, `Running`, `QueryError`, `NoRows`, `Search`.
 
 ### Results
 
-**Done**. The Profile tab (not designed) shows what teiu studio measured for the tab's last run,
+**Done**. The Profile tab (not designed) shows what Teiú Studio measured for the tab's last run,
 network included: total time, time to the first result, and rows shown or affected.
 
 The History tab lists what was run on the current connection, as in [History](#history-history).
@@ -457,7 +458,7 @@ File drop uses Tauri's drag-and-drop event, not HTML5 drop.
 **Partial**: not tried in the native window.
 
 - **Back up now** (**Done**): database, contents (schema and data, schema only, data only),
-  folder (`Documents/teiu studio/backups`), compression and password encryption.
+  folder (`Documents/Teiú Studio/backups`), compression and password encryption.
   - The `pg_dump` and `pg_restore` installed by the user do the work, in the custom format. They
     must be of the server's major version or newer; the closest one is used.
   - They are searched in `PATH` and the usual install folders, since an app opened from the
@@ -468,7 +469,7 @@ File drop uses Tauri's drag-and-drop event, not HTML5 drop.
   keep the last **7**, 30 or all.
   - It is off until the user turns it on. It runs at 02:00 local time, the first time at the
     next 02:00, then a day or a week after the last run.
-  - It runs only while teiu studio and the computer are on. A missed backup runs once, when
+  - It runs only while Teiú Studio and the computer are on. A missed backup runs once, when
     the app is next open.
   - It uses the password in the system password store and backs up schema and data. It is not
     encrypted, since no backup password is kept. The connection does not have to be open.
@@ -531,7 +532,7 @@ Shortcuts, Editor, Connections and safety, and About are done. Backups has the d
 | | review table edits before saving | **on**, locked |
 | | query timeout | 10 s, **30 s**, 5 min, off |
 | | disconnect when idle | 10 min, **30 min**, never |
-| Backups | folder | `Documents/teiu studio/backups` |
+| Backups | folder | `Documents/Teiú Studio/backups` |
 | | schedule | set for each connection on the backup screen, **off** |
 | | backups to keep (new schedules) | **7**, 30, all |
 | | compress | **on** |
@@ -553,7 +554,7 @@ Shortcuts, Editor, Connections and safety, and About are done. Backups has the d
 
 Screens `Mcp` and `McpApproval`. **Planned.**
 
-teiu studio runs an MCP server that assistants start with:
+Teiú Studio runs an MCP server that assistants start with:
 
 ```json
 "teiu": { "command": "teiu-studio", "args": ["mcp"] }
@@ -634,7 +635,7 @@ To decide before building the screen concerned:
    change the SQL, and the setting only says how many rows of a result are kept. There is no
    "none".
 2. **Backup engine:** decided: the `pg_dump` and `pg_restore` installed by the user.
-3. **Schedule:** decided: a fixed 02:00 while teiu studio is open, a missed backup runs when
+3. **Schedule:** decided: a fixed 02:00 while Teiú Studio is open, a missed backup runs when
    it is next open, and it is off until turned on (the design shows daily).
 4. **Command search results** for engines without tables.
 5. **Missing forms:** new document, edit value and expiry, and add assistant are only

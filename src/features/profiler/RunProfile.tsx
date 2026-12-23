@@ -2,7 +2,7 @@ import { useApp, useT } from "../../app/store";
 import type { Run } from "../results/run";
 import { formatMs } from "./profiler";
 
-/** The Profile view tab: what teiu studio measured for the last run, network included. */
+/** The Profile view tab: what Teiú Studio measured for the last run, network included. */
 export function RunProfile({ run }: { run: Run }) {
   const t = useT();
   const show = useApp((s) => s.show);
@@ -21,7 +21,7 @@ export function RunProfile({ run }: { run: Run }) {
           </div>
         ))}
       </div>
-      <span className="mu">{t("Measured by teiu studio for this run, network included.")}</span>
+      <span className="mu">{t("Measured by Teiú Studio for this run, network included.")}</span>
       <button className="btn" onClick={() => show({ name: "profiler" })}>{t("Open profiler")}</button>
     </div>
   );

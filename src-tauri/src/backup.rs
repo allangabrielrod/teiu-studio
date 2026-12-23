@@ -329,7 +329,7 @@ fn connecting(tool: &Tool, profile: &Profile, password: &str, database: &str) ->
     };
     command
         .env("PGSSLMODE", mode)
-        .env("PGAPPNAME", "teiu studio")
+        .env("PGAPPNAME", "Teiu Studio")
         .env("PGCONNECT_TIMEOUT", "10");
     // The system's trust store, as the app's own sessions use. libpq 16 and newer.
     if *ssl == SslMode::VerifyFull && tool.major >= 16 {

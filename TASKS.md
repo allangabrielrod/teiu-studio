@@ -1,6 +1,6 @@
 # Tasks
 
-Progress of teiu studio. `[x]` done, `[ ]` to do.
+Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 
 ## Phase 1 — PostgreSQL vertical slice
 

@@ -16,7 +16,7 @@ function Dialog({ profile }: { profile: Profile }) {
   return (
     <Modal label={t("Delete connection")} onClose={() => askDelete(null)} width={440}>
       <h2>{t("Delete")} {profile.name}?</h2>
-      <div>{t("teiu studio forgets this connection and its saved password, and AI assistants lose access to it. The database itself is not touched. Saved queries and history are kept.")}</div>
+      <div>{t("Teiú Studio forgets this connection and its saved password, and AI assistants lose access to it. The database itself is not touched. Saved queries and history are kept.")}</div>
       {profile.environment === "production" && (
         <label className="field">
           {t("Type {0} to continue", profile.name)}

@@ -1,11 +1,11 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="docs/logo-light.svg">
-    <img src="docs/logo.svg" alt="teiu studio: a pixel-art tegu lizard blinking next to the words connect, query, manage" width="540">
+    <img src="docs/logo.svg" alt="Teiú Studio: a pixel-art tegu lizard blinking next to the words connect, query, manage" width="540">
   </picture>
 </p>
 
-# teiu studio
+# Teiú Studio
 
 [![CI](https://github.com/allangabrielrod/teiu-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/allangabrielrod/teiu-studio/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-A3DF72.svg)](LICENSE.md)

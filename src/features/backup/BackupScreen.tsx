@@ -129,7 +129,7 @@ function BackUpPanel({ databases }: { databases: string[] }) {
               {t("Repeat the password")}
               <input type="password" autoComplete="new-password" value={repeated} onChange={(e) => setRepeated(e.target.value)} />
             </label>
-            <span className="mu wide">{t("teiu studio does not keep this password. Without it the backup cannot be restored.")}</span>
+            <span className="mu wide">{t("Teiú Studio does not keep this password. Without it the backup cannot be restored.")}</span>
           </>
         )}
         <button className="btn pri wide" style={{ justifyContent: "center" }} disabled={!connected || !!running || unmatched} onClick={backUp}>
@@ -192,9 +192,9 @@ function SchedulePanel({ databases }: { databases: string[] }) {
           </select>
         </label>
         {saved && <div>{t("Next backup: {0}", when(language, nextRun(saved)))}</div>}
-        <div className="mu">{t("Scheduled backups run only while teiu studio and your computer are on.")}</div>
-        <div className="mu">{t("A missed backup runs once, when teiu studio is next open.")}</div>
-        <div className="mu">{t("Scheduled backups are not encrypted, because teiu studio keeps no backup password.")}</div>
+        <div className="mu">{t("Scheduled backups run only while Teiú Studio and your computer are on.")}</div>
+        <div className="mu">{t("A missed backup runs once, when Teiú Studio is next open.")}</div>
+        <div className="mu">{t("Scheduled backups are not encrypted, because Teiú Studio keeps no backup password.")}</div>
         <div className="mu">{t("Only backups made by the schedule are removed.")}</div>
       </div>
     </section>

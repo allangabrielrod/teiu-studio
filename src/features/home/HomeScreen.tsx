@@ -23,7 +23,7 @@ export function HomeScreen() {
         <header style={{ display: "flex", alignItems: "center", gap: 20, flexWrap: "wrap" }}>
           <img src={mascot(theme)} alt="" style={{ height: 88, imageRendering: "pixelated" }} />
           <div>
-            <h1 style={{ margin: 0, fontSize: 40, lineHeight: "44px", letterSpacing: "-.02em" }}>teiu studio</h1>
+            <h1 style={{ margin: 0, fontSize: 40, lineHeight: "44px", letterSpacing: "-.02em" }}>Teiú Studio</h1>
             <div style={{ color: "var(--accent)", fontSize: 15, fontWeight: 700 }}>{t("connect · query · manage")}</div>
           </div>
           <button className="btn pri sp" style={{ height: 40 }} onClick={() => show({ name: "form", id: null })}>

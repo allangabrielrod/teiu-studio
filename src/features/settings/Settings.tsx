@@ -198,7 +198,7 @@ function Safety() {
       <Guard name="Review table edits before saving" help="Show the SQL that will run" />
       <Choice id="queryTimeout" name="Query timeout" help="Cancel queries that run longer" ready options={[[10, "10 s"], [30, "30 s"], [300, "5 min"], [null, "Off"]]} />
       <Choice id="idleDisconnect" name="Disconnect when idle" help="Close unused connections" ready options={[[10, "10 min"], [30, "30 min"], [null, "Never"]]} />
-      <Row name="Passwords" help="Kept by your system, never in a teiu studio file">
+      <Row name="Passwords" help="Kept by your system, never in a Teiú Studio file">
         <span className="mono">{isMac ? "macOS Keychain" : t("Credential Manager or keyring")}</span>
       </Row>
     </>
@@ -216,7 +216,7 @@ function Backups() {
         <span className="mono">{folder}</span>
         <button className="btn" onClick={() => void useBackup.getState().chooseFolder()}>{t("Choose…")}</button>
       </Row>
-      <Row name="Schedule" help="Set for each connection in Backup and restore. Runs while teiu studio is open">
+      <Row name="Schedule" help="Set for each connection in Backup and restore. Runs while Teiú Studio is open">
         <span className="mono">02:00</span>
       </Row>
       <Choice ready id="backupsToKeep" name="Backups to keep" help="For new schedules. Older scheduled backups are removed" options={[[7, "7"], [30, "30"], [null, "All"]]} />
@@ -246,7 +246,7 @@ function About() {
       <div style={{ display: "flex", alignItems: "center", gap: 24, padding: "24px 16px" }}>
         <img src={mascot(theme)} alt="" style={{ height: 96, imageRendering: "pixelated" }} />
         <div>
-          <div style={{ fontSize: 32, fontWeight: 700, lineHeight: "36px" }}>teiu studio</div>
+          <div style={{ fontSize: 32, fontWeight: 700, lineHeight: "36px" }}>Teiú Studio</div>
           <div style={{ color: "var(--accent)", fontWeight: 700 }}>{t("connect · query · manage")}</div>
         </div>
       </div>
