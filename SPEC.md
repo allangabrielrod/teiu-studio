@@ -569,11 +569,11 @@ To decide before building the screen concerned:
 1. **Row limit:** decided. The design adds `LIMIT 100` to queries without one; the app does not
    change the SQL, and the setting only says how many rows of a result are kept. There is no
    "none".
-3. **Backup engine:** run `pg_dump` and `pg_restore`, which must be installed or bundled, or
+2. **Backup engine:** run `pg_dump` and `pg_restore`, which must be installed or bundled, or
    write an exporter.
-4. **Schedule:** Settings says backups run while teiu studio is open; the backup screen also
+3. **Schedule:** Settings says backups run while teiu studio is open; the backup screen also
    shows a fixed time (02:00). A time picker is not designed.
-5. **Command search results** for engines without tables.
-6. **Missing forms:** new document, edit value and expiry, and add assistant are only
+4. **Command search results** for engines without tables.
+5. **Missing forms:** new document, edit value and expiry, and add assistant are only
    placeholders in the prototype.
-7. **Fonts:** the design system asks to confirm the official wordmark font.
+6. **Fonts:** the design system asks to confirm the official wordmark font.
