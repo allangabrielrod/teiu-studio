@@ -12,7 +12,7 @@ use tokio::sync::watch;
 
 use crate::import::{ImportData, Imported};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum SslMode {
     Off,
@@ -230,9 +230,15 @@ pub enum Change {
     Update {
         key: Vec<ColumnValue>,
         values: Vec<ColumnValue>,
+        /// What the changed columns held when they were loaded.
+        #[serde(default)]
+        old: Vec<ColumnValue>,
     },
     Delete {
         key: Vec<ColumnValue>,
+        /// What the row held when it was loaded.
+        #[serde(default)]
+        old: Vec<ColumnValue>,
     },
 }
 

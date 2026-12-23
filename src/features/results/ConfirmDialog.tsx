@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Modal } from "../../app/Modal";
-import { useActive, useDatabaseName, useT } from "../../app/store";
+import { useActive, useApp, useDatabaseName, useT } from "../../app/store";
 import type { Risk } from "../../ipc";
 
 const sentences: Record<Risk["kind"], string> = {
@@ -8,11 +8,14 @@ const sentences: Record<Risk["kind"], string> = {
   updateAll: "Changes every row in {0}.",
   truncate: "Empties {0}.",
   drop: "Removes {0}.",
+  mergeDelete: "Deletes the rows of {0} that the MERGE matches.",
+  rewrite: "Rewrites a column of {0}, which can lose its values.",
   unknown: "This script could not be analyzed and may destroy data.",
 };
 
-export function ConfirmDialog({ sql, risks, more = 0, onConfirm, onCancel }: { sql: string; risks: Risk[]; more?: number; onConfirm(): void; onCancel(): void }) {
+export function ConfirmDialog({ sql, risks, more = 0, note, onConfirm, onCancel }: { sql: string; risks: Risk[]; more?: number; note?: string; onConfirm(): void; onCancel(): void }) {
   const t = useT();
+  const language = useApp((s) => s.language);
   const active = useActive();
   const database = useDatabaseName();
   const [typed, setTyped] = useState("");
@@ -24,9 +27,10 @@ export function ConfirmDialog({ sql, risks, more = 0, onConfirm, onCancel }: { s
       {risks.map((risk, i) => (
         <div key={i}>
           {t(sentences[risk.kind], risk.object ?? "—")}
-          {risk.rows !== null && ` ${t("About {0} rows.", risk.rows.toLocaleString("en-US"))}`}
+          {risk.rows !== null && ` ${t("About {0} rows.", risk.rows.toLocaleString(language))}`}
         </div>
       ))}
+      {note && <div>{note}</div>}
       {more > 0 && <div>{t("And {0} more destructive statements.", more)}</div>}
       <div>{t("Database")}: <b>{database}</b> · {active.name}</div>
       <pre className="mono" style={{ margin: 0, maxHeight: 160, overflow: "auto", border: "1px solid var(--border)", borderRadius: 8, padding: "8px 14px" }}>{sql}</pre>

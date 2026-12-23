@@ -47,7 +47,7 @@ export function PlanScreen() {
         </section>
       )}
       {plan?.status === "confirm" && (
-        <ConfirmDialog sql={plan.sql} risks={plan.risks!} onConfirm={() => void explain(plan.sql, true)} onCancel={declineExplain} />
+        <ConfirmDialog sql={plan.sql} risks={plan.risks!} note={t("The statement runs to be measured, and its changes are rolled back.")} onConfirm={() => void explain(plan.sql, true)} onCancel={declineExplain} />
       )}
     </main>
   );

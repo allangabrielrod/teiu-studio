@@ -88,7 +88,7 @@ export type ImportOutcome =
   | { status: "needsConfirmation"; risks: Risk[]; more: number; sql: string };
 
 export interface Risk {
-  kind: "deleteAll" | "updateAll" | "drop" | "truncate" | "unknown";
+  kind: "deleteAll" | "updateAll" | "drop" | "truncate" | "mergeDelete" | "rewrite" | "unknown";
   object: string | null;
   rows: number | null;
 }
@@ -204,8 +204,9 @@ export interface ColumnValue {
 
 export type Change =
   | { kind: "insert"; values: ColumnValue[] }
-  | { kind: "update"; key: ColumnValue[]; values: ColumnValue[] }
-  | { kind: "delete"; key: ColumnValue[] };
+  /** `old` is what was loaded: the change is refused if the row no longer holds it. */
+  | { kind: "update"; key: ColumnValue[]; values: ColumnValue[]; old: ColumnValue[] }
+  | { kind: "delete"; key: ColumnValue[]; old: ColumnValue[] };
 
 export interface StructureColumn {
   name: string;

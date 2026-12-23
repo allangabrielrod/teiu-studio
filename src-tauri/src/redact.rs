@@ -1,7 +1,7 @@
 //! Removes passwords from SQL before it is written to disk.
 //! It errs on the side of hiding: a statement that merely names a password column
-//! loses its literals too. It cannot recognize a secret in a statement that never
-//! says "password".
+//! loses its literals too. It cannot recognize a secret in a statement that names
+//! none of the usual words for one.
 
 use sqlparser::dialect::PostgreSqlDialect;
 use sqlparser::tokenizer::{Token, Tokenizer, Whitespace};
@@ -13,9 +13,18 @@ const MASK: &str = "<redacted>";
 fn mentions_secret(text: &str) -> bool {
     let text = text.to_ascii_lowercase();
     // The last test is a connection URI, which may carry `user:password@`.
-    text.contains("password")
-        || text.contains("passwd")
-        || (text.contains("://") && text.contains('@'))
+    const NAMES: [&str; 9] = [
+        "password",
+        "passwd",
+        "passphrase",
+        "secret",
+        "token",
+        "api_key",
+        "apikey",
+        "private_key",
+        "credential",
+    ];
+    NAMES.iter().any(|name| text.contains(name)) || (text.contains("://") && text.contains('@'))
 }
 
 fn is_literal(token: &Token) -> bool {
@@ -160,5 +169,14 @@ mod tests {
 
         // Assert
         assert_eq!(stored, "<redacted>");
+    }
+
+    #[test]
+    fn masks_a_secret_that_is_not_called_a_password() {
+        // Act
+        let stored = redact("INSERT INTO keys (api_key) VALUES ('sk-123')");
+
+        // Assert
+        assert_eq!(stored, "INSERT INTO keys (api_key) VALUES (<redacted>)");
     }
 }

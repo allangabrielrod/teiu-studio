@@ -344,3 +344,181 @@ async fn says_when_a_value_was_cut() {
         Some(QueryEvent::StatementEnd { clipped: true, .. })
     ));
 }
+
+/// A table of its own in the shared database, dropped by `drop_scratch`.
+async fn scratch(test: &str) -> (PgSession, String) {
+    let admin = connect(profile()).await;
+    let table = format!("ro_{}_{test}", std::process::id());
+    let sql = format!("DROP TABLE IF EXISTS {table}; CREATE TABLE {table} (n int)");
+    run(&admin, &sql, 1).await.0.unwrap();
+    (admin, table)
+}
+
+async fn count(session: &PgSession, table: &str) -> String {
+    let (result, events) = run(session, &format!("SELECT count(*) FROM {table}"), 1).await;
+    result.unwrap();
+    rows(&events)[0][0].clone().unwrap()
+}
+
+async fn drop_scratch(admin: &PgSession, table: &str) {
+    run(admin, &format!("DROP TABLE {table}"), 1)
+        .await
+        .0
+        .unwrap();
+}
+
+async fn read_only() -> PgSession {
+    connect(Profile {
+        read_only: true,
+        ..profile()
+    })
+    .await
+}
+
+#[tokio::test]
+async fn read_only_refuses_a_read_write_transaction() {
+    // Arrange
+    let (admin, table) = scratch("read_only_refuses_a_read").await;
+    let session = read_only().await;
+    let sql = "BEGIN READ WRITE; INSERT INTO {t} VALUES (1); COMMIT".replace("{t}", &table);
+
+    // Act
+    let (result, _) = run(&session, &sql, 1).await;
+
+    // Assert
+    let written = count(&admin, &table).await;
+    drop_scratch(&admin, &table).await;
+    assert_eq!(
+        (result.unwrap_err().kind, written.as_str()),
+        (ErrorKind::ReadOnly, "0")
+    );
+}
+
+#[tokio::test]
+async fn read_only_refuses_to_end_the_guard() {
+    // Arrange
+    let (admin, table) = scratch("read_only_refuses_to_end").await;
+    let session = read_only().await;
+    let sql = "COMMIT; INSERT INTO {t} VALUES (1)".replace("{t}", &table);
+
+    // Act
+    let (result, _) = run(&session, &sql, 1).await;
+
+    // Assert
+    let written = count(&admin, &table).await;
+    drop_scratch(&admin, &table).await;
+    assert_eq!(
+        (result.unwrap_err().kind, written.as_str()),
+        (ErrorKind::ReadOnly, "0")
+    );
+}
+
+#[tokio::test]
+async fn read_only_cannot_be_made_read_write_midway() {
+    // Arrange
+    let (admin, table) = scratch("read_only_cannot_be_made").await;
+    let session = read_only().await;
+    let sql = "SET TRANSACTION READ WRITE; INSERT INTO {t} VALUES (1)".replace("{t}", &table);
+
+    // Act
+    let (result, _) = run(&session, &sql, 1).await;
+
+    // Assert
+    let written = count(&admin, &table).await;
+    drop_scratch(&admin, &table).await;
+    assert_eq!(
+        (result.unwrap_err().kind, written.as_str()),
+        (ErrorKind::Sql, "0")
+    );
+}
+
+#[tokio::test]
+async fn read_only_holds_after_a_script_turns_the_default_off() {
+    // Arrange
+    let (admin, table) = scratch("default_off").await;
+    let session = read_only().await;
+    run(&session, "SET default_transaction_read_only = off", 1)
+        .await
+        .0
+        .unwrap();
+
+    // Act
+    let (result, _) = run(&session, &format!("INSERT INTO {table} VALUES (1)"), 1).await;
+
+    // Assert
+    let written = count(&admin, &table).await;
+    drop_scratch(&admin, &table).await;
+    assert_eq!(
+        (result.unwrap_err().kind, written.as_str()),
+        (ErrorKind::ReadOnly, "0")
+    );
+}
+
+#[tokio::test]
+async fn read_only_keeps_what_a_script_sets_for_the_session() {
+    // Arrange
+    let session = read_only().await;
+    run(&session, "SET application_name = 'kept'", 1)
+        .await
+        .0
+        .unwrap();
+
+    // Act
+    let (result, events) = run(&session, "SHOW application_name", 1).await;
+
+    // Assert
+    result.unwrap();
+    assert_eq!(rows(&events)[0][0].as_deref(), Some("kept"));
+}
+
+#[tokio::test]
+async fn refuses_to_disable_writing_inside_a_transaction() {
+    // Arrange
+    let session = connect(profile()).await;
+    run(&session, "BEGIN", 1).await.0.unwrap();
+
+    // Act
+    let result = session.set_writable(false).await;
+
+    // Assert
+    assert_eq!(result.unwrap_err().kind, ErrorKind::Busy);
+}
+
+#[tokio::test]
+async fn explain_undoes_what_the_statement_wrote() {
+    // Arrange
+    let (admin, table) = scratch("explain_undo").await;
+
+    // Act
+    let result = admin
+        .explain(&format!("INSERT INTO {table} VALUES (1)"))
+        .await;
+
+    // Assert
+    let written = count(&admin, &table).await;
+    drop_scratch(&admin, &table).await;
+    result.unwrap();
+    assert_eq!(written, "0");
+}
+
+#[tokio::test]
+async fn explain_keeps_the_open_transaction_of_the_user() {
+    // Arrange
+    let (admin, table) = scratch("explain_open").await;
+    run(&admin, &format!("BEGIN; INSERT INTO {table} VALUES (1)"), 1)
+        .await
+        .0
+        .unwrap();
+
+    // Act
+    let result = admin
+        .explain(&format!("INSERT INTO {table} VALUES (2)"))
+        .await;
+
+    // Assert
+    let in_transaction = count(&admin, &table).await;
+    run(&admin, "ROLLBACK", 1).await.0.unwrap();
+    drop_scratch(&admin, &table).await;
+    result.unwrap();
+    assert_eq!(in_transaction, "1");
+}

@@ -346,6 +346,26 @@ pub fn inserts(statement: &Statement) -> bool {
     leading_words(&statement.sql)[0] == "INSERT"
 }
 
+/// Refuses statements that would leave the transaction a read-only run happens in.
+pub fn refuse_transaction_control(sql: &str) -> Result<()> {
+    for statement in split(sql) {
+        let [first, second] = leading_words(&statement.sql);
+        let controls = matches!(
+            first.as_str(),
+            "BEGIN" | "START" | "COMMIT" | "END" | "ROLLBACK" | "ABORT" | "SAVEPOINT" | "RELEASE"
+        ) || (first == "PREPARE" && second == "TRANSACTION");
+        if controls {
+            let mut error = DbError::new(
+                ErrorKind::ReadOnly,
+                "Transaction commands are not available while the connection is read-only",
+            );
+            error.line = Some(statement.line);
+            return Err(error);
+        }
+    }
+    Ok(())
+}
+
 /// Refuses what would end the import's transaction, or cannot run from a file.
 pub fn refuse(statements: &[Statement]) -> Result<()> {
     for statement in statements {

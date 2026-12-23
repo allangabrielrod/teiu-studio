@@ -5,6 +5,8 @@ export interface ChangedRow {
   key: ColumnValue[];
   /** The row as it was when first edited, by column. */
   original: Record<string, Cell>;
+  /** Columns whose original arrived cut, so it cannot be compared. */
+  clipped: string[];
   values: Record<string, Cell>;
   deleted: boolean;
 }
@@ -48,12 +50,12 @@ export function visibleRows(data: TableData, pending: Pending): Row[] {
   const shown = new Set(loaded.map((row) => row.id));
   const others = Object.entries(pending.changed)
     .filter(([id]) => !shown.has(id))
-    .map(([id, row]) => ({ id, key: row.key, original: row.original, clipped: new Set<string>() }));
+    .map(([id, row]) => ({ id, key: row.key, original: row.original, clipped: new Set(row.clipped) }));
   return [...loaded, ...others];
 }
 
 const entry = (pending: Pending, row: Row): ChangedRow =>
-  pending.changed[row.id] ?? { key: row.key!, original: row.original, values: {}, deleted: false };
+  pending.changed[row.id] ?? { key: row.key!, original: row.original, clipped: [...row.clipped], values: {}, deleted: false };
 
 /** Keeps the entry only while it still changes something. */
 function put(pending: Pending, id: string, change: ChangedRow): Pending {
@@ -96,10 +98,16 @@ export const countChanges = (pending: Pending) => Object.keys(pending.changed).l
 const columnValues = (values: Record<string, Cell>) =>
   Object.entries(values).map(([column, value]) => ({ column, value }));
 
+/** The loaded values of `columns`, leaving out the ones that arrived cut. */
+const loaded = (row: ChangedRow, columns: string[]) =>
+  columns.filter((column) => !row.clipped.includes(column)).map((column) => ({ column, value: row.original[column] }));
+
 export function toChanges(pending: Pending): Change[] {
   return [
     ...Object.values(pending.changed).map((row): Change =>
-      row.deleted ? { kind: "delete", key: row.key } : { kind: "update", key: row.key, values: columnValues(row.values) },
+      row.deleted
+        ? { kind: "delete", key: row.key, old: loaded(row, Object.keys(row.original)) }
+        : { kind: "update", key: row.key, values: columnValues(row.values), old: loaded(row, Object.keys(row.values)) },
     ),
     ...pending.added.map((row): Change => ({ kind: "insert", values: columnValues(row.values) })),
   ];

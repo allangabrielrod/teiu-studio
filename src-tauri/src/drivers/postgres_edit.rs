@@ -59,17 +59,36 @@ fn row_filter(key: &[ColumnValue]) -> Result<String> {
     assignments(key, " AND ")
 }
 
+/// The key, then what the row must still hold, so that a change made by someone
+/// else in the meantime is not overwritten. Compared as the text that was loaded.
+fn unchanged_row(key: &[ColumnValue], old: &[ColumnValue]) -> Result<String> {
+    let mut filter = row_filter(key)?;
+    for value in old
+        .iter()
+        .filter(|o| key.iter().all(|k| k.column != o.column))
+    {
+        filter.push_str(&format!(
+            " AND {}::text IS NOT DISTINCT FROM {}",
+            identifier(&value.column)?,
+            literal(value.value.as_deref())?
+        ));
+    }
+    Ok(filter)
+}
+
 fn statement(table: &str, change: &Change) -> Result<String> {
     Ok(match change {
-        Change::Delete { key } => format!("DELETE FROM {table} WHERE {};", row_filter(key)?),
-        Change::Update { key, values } => {
+        Change::Delete { key, old } => {
+            format!("DELETE FROM {table} WHERE {};", unchanged_row(key, old)?)
+        }
+        Change::Update { key, values, old } => {
             if values.is_empty() {
                 return Err(DbError::other("Nothing to change"));
             }
             format!(
                 "UPDATE {table} SET {} WHERE {};",
                 assignments(values, ", ")?,
-                row_filter(key)?
+                unchanged_row(key, old)?
             )
         }
         Change::Insert { values } if values.is_empty() => {
@@ -206,7 +225,13 @@ mod tests {
     #[test]
     fn refuses_a_delete_without_a_key() {
         // Act
-        let result = statements(&table(), &[Change::Delete { key: vec![] }]);
+        let result = statements(
+            &table(),
+            &[Change::Delete {
+                key: vec![],
+                old: vec![],
+            }],
+        );
 
         // Assert
         assert!(result.is_err());
@@ -216,6 +241,7 @@ mod tests {
     fn refuses_a_null_key_value() {
         // Arrange
         let change = Change::Delete {
+            old: vec![],
             key: vec![value("id", None)],
         };
 
@@ -230,6 +256,7 @@ mod tests {
     fn filters_an_update_by_every_key_column() {
         // Arrange
         let change = Change::Update {
+            old: vec![],
             key: vec![value("order_id", Some("1")), value("line", Some("2"))],
             values: vec![value("qty", Some("3"))],
         };
@@ -262,10 +289,11 @@ mod tests {
         let changes = [
             Change::Insert { values: vec![] },
             Change::Update {
+                old: vec![],
                 key: key.clone(),
                 values: vec![value("total", Some("1"))],
             },
-            Change::Delete { key },
+            Change::Delete { key, old: vec![] },
         ];
 
         // Act

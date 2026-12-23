@@ -365,6 +365,79 @@ impl PgSession {
         error
     }
 
+    /// Runs a script on `client`, passing what it returns to `sink`.
+    async fn stream(
+        &self,
+        client: &Client,
+        sql: &str,
+        limit: usize,
+        sink: EventSink<'_>,
+    ) -> Result<()> {
+        self.cancel_asked.store(false, Ordering::SeqCst);
+        let started = Instant::now();
+        let mut stream = pin!(
+            client
+                .simple_query_raw(sql)
+                .await
+                .map_err(|e| db_error(e, sql))?
+        );
+        let mut rows = Vec::new();
+        let (mut count, mut truncated, mut clipped) = (0, false, false);
+        let flush = |rows: &mut Vec<_>, sink: &mut dyn FnMut(QueryEvent)| {
+            if !rows.is_empty() {
+                sink(QueryEvent::Rows {
+                    rows: std::mem::take(rows),
+                });
+            }
+        };
+        loop {
+            let message = match stream.try_next().await {
+                Ok(Some(message)) => message,
+                Ok(None) => return Ok(()),
+                Err(error) => {
+                    flush(&mut rows, sink);
+                    return Err(self.explain_timeout(db_error(error, sql), started));
+                }
+            };
+            match message {
+                SimpleQueryMessage::RowDescription(columns) => {
+                    (count, truncated, clipped) = (0, false, false);
+                    sink(QueryEvent::Columns {
+                        names: columns.iter().map(|c| c.name().to_owned()).collect(),
+                    });
+                }
+                // Rows past the limit are read and discarded. Cancelling instead
+                // would roll back any write the statement made.
+                SimpleQueryMessage::Row(_) if count >= limit => truncated = true,
+                SimpleQueryMessage::Row(row) => {
+                    let mut cells = Vec::with_capacity(row.len());
+                    for index in 0..row.len() {
+                        let value = row.try_get(index).map_err(|e| db_error(e, sql))?;
+                        cells.push(value.map(|v| {
+                            let (value, cut) = clip(v);
+                            clipped |= cut;
+                            value
+                        }));
+                    }
+                    rows.push(cells);
+                    count += 1;
+                    if rows.len() >= ROWS_PER_EVENT {
+                        flush(&mut rows, sink);
+                    }
+                }
+                SimpleQueryMessage::CommandComplete(affected) => {
+                    flush(&mut rows, sink);
+                    sink(QueryEvent::StatementEnd {
+                        affected,
+                        truncated,
+                        clipped,
+                    });
+                }
+                _ => {}
+            }
+        }
+    }
+
     /// A new session for one table editor operation, so it never joins a
     /// transaction the editor has open. Dropping it rolls back what it left.
     async fn open_for(&self, table: &TableRef) -> Result<Client> {
@@ -428,7 +501,7 @@ fn check_keys(primary_key: &[String], changes: &[Change]) -> Result<()> {
     };
     let ok = changes.iter().all(|change| match change {
         Change::Insert { .. } => true,
-        Change::Update { key, .. } | Change::Delete { key } => whole(key),
+        Change::Update { key, .. } | Change::Delete { key, .. } => whole(key),
     });
     if !ok {
         return Err(DbError::other(
@@ -447,7 +520,7 @@ async fn run_in_transaction(client: &Client, statements: &[String]) -> Result<()
             .map_err(|e| db_error(e, sql))?;
         if affected != 1 {
             let mut error = DbError::other(
-                "A statement did not change exactly one row, so nothing was applied.",
+                "A row was changed or removed by someone else, so nothing was applied. Reload the table.",
             );
             error.detail = Some(sql.clone());
             return Err(error);
@@ -662,7 +735,20 @@ fn tls_for(
         .map_err(DbError::other)
 }
 
-/// A guard against mistakes, not a security boundary: a script can turn it off.
+async fn batch(client: &Client, sql: &str) -> Result<()> {
+    client
+        .batch_execute(sql)
+        .await
+        .map_err(|e| db_error(e, sql))
+}
+
+/// Opens the transaction a read-only run happens in. The query takes a snapshot,
+/// after which the server refuses to make the transaction writable. Scripts are
+/// split assuming standard strings, so that is set too.
+const BEGIN_READ_ONLY: &str =
+    "BEGIN READ ONLY; SET LOCAL standard_conforming_strings = on; SELECT 1";
+
+/// Covers what runs outside a guarded transaction. A script can turn it off.
 async fn set_read_only(client: &Client, on: bool) -> Result<()> {
     let sql = if on {
         "SET default_transaction_read_only = on"
@@ -878,69 +964,18 @@ impl Session for PgSession {
                 "The connection was lost",
             ));
         }
-        self.cancel_asked.store(false, Ordering::SeqCst);
-        let started = Instant::now();
-        let mut stream = pin!(
-            client
-                .simple_query_raw(sql)
-                .await
-                .map_err(|e| db_error(e, sql))?
-        );
-        let mut rows = Vec::new();
-        let (mut count, mut truncated, mut clipped) = (0, false, false);
-        let flush = |rows: &mut Vec<_>, sink: &mut dyn FnMut(QueryEvent)| {
-            if !rows.is_empty() {
-                sink(QueryEvent::Rows {
-                    rows: std::mem::take(rows),
-                });
-            }
-        };
-        loop {
-            let message = match stream.try_next().await {
-                Ok(Some(message)) => message,
-                Ok(None) => return Ok(()),
-                Err(error) => {
-                    flush(&mut rows, sink);
-                    return Err(self.explain_timeout(db_error(error, sql), started));
-                }
-            };
-            match message {
-                SimpleQueryMessage::RowDescription(columns) => {
-                    (count, truncated, clipped) = (0, false, false);
-                    sink(QueryEvent::Columns {
-                        names: columns.iter().map(|c| c.name().to_owned()).collect(),
-                    });
-                }
-                // Rows past the limit are read and discarded. Cancelling instead
-                // would roll back any write the statement made.
-                SimpleQueryMessage::Row(_) if count >= limit => truncated = true,
-                SimpleQueryMessage::Row(row) => {
-                    let mut cells = Vec::with_capacity(row.len());
-                    for index in 0..row.len() {
-                        let value = row.try_get(index).map_err(|e| db_error(e, sql))?;
-                        cells.push(value.map(|v| {
-                            let (value, cut) = clip(v);
-                            clipped |= cut;
-                            value
-                        }));
-                    }
-                    rows.push(cells);
-                    count += 1;
-                    if rows.len() >= ROWS_PER_EVENT {
-                        flush(&mut rows, sink);
-                    }
-                }
-                SimpleQueryMessage::CommandComplete(affected) => {
-                    flush(&mut rows, sink);
-                    sink(QueryEvent::StatementEnd {
-                        affected,
-                        truncated,
-                        clipped,
-                    });
-                }
-                _ => {}
-            }
+        let guarded = !self.writable.load(Ordering::SeqCst);
+        if guarded {
+            import::refuse_transaction_control(sql)?;
+            batch(&client, BEGIN_READ_ONLY).await?;
         }
+        let result = self.stream(&client, sql, limit, sink).await;
+        if !guarded {
+            return result;
+        }
+        // Committing keeps what a script set for the session; nothing was written.
+        let end = batch(&client, if result.is_ok() { "COMMIT" } else { "ROLLBACK" }).await;
+        result.and(end)
     }
 
     async fn explain(&self, sql: &str) -> Result<serde_json::Value> {
@@ -970,10 +1005,26 @@ impl Session for PgSession {
         }
         self.cancel_asked.store(false, Ordering::SeqCst);
         let started = Instant::now();
+        // ANALYZE runs the statement, so what it did is undone. Inside a
+        // transaction of the user's, only back to a savepoint.
+        let (open, undo) = if !self.writable.load(Ordering::SeqCst) {
+            (BEGIN_READ_ONLY, "ROLLBACK")
+        } else if self.outside_transaction().await {
+            ("BEGIN", "ROLLBACK")
+        } else {
+            (
+                "SAVEPOINT teiu_explain",
+                "ROLLBACK TO SAVEPOINT teiu_explain; RELEASE SAVEPOINT teiu_explain",
+            )
+        };
+        batch(&client, open).await?;
         let row = client
             .query_one(&statement, &[])
             .await
-            .map_err(|e| self.explain_timeout(db_error(e, &explain), started))?;
+            .map_err(|e| self.explain_timeout(db_error(e, &explain), started));
+        let undone = batch(&client, undo).await;
+        let row = row?;
+        undone?;
         row.try_get(0).map_err(|e| db_error(e, &explain))
     }
 
@@ -997,6 +1048,13 @@ impl Session for PgSession {
             .query
             .try_lock()
             .map_err(|_| DbError::new(ErrorKind::Busy, "A query is already running"))?;
+        // A read-only run would otherwise commit the transaction that is open.
+        if !writable && !self.outside_transaction().await {
+            return Err(DbError::new(
+                ErrorKind::Busy,
+                "Commit or roll back the open transaction before disabling writing",
+            ));
+        }
         set_read_only(&client, !writable).await?;
         self.writable.store(writable, Ordering::SeqCst);
         Ok(())

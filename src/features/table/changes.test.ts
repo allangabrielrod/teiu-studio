@@ -44,7 +44,7 @@ describe("pending changes", () => {
     const changes = toChanges(setValue(noChanges, row, "status", "shipped"));
 
     // Assert
-    expect(changes).toEqual([{ kind: "update", key, values: [{ column: "status", value: "shipped" }] }]);
+    expect(changes).toEqual([{ kind: "update", key, values: [{ column: "status", value: "shipped" }], old: [{ column: "status", value: "paid" }] }]);
   });
 
   it("drops an edit that puts the original value back", () => {
@@ -74,7 +74,26 @@ describe("pending changes", () => {
     const changes = toChanges(toggleDelete(edited, row));
 
     // Assert
-    expect(changes).toEqual([{ kind: "delete", key }]);
+    expect(changes).toMatchObject([{ kind: "delete", key }]);
+  });
+
+  it("sends every loaded value of a deleted row, to detect changes by others", () => {
+    // Act
+    const changes = toChanges(toggleDelete(noChanges, row));
+
+    // Assert
+    expect(changes).toMatchObject([{ old: [{ column: "id", value: "1" }, { column: "status", value: "paid" }] }]);
+  });
+
+  it("does not compare a value that arrived cut", () => {
+    // Arrange
+    const [cut] = rowsOf({ ...data, clipped: [[0, 1]] });
+
+    // Act
+    const changes = toChanges(toggleDelete(noChanges, cut));
+
+    // Assert
+    expect(changes).toMatchObject([{ old: [{ column: "id", value: "1" }] }]);
   });
 
   it("inserts only the columns typed in a new row", () => {

@@ -72,7 +72,7 @@ impl SavedQueries {
         if redact(&query.sql) != query.sql {
             return Err(DbError::new(
                 ErrorKind::Other,
-                "This query may contain a password, so it was not saved.",
+                "This query may contain a password or secret, so it was not saved.",
             ));
         }
         if query.id.is_empty() {

@@ -96,7 +96,8 @@ impl AppState {
 }
 
 /// Whether a password saved for `saved` may be sent where `next` points: same
-/// server, user and tunnel. The tunnel decides which machine `host` names.
+/// server, user and tunnel, with encryption no weaker. The tunnel decides which
+/// machine `host` names.
 fn same_destination(saved: &Profile, next: &Profile) -> bool {
     let tunnel = |p: &Profile| {
         p.ssh
@@ -107,6 +108,7 @@ fn same_destination(saved: &Profile, next: &Profile) -> bool {
         && saved.port == next.port
         && saved.user == next.user
         && tunnel(saved) == tunnel(next)
+        && next.ssl >= saved.ssl
 }
 
 /// A passphrase belongs to its key file and is never sent anywhere.
@@ -1053,18 +1055,30 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_confirmed_statement_is_executed() {
+    async fn a_confirmed_statement_is_measured() {
         // Arrange
         let session = session_with_table().await;
 
         // Act
+        let outcome = explain_checked(&session, "DELETE FROM planned", true).await;
+
+        // Assert
+        assert!(matches!(outcome, Ok(ExplainOutcome::Done { .. })));
+    }
+
+    #[tokio::test]
+    async fn a_confirmed_statement_leaves_the_data_as_it_was() {
+        // Arrange
+        let session = session_with_table().await;
         explain_checked(&session, "DELETE FROM planned", true)
             .await
             .unwrap();
+
+        // Act
         let left = rows_left(&session).await;
 
         // Assert
-        assert_eq!(left, 0);
+        assert_eq!(left, 1);
     }
 
     #[tokio::test]
@@ -1222,6 +1236,34 @@ mod destination_tests {
 
         // Assert
         assert!(!same);
+    }
+
+    #[test]
+    fn a_saved_password_is_not_reused_over_weaker_encryption() {
+        // Arrange
+        let mut saved = tunneled();
+        saved.ssl = SslMode::VerifyFull;
+        let mut next = saved.clone();
+        next.ssl = SslMode::Off;
+
+        // Act
+        let same = same_destination(&saved, &next);
+
+        // Assert
+        assert!(!same);
+    }
+
+    #[test]
+    fn a_saved_password_is_reused_over_stronger_encryption() {
+        // Arrange
+        let mut next = tunneled();
+        next.ssl = SslMode::VerifyFull;
+
+        // Act
+        let same = same_destination(&tunneled(), &next);
+
+        // Assert
+        assert!(same);
     }
 
     #[test]

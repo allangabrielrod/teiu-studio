@@ -103,6 +103,7 @@ fn rename(id: &str, name: &str) -> Change {
     Change::Update {
         key: vec![value("id", id)],
         values: vec![value("name", name)],
+        old: vec![],
     }
 }
 
@@ -191,6 +192,7 @@ async fn applies_an_insert_an_update_and_a_delete() {
         rename("1", "O'Brien \\ \"x\""),
         Change::Delete {
             key: vec![value("id", "2")],
+            old: vec![],
         },
     ];
 
@@ -294,6 +296,7 @@ async fn refuses_a_key_that_is_not_the_primary_key() {
     let fixture = Fixture::filled("wrong_key").await;
     let by_name = Change::Delete {
         key: vec![value("name", "a")],
+        old: vec![],
     };
 
     // Act
@@ -395,4 +398,53 @@ async fn does_not_join_a_transaction_open_in_the_editor() {
 
     // Assert
     assert_eq!(names, ["z", "b"]);
+}
+
+#[tokio::test]
+async fn does_not_overwrite_a_value_changed_by_someone_else() {
+    // Arrange
+    let fixture = Fixture::filled("does_not_overwrite_a").await;
+    let change = Change::Update {
+        key: vec![value("id", "1")],
+        values: vec![value("name", "mine")],
+        old: vec![value("name", "a")],
+    };
+    fixture
+        .sql("UPDATE {} SET name = 'theirs' WHERE id = 1")
+        .await;
+
+    // Act
+    let result = fixture.admin.apply_changes(&fixture.table, &[change]).await;
+
+    // Assert
+    let names = fixture.names().await;
+    fixture.drop().await;
+    assert_eq!(
+        (result.is_err(), names),
+        (true, vec!["theirs".to_owned(), "b".to_owned()])
+    );
+}
+
+#[tokio::test]
+async fn does_not_delete_a_row_changed_by_someone_else() {
+    // Arrange
+    let fixture = Fixture::filled("does_not_delete_a_ro").await;
+    let change = Change::Delete {
+        key: vec![value("id", "1")],
+        old: vec![value("name", "a")],
+    };
+    fixture
+        .sql("UPDATE {} SET name = 'theirs' WHERE id = 1")
+        .await;
+
+    // Act
+    let result = fixture.admin.apply_changes(&fixture.table, &[change]).await;
+
+    // Assert
+    let names = fixture.names().await;
+    fixture.drop().await;
+    assert_eq!(
+        (result.is_err(), names),
+        (true, vec!["theirs".to_owned(), "b".to_owned()])
+    );
 }
