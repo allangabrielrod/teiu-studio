@@ -4,6 +4,7 @@ pub mod postgres;
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
+use tokio::sync::watch;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -92,9 +93,24 @@ pub type Result<T> = std::result::Result<T, DbError>;
     rename_all_fields = "camelCase"
 )]
 pub enum QueryEvent {
-    Columns { names: Vec<String> },
-    Rows { rows: Vec<Vec<Option<String>>> },
-    StatementEnd { affected: u64, truncated: bool },
+    Columns {
+        names: Vec<String>,
+    },
+    Rows {
+        rows: Vec<Vec<Option<String>>>,
+    },
+    StatementEnd {
+        affected: u64,
+        truncated: bool,
+        /// Some value was too long to send whole.
+        clipped: bool,
+    },
+}
+
+/// What reading a whole table produces: its column names, then every row.
+pub enum TableData {
+    Columns(Vec<String>),
+    Row(Vec<Option<String>>),
 }
 
 /// Where a node sits in the object tree.
@@ -125,6 +141,8 @@ pub struct TableColumns {
 }
 
 pub type EventSink<'a> = &'a mut (dyn FnMut(QueryEvent) + Send);
+/// Fails to stop the read, for example when the rows cannot be written.
+pub type RowSink<'a> = &'a mut (dyn FnMut(TableData) -> Result<()> + Send);
 
 #[async_trait]
 pub trait Session: Send + Sync {
@@ -136,4 +154,13 @@ pub trait Session: Send + Sync {
     /// The planner's row estimate for a table, if it has one.
     async fn estimate_rows(&self, table: &str) -> Result<Option<i64>>;
     async fn completion(&self) -> Result<Vec<TableColumns>>;
+    /// Reads all of a table or view, whole values included, in a read-only
+    /// transaction of its own. Stops when `cancel` becomes true.
+    async fn read_table(
+        &self,
+        schema: &str,
+        table: &str,
+        sink: RowSink<'_>,
+        cancel: watch::Receiver<bool>,
+    ) -> Result<()>;
 }

@@ -16,3 +16,4 @@ All notable changes are listed here. The format follows
 - Confirmation of destructive statements and read-only production sessions.
 - Fifteen themes; English (US), Portuguese (Brazil), Spanish and Simplified Chinese.
 - CI, contributor and architecture docs, and the MIT license.
+- Export of query results and tables as CSV, JSON or SQL inserts.

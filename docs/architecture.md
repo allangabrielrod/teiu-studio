@@ -5,6 +5,7 @@ React (src/)  ──invoke──▶  commands.rs  ──▶  Session trait  ─�
               ◀─Channel──                    (drivers/)
                            store.rs  ──▶  connections.json + system password store
                            guard.rs  ──▶  destructive statement detection
+                           export.rs ──▶  CSV, JSON and SQL files
 ```
 
 The interface never talks to a database and never receives a stored password.
@@ -43,6 +44,13 @@ The PostgreSQL session keeps:
 
 A lost query client is not reopened silently, because an open transaction would be lost
 without the user knowing.
+
+## Exporting
+
+`export_data` opens the save dialog itself, so the interface never chooses a path. Rows of a
+query result come from the interface. A table is read by `read_table` on a session of its
+own, inside `BEGIN READ ONLY`. The file is written under a temporary name and renamed when
+complete.
 
 ## Safety limits
 
