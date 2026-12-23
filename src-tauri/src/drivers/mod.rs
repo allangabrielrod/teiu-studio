@@ -8,6 +8,8 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 
+use crate::import::{ImportData, Imported};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum SslMode {
@@ -280,4 +282,7 @@ pub trait Session: Send + Sync {
         sink: RowSink<'_>,
         cancel: watch::Receiver<bool>,
     ) -> Result<()>;
+    /// Imports rows or runs a script in one transaction of a session of its
+    /// own. Nothing is kept if it fails or `cancel` becomes true first.
+    async fn import(&self, data: &ImportData, cancel: watch::Receiver<bool>) -> Result<Imported>;
 }

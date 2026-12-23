@@ -101,3 +101,5 @@ button:disabled, input:disabled { cursor: default; }
 .star { margin-right: 6px; }
 .sql.preview { flex: none; max-height: 220px; overflow: auto; }
 .sql.preview .cm-editor { height: auto; }
+.drop{min-height:120px;border:2px dashed var(--border-strong);border-radius:8px;display:flex;align-items:center;justify-content:center;text-align:center;padding:0 12px;color:var(--muted);overflow-wrap:anywhere}
+.drop b{color:var(--text)}

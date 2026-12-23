@@ -10,12 +10,12 @@ const { TransferScreen } = await import("./TransferScreen");
 const button = (html: string, label: string) => html.match(new RegExp(`<button([^>]*)>${label}</button>`))![1];
 
 describe("TransferScreen", () => {
-  it("keeps importing disabled", () => {
+  it("disables importing until a file is picked", () => {
     // Act
     const html = renderToStaticMarkup(createElement(TransferScreen));
 
     // Assert
-    expect(button(html, "Choose file")).toContain("disabled");
+    expect(button(html, "Import file")).toContain("disabled");
   });
 
   it("disables exporting when there is nothing to export", () => {

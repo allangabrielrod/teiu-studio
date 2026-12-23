@@ -1,5 +1,6 @@
 /** The only module that talks to the Rust side. Types mirror src-tauri/src. */
 import { Channel, invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 
 export type SslMode = "off" | "prefer" | "require" | "verify-full";
 export type Environment = "development" | "staging" | "production";
@@ -50,6 +51,23 @@ export interface Exported {
   path: string;
   rows: number;
 }
+
+/** A file chosen or dropped to be imported. Its path stays on the Rust side. */
+export interface PickedFile {
+  token: string;
+  name: string;
+  format: "csv" | "json" | "sql";
+}
+
+/** The table that the rows of a CSV or JSON file go into. */
+export interface ImportTarget {
+  schema: string;
+  table: string;
+}
+
+export type ImportOutcome =
+  | { status: "done"; rows: number; statements: number }
+  | { status: "needsConfirmation"; risks: Risk[]; more: number; sql: string };
 
 export interface Risk {
   kind: "deleteAll" | "updateAll" | "drop" | "truncate" | "unknown";
@@ -213,6 +231,20 @@ export const api = {
     return invoke<Exported | null>("export_data", { id, source, options, started });
   },
   cancelExport: () => invoke<void>("cancel_export"),
+  /** Resolves with `null` when the dialog is dismissed. */
+  chooseImportFile: () => invoke<PickedFile | null>("choose_import_file"),
+  /** A script with destructive statements runs only once confirmed. */
+  importFile: (id: string, token: string, target: ImportTarget | null, confirmed: boolean) =>
+    invoke<ImportOutcome>("import_file", { id, token, target, confirmed }),
+  cancelImport: () => invoke<void>("cancel_import"),
+  /** Reports files dropped on the window. Returns the function that stops it. */
+  onFileDrop(onFile: (file: PickedFile) => void, onError: (error: DbError) => void) {
+    const listeners = Promise.all([
+      listen<PickedFile>("import-file", (event) => onFile(event.payload)),
+      listen<DbError>("import-file-error", (event) => onError(event.payload)),
+    ]);
+    return () => void listeners.then((stop) => stop.forEach((unlisten) => unlisten()));
+  },
   cancelQuery: (id: string) => invoke<void>("cancel_query", { id }),
   setWritable: (id: string, writable: boolean) => invoke<void>("set_writable", { id, writable }),
   /** Newest first. */
