@@ -80,4 +80,11 @@ export const extra: Record<string, [string, string, string]> = {
   "This table has no primary key": ["Esta tabela não tem chave primária", "Esta tabla no tiene clave primaria", "此表没有主键"],
   "The primary key of this table changed. Reload it and try again.": ["A chave primária desta tabela mudou. Recarregue e tente novamente.", "La clave primaria de esta tabla cambió. Vuelve a cargarla e inténtalo de nuevo.", "此表的主键已更改。请重新加载后重试。"],
   "Table not found": ["Tabela não encontrada", "Tabla no encontrada", "未找到表"],
+  "No indexes": ["Nenhum índice", "Sin índices", "没有索引"],
+  "Type: numeric(10,2)": ["Tipo: numeric(10,2)", "Tipo: numeric(10,2)", "类型：numeric(10,2)"],
+  "Default value": ["Valor padrão", "Valor predeterminado", "默认值"],
+  "Review SQL": ["Revisar SQL", "Revisar SQL", "审查 SQL"],
+  "This is not a valid column type": ["Este não é um tipo de coluna válido", "Este no es un tipo de columna válido", "这不是有效的列类型"],
+  "A column needs a name": ["A coluna precisa de um nome", "La columna necesita un nombre", "列需要名称"],
+  "This column name is too long": ["Este nome de coluna é longo demais", "Este nombre de columna es demasiado largo", "列名过长"],
 };

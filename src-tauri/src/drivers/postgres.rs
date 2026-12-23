@@ -17,11 +17,12 @@ use tokio_postgres::error::{ErrorPosition, SqlState};
 use tokio_postgres::{CancelToken, Client, Config, SimpleQueryMessage};
 use tokio_postgres_rustls::MakeRustlsConnect;
 
-use super::postgres_edit;
 use super::{
-    Change, Column, ColumnValue, DbError, ErrorKind, EventSink, Node, NodeRef, Profile, QueryEvent,
-    Result, Session, SslMode, TableColumns, TableData, TableRef,
+    Change, Column, ColumnDefinition, ColumnValue, DbError, ErrorKind, EventSink, Index, Node,
+    NodeRef, Profile, QueryEvent, Result, Session, SslMode, StructureColumn, TableColumns,
+    TableData, TableRef, TableStructure,
 };
+use super::{postgres_edit, postgres_structure};
 
 const ROWS_PER_EVENT: usize = 200;
 const MAX_CELL_CHARS: usize = 10_000;
@@ -192,6 +193,17 @@ impl PgSession {
         Ok(rows.iter().map(|row| row.get(0)).collect())
     }
 
+    /// Refuses to write unless the profile allows it and writing was enabled.
+    fn check_writable(&self) -> Result<()> {
+        if !self.writable.load(Ordering::SeqCst) {
+            return Err(DbError::new(
+                ErrorKind::ReadOnly,
+                "This connection is read-only",
+            ));
+        }
+        Ok(())
+    }
+
     /// A new session for one table editor operation, so it never joins a
     /// transaction the editor has open. Dropping it rolls back what it left.
     async fn open_for(&self, table: &TableRef) -> Result<Client> {
@@ -281,6 +293,94 @@ async fn run_in_transaction(client: &Client, statements: &[String]) -> Result<()
         }
     }
     Ok(())
+}
+
+async fn commit(client: &Client) -> Result<()> {
+    client.batch_execute("COMMIT").await.map_err(|e| {
+        let mut error = db_error(e, "COMMIT");
+        if error.kind == ErrorKind::Connection {
+            error.hint =
+                Some("Reload the table to check whether the changes were applied.".to_owned());
+        }
+        error
+    })
+}
+
+/// The columns and indexes of a table, from the catalog.
+async fn structure(client: &Client, table: &TableRef) -> Result<TableStructure> {
+    let args: [&(dyn tokio_postgres::types::ToSql + Sync); 2] = [&table.schema, &table.name];
+
+    let exists = format!("SELECT {IN_TABLE} IS NOT NULL");
+    let found = client
+        .query_one(&exists, &args)
+        .await
+        .map_err(|e| db_error(e, &exists))?;
+    if !found.get::<_, bool>(0) {
+        return Err(DbError::other("Table not found"));
+    }
+
+    // A constraint cloned for a partition of the referenced table is left out.
+    let columns = format!(
+        "SELECT a.attname::text, format_type(a.atttypid, a.atttypmod), NOT a.attnotnull, \
+                CASE WHEN a.attidentity <> '' THEN 'identity' \
+                     ELSE pg_get_expr(d.adbin, d.adrelid) END, \
+                EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid = a.attrelid AND i.indisprimary \
+                        AND a.attnum = ANY((i.indkey::int2[])[0:i.indnkeyatts - 1])), \
+                EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid = a.attrelid AND i.indisunique \
+                        AND NOT i.indisprimary AND i.indisvalid AND i.indpred IS NULL \
+                        AND i.indnkeyatts = 1 AND i.indkey[0] = a.attnum), \
+                ARRAY(SELECT CASE WHEN n.nspname = $1 THEN '' ELSE n.nspname || '.' END \
+                             || c.relname || '.' || f.attname \
+                      FROM pg_constraint k \
+                      CROSS JOIN LATERAL unnest(k.conkey, k.confkey) AS p(own, other) \
+                      JOIN pg_class c ON c.oid = k.confrelid \
+                      JOIN pg_namespace n ON n.oid = c.relnamespace \
+                      JOIN pg_attribute f ON f.attrelid = k.confrelid AND f.attnum = p.other \
+                      WHERE k.conrelid = a.attrelid AND k.contype = 'f' AND p.own = a.attnum \
+                      AND NOT EXISTS (SELECT 1 FROM pg_constraint up \
+                                      WHERE up.oid = k.conparentid AND up.conrelid = k.conrelid) \
+                      ORDER BY 1) \
+         FROM pg_attribute a \
+         LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum \
+         WHERE a.attrelid = {IN_TABLE} AND a.attnum > 0 AND NOT a.attisdropped ORDER BY a.attnum"
+    );
+    let columns = client
+        .query(&columns, &args)
+        .await
+        .map_err(|e| db_error(e, &columns))?
+        .iter()
+        .map(|row| StructureColumn {
+            name: row.get(0),
+            data_type: row.get(1),
+            nullable: row.get(2),
+            default: row.get(3),
+            primary: row.get(4),
+            unique: row.get(5),
+            references: row.get(6),
+        })
+        .collect();
+
+    let indexes = format!(
+        "SELECT c.relname::text, \
+                ARRAY(SELECT pg_get_indexdef(i.indexrelid, k, true) \
+                      FROM generate_series(1, i.indnkeyatts::int) AS k ORDER BY k), \
+                i.indisunique \
+         FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid \
+         WHERE i.indrelid = {IN_TABLE} ORDER BY NOT i.indisprimary, 1"
+    );
+    let indexes = client
+        .query(&indexes, &args)
+        .await
+        .map_err(|e| db_error(e, &indexes))?
+        .iter()
+        .map(|row| Index {
+            name: row.get(0),
+            columns: row.get(1),
+            unique: row.get(2),
+        })
+        .collect();
+
+    Ok(TableStructure { columns, indexes })
 }
 
 async fn open(
@@ -739,12 +839,7 @@ impl Session for PgSession {
     }
 
     async fn apply_changes(&self, table: &TableRef, changes: &[Change]) -> Result<()> {
-        if !self.writable.load(Ordering::SeqCst) {
-            return Err(DbError::new(
-                ErrorKind::ReadOnly,
-                "This connection is read-only",
-            ));
-        }
+        self.check_writable()?;
         let statements = postgres_edit::statements(table, changes)?;
         let client = self.open_for(table).await?;
         // Fail instead of waiting forever on a row another transaction holds.
@@ -756,13 +851,32 @@ impl Session for PgSession {
         let (_, primary_key) = describe(&client, table).await?;
         check_keys(&primary_key, changes)?;
         run_in_transaction(&client, &statements).await?;
-        client.batch_execute("COMMIT").await.map_err(|e| {
-            let mut error = db_error(e, "COMMIT");
-            if error.kind == ErrorKind::Connection {
-                error.hint =
-                    Some("Reload the table to check whether the changes were applied.".to_owned());
-            }
-            error
-        })
+        commit(&client).await
+    }
+
+    async fn table_structure(&self, table: &TableRef) -> Result<TableStructure> {
+        structure(&*self.meta(Some(&table.database)).await?, table).await
+    }
+
+    fn add_column_statement(&self, table: &TableRef, column: &ColumnDefinition) -> Result<String> {
+        postgres_structure::add_column(table, column)
+    }
+
+    async fn add_column(&self, table: &TableRef, column: &ColumnDefinition) -> Result<()> {
+        self.check_writable()?;
+        let sql = postgres_structure::add_column(table, column)?;
+        let client = self.open_for(table).await?;
+        // Fail instead of queueing every other query behind the table lock.
+        let begin = "SET lock_timeout = '10s'; BEGIN";
+        client
+            .batch_execute(begin)
+            .await
+            .map_err(|e| db_error(e, begin))?;
+        // The extended protocol runs a single statement.
+        client
+            .execute(sql.as_str(), &[])
+            .await
+            .map_err(|e| db_error(e, &sql))?;
+        commit(&client).await
     }
 }
