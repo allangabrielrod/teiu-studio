@@ -2,9 +2,8 @@ import { useEffect } from "react";
 import { ConnectionForm } from "../features/connections/ConnectionForm";
 import { DeleteDialog } from "../features/connections/DeleteDialog";
 import { Welcome } from "../features/connections/Welcome";
-import { Workspace } from "../features/editor/Workspace";
-import { ObjectTree } from "../features/tree/ObjectTree";
 import { Rail, StatusBar, TopBar } from "./Chrome";
+import { screens } from "./screens";
 import { useApp, useT } from "./store";
 import { TitleBar } from "./TitleBar";
 
@@ -26,7 +25,9 @@ export function App() {
   if (!loaded) return <div className={`app t-${theme}`} />;
 
   const welcome = connections.length === 0 && screen.name === "workspace";
-  const title = welcome ? "teiu studio" : `${t(screen.name === "form" ? (screen.id ? "Edit connection" : "New connection") : "SQL workspace")} — teiu studio`;
+  const entry = screen.name === "form" ? undefined : screens[screen.name];
+  const heading = screen.name === "form" ? (screen.id ? "Edit connection" : "New connection") : entry?.title;
+  const title = welcome || !heading ? "teiu studio" : `${t(heading)} — teiu studio`;
 
   return (
     <div className={`app t-${theme}`}>
@@ -41,10 +42,7 @@ export function App() {
             {screen.name === "form" ? (
               <ConnectionForm key={screen.id ?? "new"} id={screen.id} />
             ) : (
-              <>
-                <ObjectTree />
-                <Workspace />
-              </>
+              entry && <entry.component />
             )}
           </div>
           <StatusBar />
