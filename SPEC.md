@@ -119,9 +119,10 @@ logos are not used.
 
 ### App icon
 
-The tegu's head on a dark rounded square. It follows the selected theme while the app is
-running (**Planned**); the installer, pinned shortcuts and Finder keep the default. The tray
-icon stays monochrome.
+The tegu's head on a dark rounded square. **Done:** it follows the selected theme while the app
+is running, with no setting for it; the installer, pinned shortcuts and Finder keep the default.
+macOS keeps the platform margin and Windows and Linux fill the tile. On Linux under Wayland the
+desktop may keep showing the default. The tray icon stays monochrome.
 
 ## Languages
 

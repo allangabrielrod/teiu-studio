@@ -1,3 +1,4 @@
+mod app_icon;
 mod commands;
 pub mod drivers;
 pub mod export;
@@ -56,6 +57,7 @@ pub fn run() {
             commands::export_diagram,
             commands::preview_add_column,
             commands::add_column,
+            app_icon::set_app_icon,
             commands::export_data,
             commands::cancel_export,
             commands::choose_import_file,

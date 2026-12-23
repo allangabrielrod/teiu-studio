@@ -295,4 +295,6 @@ export const api = {
     invoke<string>("preview_add_column", { id, table, column }),
   addColumn: (id: string, table: TableRef, column: ColumnDefinition) =>
     invoke<void>("add_column", { id, table, column }),
+  /** Changes the window or dock icon until the app quits. */
+  setAppIcon: (png: Uint8Array) => invoke<void>("set_app_icon", { png: Array.from(png) }),
 };
