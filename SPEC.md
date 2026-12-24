@@ -335,10 +335,9 @@ statement outside a transaction: earlier statements of a script may already be c
 Works: connecting (SSL modes and SSH tunnel), the object browser, the editor with highlighting
 and completion (names quoted with backquotes), Run with the row limit, cancel, query timeout
 and errors with a line, history, saved queries, command search (without tables), export of
-results as CSV or JSON, and the confirmation and read-only rules of [Safety](#safety).
+results as CSV or JSON, the [ER diagram](#er-diagram-diagram), and the confirmation and read-only rules of [Safety](#safety).
 
-Not available, shown disabled or with a message: the query planner, the profiler, the ER
-diagram, backup and restore, the table editor and structure, import, SQL inserts in export,
+Not available, shown disabled or with a message: the query planner, the profiler, backup and restore, the table editor and structure, import, SQL inserts in export,
 and **Format**.
 
 A script is split into statements by the app, so `DELIMITER` works as in the `mysql` client,
@@ -504,11 +503,15 @@ One schema at a time: a box per table with columns, types and PK/FK marks, lines
 keys, **Auto arrange** and **Export PNG**. It opens from the rail, with a schema selector, or
 as the **Diagram** view of a table, which points that table out.
 
+MySQL has no schemas below a database, so the diagram from the rail is of the current database,
+picked in the top bar, with no schema selector. A connection without a database asks for one.
+The **Diagram** view of a table comes with the MySQL table screen, which is not available yet.
+
 - Tables can be dragged; **Auto arrange** puts them back, referenced tables to the left.
   Positions are not remembered after leaving the screen.
 - Zoom goes from 25% to 200%; larger schemas are scrolled.
 - Partitions are shown as their parent table. Views are left out. A foreign key to another
-  schema keeps its **FK** mark but has no line.
+  schema (in MySQL, another database) keeps its **FK** mark but has no line.
 - The PNG holds the whole schema in the current theme and arrangement, at up to twice the
   size on screen. The save dialog chooses where it goes.
 

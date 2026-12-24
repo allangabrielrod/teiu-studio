@@ -192,6 +192,8 @@ export const extra: Record<string, [string, string, string]> = {
   "Zoom in": ["Ampliar", "Acercar", "放大"],
   "Zoom out": ["Reduzir", "Alejar", "缩小"],
   "No tables in this schema": ["Nenhuma tabela neste esquema", "No hay tablas en este esquema", "此模式中没有表"],
+  "No tables in this database": ["Nenhuma tabela neste banco de dados", "No hay tablas en esta base de datos", "此数据库中没有表"],
+  "Choose a database to see its diagram": ["Escolha um banco de dados para ver o diagrama", "Elige una base de datos para ver su diagrama", "选择一个数据库以查看其关系图"],
   "No schemas in this database": ["Nenhum esquema neste banco de dados", "No hay esquemas en esta base de datos", "此数据库中没有模式"],
   "Diagram saved to {0}": ["Diagrama salvo em {0}", "Diagrama guardado en {0}", "图表已保存到 {0}"],
   "Entity diagram of {0}: {1} tables": ["Diagrama de entidades de {0}: {1} tabelas", "Diagrama de entidades de {0}: {1} tablas", "{0} 的实体关系图：{1} 个表"],

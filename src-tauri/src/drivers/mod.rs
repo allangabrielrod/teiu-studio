@@ -1,6 +1,7 @@
 //! Contract every database engine implements, and where an engine's driver is chosen.
 
 pub mod mysql;
+mod mysql_diagram;
 pub mod postgres;
 mod postgres_diagram;
 mod postgres_edit;

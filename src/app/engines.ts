@@ -12,8 +12,8 @@ export interface EngineInfo {
   /** Whether the app has a driver for it; the others are shown disabled. */
   supported: boolean;
   /**
-   * Whether what is written for PostgreSQL works with it: the planner, the profiler, the
-   * diagram, backups, the table editor, import, SQL inserts and the formatter.
+   * Whether what is written for PostgreSQL works with it: the planner, the profiler,
+   * backups, the table editor, import, SQL inserts and the formatter.
    */
   allTools: boolean;
 }
@@ -35,7 +35,7 @@ export const engines: EngineInfo[] = [
 export const engineOf = (profile: Pick<Profile, "engine"> | null | undefined): EngineInfo =>
   engines.find((e) => e.id === profile?.engine) ?? engines[0];
 
-const postgresScreens = ["plan", "profiler", "diagram", "backup", "table"];
+const postgresScreens = ["plan", "profiler", "backup", "table"];
 
 /** Whether a screen can be used on a connection of this engine. */
 export const worksWith = (engine: EngineInfo, screen: string) => engine.allTools || !postgresScreens.includes(screen);

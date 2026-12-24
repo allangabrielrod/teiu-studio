@@ -72,7 +72,8 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 
 - [x] Engine in the profile, one place that chooses the driver, per-engine form and dialect (#25)
 - [x] MySQL: connection, object browser, editor, safety (#26)
-- [ ] MySQL: query planner, profiler and ER diagram
+- [ ] MySQL: query planner and profiler
+- [x] MySQL: ER diagram (#117)
 - [ ] MySQL: table editor and structure
 - [ ] MySQL: import, SQL inserts in export, and backup and restore
 - [ ] MySQL: formatter
