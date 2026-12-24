@@ -36,6 +36,13 @@ const press = (key: string, ctrlKey = false) =>
     (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key, ctrlKey, bubbles: true, cancelable: true }));
   });
 const openSearch = () => press("k", true);
+/** The workspace is loaded on demand, so its editor appears after the app does. */
+const findEditor = () =>
+  vi.waitFor(() => {
+    const editor = host.querySelector<HTMLElement>(".cm-content");
+    expect(editor).not.toBeNull();
+    return editor!;
+  }, { timeout: 5000 });
 const type = (value: string) =>
   act(async () => {
     const input = host.querySelector<HTMLInputElement>(".palbox input")!;
@@ -67,7 +74,7 @@ describe("CommandSearch", () => {
   it("opens with Ctrl K while the editor has the focus", async () => {
     // Arrange
     await render();
-    host.querySelector<HTMLElement>(".cm-content")!.focus();
+    (await findEditor()).focus();
 
     // Act
     await openSearch();
@@ -151,7 +158,7 @@ describe("CommandSearch", () => {
   it("gives the focus back to the editor when dismissed", async () => {
     // Arrange
     await render();
-    const editor = host.querySelector<HTMLElement>(".cm-content")!;
+    const editor = await findEditor();
     editor.focus();
     await openSearch();
 

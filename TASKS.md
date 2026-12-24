@@ -91,4 +91,4 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 
 - [ ] Backup and restore through an SSH tunnel (needs a local forward for `pg_dump`)
 - [ ] SSH tunnel: `ssh-agent`, password sign-in, host certificates and a file picker for the key
-- [ ] Split the frontend bundle
+- [x] Split the frontend bundle: screens, the editor and the mascot art load when first used

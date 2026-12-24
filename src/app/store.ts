@@ -6,6 +6,7 @@ import { useTables, type OpenTable } from "../features/table/store";
 import { usePreferences } from "../features/settings/preferences";
 import { forgetUsed, markUsed } from "../features/home/lastUsed";
 import { readDatabases, useTreeMemory, writeDatabases } from "../features/tree/memory";
+import { loadArt } from "../theme";
 
 export type ToolName =
   | "workspace" | "saved" | "history" | "plan" | "profiler"
@@ -133,6 +134,8 @@ const busy = (s: State, connectionId: string) =>
 const otherConnections = <T extends { connectionId: string }>(record: Record<number, T>, id: string) =>
   Object.fromEntries(Object.entries(record).filter(([, r]) => r.connectionId !== id));
 
+let themeRequest = 0;
+
 export const useApp = create<State>()((set, get) => {
   const report = (error: unknown) => get().notify(toDbError(error).message);
 
@@ -196,8 +199,13 @@ export const useApp = create<State>()((set, get) => {
     show: (screen) => set({ screen }),
     setSearching: (searching) => set({ searching }),
     setTheme(theme) {
-      localStorage.setItem("teiu-theme", theme);
-      set({ theme });
+      const request = ++themeRequest;
+      // Switching before the art arrives would leave the mascot blank for a moment.
+      void loadArt(theme).then(() => {
+        if (request !== themeRequest) return;
+        localStorage.setItem("teiu-theme", theme);
+        set({ theme });
+      });
     },
     setLanguage(language) {
       localStorage.setItem("teiu-language", language);

@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mascot, walker } from ".";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { loadArt, mascot, walker } from ".";
 import { Art } from "./Art";
 
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -12,6 +12,7 @@ let root: Root;
 const render = (svg: string) => act(async () => root.render(<Art svg={svg} height={56} />));
 
 describe("mascot art", () => {
+  beforeAll(() => loadArt("teiu"));
   beforeEach(() => {
     host = document.body.appendChild(document.createElement("div"));
     root = createRoot(host);

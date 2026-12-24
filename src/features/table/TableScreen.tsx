@@ -4,6 +4,7 @@ import { DiagramView } from "../diagram/DiagramView";
 import { DataView } from "./DataView";
 import { StructureView } from "./StructureView";
 import { tableKey, useTables, type OpenTable, type TableView } from "./store";
+import { useView, views } from "./views";
 
 export interface ViewProps {
   table: OpenTable;
@@ -11,25 +12,12 @@ export interface ViewProps {
   tabs: React.ReactNode;
 }
 
-/** The views of a table. */
-const views: { id: TableView; label: string; title: string; component: ComponentType<ViewProps> }[] = [
-  { id: "data", label: "Data", title: "Table editor", component: DataView },
-  { id: "structure", label: "Structure", title: "Table structure", component: StructureView },
-  { id: "diagram", label: "Diagram", title: "ER diagram", component: DiagramView },
-];
-
-const useView = (table: OpenTable | null) => {
-  const id = useTables((s) => (table && s.tables[tableKey(table)]?.view) || "data");
-  return views.find((view) => view.id === id)!;
-};
-
-/** The window title of the view shown for a table. */
-export const useTableTitle = (table: OpenTable | null) => useView(table).title;
+const components: Record<TableView, ComponentType<ViewProps>> = { data: DataView, structure: StructureView, diagram: DiagramView };
 
 export function TableScreen({ table }: { table: OpenTable }) {
   const t = useT();
   const current = useView(table);
-  const View = current.component;
+  const View = components[current.id];
   const setView = useTables((s) => s.setView);
   const database = useApp((s) => s.databases[table.connectionId] ?? s.connections.find((c) => c.id === table.connectionId)?.database);
   const connected = useApp((s) => !!s.connected[table.connectionId]);

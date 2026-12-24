@@ -10,6 +10,10 @@ All notable changes are listed here. The format follows
 
 - Saved queries and their folders can be renamed and deleted. Deleting a folder keeps its
   queries, in no folder.
+### Changed
+
+- The app reads much less at startup: screens, the SQL editor and the mascot drawings load when
+  first used.
 
 ### Fixed
 
