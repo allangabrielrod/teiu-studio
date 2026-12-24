@@ -9,6 +9,8 @@ All notable changes are listed here. The format follows
 ### Fixed
 
 - The mascot keeps animating when the system pauses animated images.
+- Editor suggestions say whether a name is a table, view, schema or keyword, as columns already
+  showed their data type. A name with a dot in it is suggested whole.
 
 ## [0.1.0] - 2026-12-23
 

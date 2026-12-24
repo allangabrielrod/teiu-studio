@@ -253,8 +253,8 @@ Screens `Main`, `Autocomplete`, `Running`, `QueryError`, `NoRows`, `Search`.
 - **Format** (`⌘/Ctrl Shift F`) formats the selection, or the whole editor, as one undoable
   edit, with the keyword case and tab width chosen in Settings. A script that cannot be
   formatted without changing its meaning stays unchanged.
-- Suggestions show name and type (the data type, for a column). Arrows choose, Enter or Tab inserts, Esc closes,
-  `Ctrl Space` reopens.
+- Suggestions show name and type: the data type for a column, and otherwise Table, View, Schema
+  or Keyword. Arrows choose, Enter or Tab inserts, Esc closes, `Ctrl Space` reopens.
 - The divider between editor and results can be dragged or moved with the arrow keys, and
   double-click resets it. The results pane can be maximized or hidden.
 
