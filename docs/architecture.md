@@ -194,9 +194,11 @@ store, so one is never sent as the other.
 
 ## Adding an engine
 
-1. Implement `Session` in `src-tauri/src/drivers/`.
-2. Add the engine to the profile and choose the implementation in `commands.rs`, which today
-   creates `PgSession` directly.
-3. Review `guard.rs`, which parses the PostgreSQL dialect.
-4. Enable the engine in `ConnectionForm.tsx` and the editor dialect in `SqlEditor.tsx`.
+1. Implement `Session` in `src-tauri/src/drivers/`, and open it in `drivers::connect`, the only
+   place that chooses a driver. The engine is part of the profile and cannot change once saved.
+2. Give `guard.rs` the engine's dialect, with tests for the syntax it could misread.
+3. Set `supported` for the engine in `src/app/engines.ts`, which holds its port, default database
+   and SSL modes, and add its editor dialect in `SqlEditor.tsx`.
+4. Say which screens work with it and disable the others: export, the formatter, the planner,
+   the table editor, the diagram, the profiler and backup are written for PostgreSQL.
 5. Add tests against a real server in `dev/docker-compose.yml`.

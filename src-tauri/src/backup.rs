@@ -27,7 +27,7 @@ use age::secrecy::SecretString;
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 
-use crate::drivers::{DbError, Environment, ErrorKind, Profile, Result, Session, SslMode};
+use crate::drivers::{DbError, Engine, Environment, ErrorKind, Profile, Result, Session, SslMode};
 use crate::json_file;
 use crate::ssh::Forward;
 
@@ -303,6 +303,7 @@ fn connecting(
     let Profile {
         id: _,
         name: _,
+        engine,
         host,
         port,
         database: _,
@@ -312,6 +313,10 @@ fn connecting(
         read_only: _,
         ssh,
     } = profile;
+    // PostgreSQL's tools must not send the password to another kind of server.
+    if *engine != Engine::Postgres {
+        return Err(DbError::other("Backups work with PostgreSQL only"));
+    }
     // Connecting directly to a tunneled profile would send the password past the
     // tunnel, possibly to another server.
     if ssh.is_some() != via.is_some() {

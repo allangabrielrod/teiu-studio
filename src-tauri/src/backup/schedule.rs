@@ -4,7 +4,7 @@
 //! and what is removed is decided here, from the saved schedule.
 
 use super::*;
-use crate::drivers::postgres::PgSession;
+use crate::drivers;
 use crate::ssh::SshAccess;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -168,7 +168,7 @@ async fn scheduled(
     let mut target = profile.clone();
     target.database.clone_from(&settings.database);
     let connected = match login {
-        Ok((password, access)) => PgSession::connect_with(target, password.clone(), &access)
+        Ok((password, access)) => drivers::connect(target, password.clone(), &access)
             .await
             .map(|session| (session, password)),
         Err(error) => Err(error),
@@ -191,5 +191,5 @@ async fn scheduled(
         encryption: None,
         scheduled: true,
     };
-    back_up(backups, &session, job, dirs, cancel).await
+    back_up(backups, session.as_ref(), job, dirs, cancel).await
 }

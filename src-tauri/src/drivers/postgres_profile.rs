@@ -106,6 +106,7 @@ mod tests {
             name: "shop_dev".into(),
             host: "127.0.0.1".into(),
             port: 55432,
+            engine: Default::default(),
             database: database.into(),
             user: "teiu".into(),
             ssl: SslMode::Prefer,

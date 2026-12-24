@@ -10,6 +10,7 @@ import { useSaved } from "../saved/saved";
 import { formatLastUsed, lastVerified, recentConnections, recentQueries, slowQueries, staleBackups } from "./home";
 import { readLastUsed } from "./lastUsed";
 import { Art } from "../../theme/Art";
+import { engineOf } from "../../app/engines";
 
 const environments = { development: "Development", staging: "Staging", production: "Production" };
 
@@ -58,10 +59,10 @@ function RecentConnections() {
         {recentConnections(connections, lastUsed).map((c) => (
           <button key={c.id} className="home-card" onClick={() => void open(c.id)}>
             <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <span className="ic srv db-PG" aria-hidden="true" />
+              <span className={`ic srv db-${engineOf(c).badge}`} aria-hidden="true" />
               <b style={{ fontSize: 16 }}>{c.name}</b>
             </span>
-            <span className="mu">PostgreSQL · {c.host}</span>
+            <span className="mu">{engineOf(c).name} · {c.host}</span>
             <span style={{ display: "flex", alignItems: "center", gap: 8, marginTop: "auto" }}>
               <span className={`chip ${c.environment === "production" ? "bad" : ""}`}>{t(environments[c.environment])}</span>
               {lastUsed[c.id] && <span className="mu sp">{formatLastUsed(lastUsed[c.id], now, language, t)}</span>}

@@ -1,14 +1,14 @@
 import { acceptCompletion, autocompletion, closeBrackets, completionKeymap, type Completion } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
-import { PostgreSQL, sql, type SQLNamespace } from "@codemirror/lang-sql";
+import { MySQL, PostgreSQL, sql, type SQLNamespace } from "@codemirror/lang-sql";
 import { bracketMatching, HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { Compartment, EditorState, Prec } from "@codemirror/state";
 import { drawSelection, EditorView, highlightSpecialChars, keymap, lineNumbers } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 import { useEffect, useRef } from "react";
-import { useApp } from "../../app/store";
+import { useActive, useApp } from "../../app/store";
 import { translate, type Language } from "../../i18n";
-import type { TableColumns } from "../../ipc";
+import type { TableColumns, Engine } from "../../ipc";
 import { usePreferences, type Preferences } from "../settings/preferences";
 import { formatKey } from "./format";
 import { editorSettings } from "./settings";
@@ -40,7 +40,7 @@ function nameSuggestion(label: string, type: string, detail: string): Completion
 /** lang-sql reads an unescaped dot in a name as a separator. */
 const namespaceKey = (name: string) => name.replace(/\./g, "\\.");
 
-export function sqlSupport(tables: TableColumns[], locale: Language = "en-US") {
+export function sqlSupport(tables: TableColumns[], locale: Language = "en-US", engine: Engine = "postgres") {
   const namespace = (name: string, detail: string, children: SQLNamespace) =>
     [namespaceKey(name), { self: nameSuggestion(name, "type", translate(locale, detail)), children }] as const;
   // lang-sql always suggests the default schema, so it is described even when it has no tables.
@@ -51,7 +51,7 @@ export function sqlSupport(tables: TableColumns[], locale: Language = "en-US") {
     return namespace(name, "Schema", Object.fromEntries(relations));
   }));
   return sql({
-    dialect: PostgreSQL,
+    dialect: engine === "mysql" ? MySQL : PostgreSQL,
     schema,
     defaultSchema: "public",
     upperCaseKeywords: true,
@@ -70,6 +70,7 @@ export function SqlEditor({ tables, viewRef }: { tables: TableColumns[]; viewRef
   const tabId = useApp((s) => s.tabId);
   const values = usePreferences((s) => s.values);
   const locale = useApp((s) => s.language);
+  const engine = useActive()?.engine;
   const host = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -114,11 +115,11 @@ export function SqlEditor({ tables, viewRef }: { tables: TableColumns[]; viewRef
 
   useEffect(() => {
     viewRef.current?.dispatch({ effects: language.reconfigure([
-      sqlSupport(tables, locale),
+      sqlSupport(tables, locale, engine),
       // CodeMirror's own label for the list of suggestions.
       EditorState.phrases.of({ Completions: translate(locale, "Completions") }),
     ]) });
-  }, [tables, locale, tabId, viewRef]);
+  }, [tables, locale, engine, tabId, viewRef]);
 
   // A tab kept from before has the preferences it was created with.
   useEffect(() => {
