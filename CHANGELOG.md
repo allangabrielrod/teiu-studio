@@ -11,7 +11,9 @@ All notable changes are listed here. The format follows
 - MySQL connections, with SSL and SSH tunnel, an object browser with stored procedures,
   functions, views and events, and an editor with completion, cancel, query timeout and
   `DELIMITER`. Read-only and production connections only run statements that read. The planner,
-  profiler, import, backup and formatter are PostgreSQL only.
+  profiler, import and backup are PostgreSQL only.
+- **Format** for MySQL queries. It keeps the case of words that may be table names, and leaves
+  a script unchanged when its meaning could change.
 - ER diagram of a MySQL database, with its tables, keys and **Export PNG**.
 - MySQL tables: the structure with **Add column**, and the table editor, which reviews the SQL
   before applying it in one transaction. Tables whose engine cannot undo changes, such as
