@@ -12,9 +12,9 @@ use tokio::sync::{Mutex, oneshot, watch};
 use crate::backup_commands::BackupState;
 use crate::drivers;
 use crate::drivers::{
-    Change, ColumnDefinition, DbError, ErrorKind, HostKey, Node, NodeRef, Profile, QueryEvent,
-    Result, SchemaDiagram, ScriptSink, Session, Ssh, SshMethod, StatsSnapshot, TableColumns,
-    TableData, TableRef, TableStructure,
+    Change, ColumnDefinition, DbError, Engine, ErrorKind, HostKey, Node, NodeRef, Profile,
+    QueryEvent, Result, SchemaDiagram, ScriptSink, Session, Ssh, SshMethod, StatsSnapshot,
+    TableColumns, TableData, TableRef, TableStructure,
 };
 use crate::export::{self, ExportOptions, ExportSource};
 use crate::guard::{self, Risk, RiskKind};
@@ -470,6 +470,7 @@ impl AppState {
             sql: sent.sql,
             started_at: sent.started_at,
             duration_ms: sent.clock.elapsed().as_millis() as u64,
+            engine: self.store.get(id).map(|p| p.engine).unwrap_or_default(),
         };
         // The script has already run: failing to remember it must not hide its outcome.
         let _ = self.history.record_run(entry, outcome);
@@ -583,10 +584,12 @@ pub fn save_query(
     mut query: SavedQuery,
 ) -> Result<SavedQuery> {
     // A deleted connection keeps the name it was saved with.
+    let mut engine = Engine::default();
     if let Ok(profile) = state.store.get(&query.connection_id) {
         query.connection_name = profile.name;
+        engine = profile.engine;
     }
-    saved.save(query)
+    saved.save_for(engine, query)
 }
 
 #[tauri::command]
@@ -651,6 +654,11 @@ pub async fn export_data(
     options: ExportOptions,
     started: Channel<bool>,
 ) -> Result<Option<Exported>> {
+    // SQL inserts are written with PostgreSQL's quoting.
+    let engine = state.store.get(&id)?.engine;
+    if matches!(options.format, export::Format::Sql) && engine != Engine::Postgres {
+        return Err(DbError::other("This is not available for {0} yet").arg(engine.name()));
+    }
     // Rows already on screen can be saved after the session is gone.
     let session = match source {
         ExportSource::Table { .. } => Some(state.session(&id).await?),

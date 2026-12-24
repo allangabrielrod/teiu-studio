@@ -6,9 +6,9 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use serde::{Deserialize, Serialize};
 
-use crate::drivers::{DbError, ErrorKind, Result};
+use crate::drivers::{DbError, Engine, ErrorKind, Result};
 use crate::json_file;
-use crate::redact::redact;
+use crate::redact::redact_for;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -63,13 +63,19 @@ impl SavedQueries {
     /// Adds a query, or replaces the one with the same id, keeping when it last ran.
     /// An empty id gets a new one. A query that may hold a password is refused:
     /// masking it, as the history does, would save a query that no longer works.
-    pub fn save(&self, mut query: SavedQuery) -> Result<SavedQuery> {
+    #[cfg(test)]
+    fn save(&self, query: SavedQuery) -> Result<SavedQuery> {
+        self.save_for(Engine::Postgres, query)
+    }
+
+    /// As [`SavedQueries::save`], for a query written for `engine`.
+    pub fn save_for(&self, engine: Engine, mut query: SavedQuery) -> Result<SavedQuery> {
         query.name = query.name.trim().to_owned();
         query.folder = query.folder.trim().to_owned();
         if query.name.is_empty() {
             return Err(DbError::new(ErrorKind::Other, "Give the query a name"));
         }
-        if redact(&query.sql) != query.sql {
+        if redact_for(engine, &query.sql) != query.sql {
             return Err(DbError::new(
                 ErrorKind::Other,
                 "This query may contain a password or secret, so it was not saved.",

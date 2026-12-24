@@ -35,7 +35,7 @@ A desktop tool to connect, query and manage SQL and NoSQL databases.
 - **Tagline:** connect · query · manage.
 - **Voice:** short and plain. Buttons name the action: "Run", "Save and connect".
 - **Databases:** PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Redis and Cassandra.
-  Only PostgreSQL exists today.
+  PostgreSQL exists today, and [MySQL in part](#mysql).
 - **Account:** none. Everything stays on the user's computer.
 
 ## Platforms and window
@@ -159,7 +159,7 @@ or reads a password.
 
 ### New and edit connection
 
-**Partial**: PostgreSQL only.
+**Partial**: PostgreSQL and MySQL.
 
 The SSH tunnel signs in with a private key (typed or picked with **Choose a key file**), with
 the keys in `ssh-agent`, or with a password; the design has none of these choices. The key's
@@ -199,6 +199,12 @@ the system password store.
 
 Actions: **Test connection** (success, or the address that did not answer and what to check),
 **Save and connect**, **Cancel**.
+
+The SSL modes mean the same for PostgreSQL and MySQL: Prefer and Require encrypt without
+checking the certificate, Prefer also connects without encryption when the server offers none,
+and Verify full or Verify identity checks the certificate and the host name against the
+system's trusted authorities. Through an SSH tunnel, a MySQL connection goes through a port of
+127.0.0.1 that accepts that one connection and then closes.
 
 Editing keeps the engine fixed. An empty password keeps the stored one. A stored password is
 only reused for the host, port, user and SSH tunnel (host, port, user, way of signing in) it
@@ -251,6 +257,23 @@ connection
 Other engines show their own objects: stored procedures (MySQL, SQL Server), collections,
 views, indexes and users (MongoDB), databases with key prefixes (Redis), and keyspaces with
 tables, materialized views, user types, functions and roles (Cassandra).
+
+**MySQL (Done):** its databases are the schemas.
+
+```
+connection
+├── Databases
+│   └── database
+│       ├── Tables → table → Columns, Constraints, Indexes, Triggers
+│       ├── Views
+│       ├── Stored procedures
+│       ├── Functions
+│       └── Events
+└── Users
+```
+
+The server's own databases are left out, and Users lists the accounts the user may see. A table
+only opens in the tree: the table editor is not available.
 
 **Database selector (Done, not in the design):** the top bar picks which database of the
 server the editor runs on. Switching opens a new session, clears the results and returns
@@ -305,6 +328,27 @@ The History tab lists what was run on the current connection, as in [History](#h
 The design says "Nothing was changed" after a cancel. That is only true for a single
 statement outside a transaction: earlier statements of a script may already be committed.
 
+## MySQL
+
+**Partial**, not yet tried in the native window.
+
+Works: connecting (SSL modes and SSH tunnel), the object browser, the editor with highlighting
+and completion (names quoted with backquotes), Run with the row limit, cancel, query timeout
+and errors with a line, history, saved queries, command search (without tables), export of
+results as CSV or JSON, and the confirmation and read-only rules of [Safety](#safety).
+
+Not available, shown disabled or with a message: the query planner, the profiler, the ER
+diagram, backup and restore, the table editor and structure, import, SQL inserts in export,
+and **Format**.
+
+A script is split into statements by the app, so `DELIMITER` works as in the `mysql` client,
+and sent one statement at a time. As in that client, a script is not one transaction: the
+statements before a failing one stay done. Only a syntax error says its line inside a
+statement; other errors give the line where the statement starts. The app turns the
+`NO_BACKSLASH_ESCAPES` SQL mode off, and while read-only also `ANSI_QUOTES`. Binary values are
+shown in hexadecimal. `LOAD DATA LOCAL` is refused. The query timeout applies to each
+statement, and is enforced by asking the server to stop it.
+
 ## Safety
 
 **Done.** A change to this section needs tests.
@@ -316,21 +360,31 @@ stop for confirmation. A script that cannot be parsed but names one of these com
 stops. The dialog names the statement, the database and, when the server has an estimate,
 the number of rows. In production the user types the connection name to continue.
 
-A `MERGE` that deletes, and a column type change with `USING`, are confirmed too.
+A `MERGE` that deletes, and a column type change with `USING`, are confirmed too, as is
+MySQL's `REPLACE`, which deletes the rows it collides with. A MySQL script is checked one
+statement at a time, split as it will run. A statement the parser cannot read, such as an
+`UPDATE` of a list of tables or one with an executable comment, asks when it may destroy data.
 
-The check reads the script's text: it does not see inside functions or `DO` blocks. It
-guards against mistakes, not against intent.
+The check reads the script's text: it does not see inside functions, procedures or `DO` blocks.
+It guards against mistakes, not against intent.
 
 ### Production and read-only
 
 - Production connections open read-only, with a banner and **Enable writing** for the
   current session.
 - A connection marked read-only never offers writing.
-- While read-only, each script runs inside a read-only transaction that it cannot leave:
+- While read-only, each PostgreSQL script runs inside a read-only transaction that it cannot leave:
   transaction commands (`BEGIN`, `COMMIT`, `ROLLBACK`…) are refused, and writing cannot be
   disabled while a transaction is open. This does not stop what a role can do outside the
   database, such as `COPY … TO PROGRAM`. The real guarantee is a database user without write
   permission.
+- While read-only, MySQL only runs `SELECT`, `SHOW`, `DESCRIBE`, `EXPLAIN`, `WITH`, `TABLE`,
+  `VALUES` and `USE`. A script with anything else, an executable comment or `INTO OUTFILE` is
+  refused before any of it runs. Each statement is first prepared, so the server takes one
+  command only, and runs in a `START TRANSACTION READ ONLY` of its own, which also stops what a
+  function would write. `CALL` and `SET` are refused. Outside this are the server's loadable
+  functions and what a function may change with privileges beyond tables, such as
+  `SET GLOBAL`. The real guarantee is again a database user without write permission.
 
 ## Other screens
 

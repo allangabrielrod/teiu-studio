@@ -15,10 +15,11 @@ use rustls::server::Acceptor;
 use teiu_studio_lib::backup::{
     self, Backup, Backups, Check, Contents, Job, Restore, ScheduleSettings, Target,
 };
+use teiu_studio_lib::drivers::mysql::MySqlSession;
 use teiu_studio_lib::drivers::postgres::PgSession;
 use teiu_studio_lib::drivers::{
-    Change, ColumnDefinition, ColumnValue, DbError, Environment, ErrorKind, NodeRef, Profile,
-    QueryEvent, ReadItem, Session, Ssh, SshMethod, SslMode, TableRef,
+    Change, ColumnDefinition, ColumnValue, DbError, Engine, Environment, ErrorKind, NodeRef,
+    Profile, QueryEvent, ReadItem, Session, Ssh, SshMethod, SslMode, TableRef,
 };
 use teiu_studio_lib::import::{ImportData, split};
 use teiu_studio_lib::ssh::{self, Forward, SshAccess, Tunnel};
@@ -1602,4 +1603,37 @@ async fn a_scheduled_backup_does_not_trust_an_unknown_host_key() {
 
     // Assert
     assert!(!bastion.known_hosts().exists());
+}
+
+#[tokio::test]
+async fn a_mysql_connection_goes_through_the_tunnel_with_its_encryption() {
+    // Arrange
+    let bastion = bastion_to(53306).await;
+    let profile = Profile {
+        engine: Engine::Mysql,
+        port: 3306,
+        ssl: SslMode::Require,
+        ..bastion.profile()
+    };
+    bastion.record("", &bastion.host_key);
+    let session = MySqlSession::connect_with(profile, "teiu".into(), &bastion.access(""))
+        .await
+        .expect("is the compose database up?");
+    let mut events = Vec::new();
+
+    // Act
+    session
+        .execute(
+            "SELECT name FROM customers ORDER BY id LIMIT 1",
+            1,
+            &mut |e| events.push(e),
+        )
+        .await
+        .unwrap();
+
+    // Assert
+    let ana = events
+        .iter()
+        .any(|e| matches!(e, QueryEvent::Rows { rows } if rows[0][0].as_deref() == Some("Ana")));
+    assert!(ana, "{events:?}");
 }

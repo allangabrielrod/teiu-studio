@@ -71,7 +71,11 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 ## Phase 3 — More engines
 
 - [x] Engine in the profile, one place that chooses the driver, per-engine form and dialect (#25)
-- [ ] MySQL
+- [x] MySQL: connection, object browser, editor, safety (#26)
+- [ ] MySQL: query planner, profiler and ER diagram
+- [ ] MySQL: table editor and structure
+- [ ] MySQL: import, SQL inserts in export, and backup and restore
+- [ ] MySQL: formatter
 - [ ] SQL Server (check the state of the Rust drivers first)
 - [ ] Oracle (check the state of the Rust drivers first)
 - [ ] MongoDB, Redis, Cassandra

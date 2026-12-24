@@ -31,6 +31,8 @@ sqlparser = { version = "0.64.0", features = ["visitor"] }
 rustls = "0.23.49"
 rustls-platform-verifier = "0.7.1"
 tokio-postgres-rustls = "0.14.0"
+mysql_async = { version = "0.37.1", default-features = false, features = ["default-rustls"] }
+rustls-native-certs = "0.8"
 uuid = { version = "1.30.0", features = ["v4"] }
 keyring = "4.2.0"
 async-trait = "0.1.92"

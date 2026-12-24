@@ -1,7 +1,8 @@
 import { lazy, Suspense, type ComponentType } from "react";
 import { ObjectTree } from "../features/tree/ObjectTree";
 import { loadMascots } from "../theme";
-import { useApp, type ToolName } from "./store";
+import { engineOf, worksWith } from "./engines";
+import { useActive, useApp, useT, type ToolName } from "./store";
 
 // Each screen is loaded the first time it is shown.
 const Workspace = lazy(async () => ({ default: (await import("../features/editor/Workspace")).Workspace }));
@@ -29,13 +30,29 @@ interface ScreenEntry {
   component: ComponentType;
 }
 
+/** Stands where a screen written for PostgreSQL would send it to another engine. */
+export function Unsupported() {
+  const t = useT();
+  const engine = engineOf(useActive());
+  return (
+    <main className="main">
+      <section className="panel" style={{ flex: 1 }}>
+        <div className="state"><span className="mu">{t("This screen does not work with {0} yet.", engine.name)}</span></div>
+      </section>
+    </main>
+  );
+}
+
 /** Also shows the table opened from the tree, so the tree keeps what is open. */
 function SqlWorkspace() {
   const screen = useApp((s) => s.screen);
+  const engine = engineOf(useActive());
   return (
     <>
       <ObjectTree />
-      <Suspense fallback={loading}>{screen.name === "table" ? <TableScreen table={screen.table} /> : <Workspace />}</Suspense>
+      <Suspense fallback={loading}>
+        {screen.name !== "table" ? <Workspace /> : worksWith(engine, "table") ? <TableScreen table={screen.table} /> : <Unsupported />}
+      </Suspense>
     </>
   );
 }

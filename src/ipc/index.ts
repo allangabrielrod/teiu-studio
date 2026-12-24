@@ -100,7 +100,7 @@ export type ImportOutcome =
   | { status: "needsConfirmation"; risks: Risk[]; more: number; sql: string };
 
 export interface Risk {
-  kind: "deleteAll" | "updateAll" | "drop" | "truncate" | "mergeDelete" | "rewrite" | "unknown";
+  kind: "deleteAll" | "updateAll" | "drop" | "truncate" | "mergeDelete" | "rewrite" | "replace" | "unknown";
   object: string | null;
   rows: number | null;
 }

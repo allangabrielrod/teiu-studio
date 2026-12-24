@@ -10,6 +10,7 @@ const sentences: Record<Risk["kind"], string> = {
   drop: "Removes {0}.",
   mergeDelete: "Deletes the rows of {0} that the MERGE matches.",
   rewrite: "Rewrites a column of {0}, which can lose its values.",
+  replace: "Replaces the rows of {0} that have the same key.",
   unknown: "This script could not be analyzed and may destroy data.",
 };
 

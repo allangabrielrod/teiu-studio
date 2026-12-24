@@ -141,6 +141,43 @@ describe("name suggestions", () => {
   });
 });
 
+describe("MySQL name suggestions", () => {
+  const support = (table: string) => sqlSupport([{ schema: "shop", table, view: false, columns: [] }], "en-US", "mysql", "shop");
+
+  it("quote a name with backquotes", async () => {
+    // Arrange
+    const orders = support("order items");
+
+    // Act
+    const options = await suggestions("select ", orders);
+
+    // Assert
+    expect(options.find((o) => o.label === "order items")?.apply).toBe("`order items`");
+  });
+
+  it("leave the case of a name alone", async () => {
+    // Arrange
+    const orders = support("OrderItems");
+
+    // Act
+    const options = await suggestions("select ", orders);
+
+    // Assert
+    expect(options.find((o) => o.label === "OrderItems")?.apply).toBeUndefined();
+  });
+
+  it("suggest no public schema", async () => {
+    // Arrange
+    const orders = support("orders");
+
+    // Act
+    const options = await suggestions("select ", orders);
+
+    // Assert
+    expect(options.map((o) => o.label)).not.toContain("public");
+  });
+});
+
 describe("SqlEditor", () => {
   const view = createRef<EditorView>() as React.RefObject<EditorView | null>;
   let host: HTMLElement;

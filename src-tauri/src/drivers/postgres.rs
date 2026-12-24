@@ -31,8 +31,8 @@ use super::{postgres_diagram, postgres_edit, postgres_profile, postgres_structur
 use crate::import::{self, ImportData, Imported};
 use crate::ssh::{Forward, SshAccess, Tunnel};
 
-const ROWS_PER_EVENT: usize = 200;
-const MAX_CELL_CHARS: usize = 10_000;
+pub(super) const ROWS_PER_EVENT: usize = 200;
+pub(super) const MAX_CELL_CHARS: usize = 10_000;
 const ROWS_PER_INSERT: usize = 500;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -184,7 +184,7 @@ fn hint_for(code: Option<&SqlState>, io: Option<IoErrorKind>, message: &str) -> 
 }
 
 /// The value to send to the interface, and whether it was cut.
-fn clip(value: &str) -> (String, bool) {
+pub(super) fn clip(value: &str) -> (String, bool) {
     match value.char_indices().nth(MAX_CELL_CHARS) {
         Some((end, _)) => (format!("{}…", &value[..end]), true),
         None => (value.to_owned(), false),

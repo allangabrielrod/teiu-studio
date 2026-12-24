@@ -141,7 +141,7 @@ export function ConnectionForm({ id }: { id: string | null }) {
             {text("User", profile.user, (v) => set("user", v), { required: true })}
             {text("Password", password, setPassword, { type: "password", placeholder: id ? t("Saved. Leave blank to keep it") : "" })}
             {pills("SSL mode", engine.sslModes, profile.ssl, (v) => set("ssl", v))}
-            {profile.ssl === "require" && <div className="mu wide">{t("Require does not check the server certificate. Use Verify full to check it.")}</div>}
+            {profile.ssl === "require" && <div className="mu wide">{t("Require does not check the server certificate. Use {0} to check it.", t(engine.sslModes.find(([mode]) => mode === "verify-full")?.[1] ?? "Verify full"))}</div>}
             {pills("Environment", environments, profile.environment, (v) => set("environment", v))}
             <label className="check wide">
               <input type="checkbox" checked={profile.readOnly} onChange={(e) => set("readOnly", e.target.checked)} />

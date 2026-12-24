@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { engineOf, worksWith } from "../../app/engines";
 import { screens } from "../../app/screens";
 import { opensSearch } from "../../app/shortcuts";
 import { useActive, useApp, useDatabaseName, useT, type ToolName } from "../../app/store";
@@ -26,7 +27,9 @@ function useResults(): Result[] {
   const active = useActive();
   const database = useDatabaseName();
   const library = useSaved();
-  const tables = (active && completion[active.id]) || [];
+  const engine = engineOf(active);
+  // A table opens in the table editor, which not every engine has.
+  const tables = (active && engine.allTools && completion[active.id]) || [];
 
   const command = (label: string, run: () => void): Result => ({ key: label, label: t(label), kind: t("Command"), open: run });
 
@@ -44,7 +47,7 @@ function useResults(): Result[] {
     // Without a connection the workspace is the welcome screen, with nowhere to write a query.
     ...(connections.length > 0 ? [command("New query", () => { newTab(); show({ name: "workspace" }); })] : []),
     command("New connection", () => show({ name: "form", id: null })),
-    ...commands.filter(([, name]) => screens[name]).map(([label, name]) => command(label, () => show({ name }))),
+    ...commands.filter(([, name]) => screens[name] && worksWith(engine, name)).map(([label, name]) => command(label, () => show({ name }))),
   ];
 }
 

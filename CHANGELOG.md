@@ -8,6 +8,10 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- MySQL connections, with SSL and SSH tunnel, an object browser with stored procedures,
+  functions, views and events, and an editor with completion, cancel, query timeout and
+  `DELIMITER`. Read-only and production connections only run statements that read. The planner,
+  profiler, ER diagram, table editor, import, backup and formatter are PostgreSQL only.
 - Saved queries and their folders can be renamed and deleted. Deleting a folder keeps its
   queries, in no folder.
 - SSH tunnels can sign in with the keys in `ssh-agent` or with a password, kept in the system

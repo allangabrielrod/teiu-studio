@@ -3,8 +3,8 @@ import { DatabaseSelect } from "./DatabaseSelect";
 import { Icon } from "./icons";
 import { modKey } from "./platform";
 import { screens } from "./screens";
-import { engineOf } from "./engines";
-import { useActive, useApp, useT } from "./store";
+import { engineOf, worksWith } from "./engines";
+import { useActive, useApp, useT, type ToolName } from "./store";
 import { version } from "../../package.json";
 import { Art } from "../theme/Art";
 
@@ -51,15 +51,20 @@ export function Rail() {
   const t = useT();
   const show = useApp((s) => s.show);
   const current = useApp((s) => (s.screen.name === "table" ? "workspace" : s.screen.name));
+  const engine = engineOf(useActive());
+  const unavailable = (name: ToolName) => {
+    if (!screens[name]) return t("Not available yet");
+    return worksWith(engine, name) ? null : t("Not available for {0} yet", engine.name);
+  };
   return (
     <nav className="rail" aria-label={t("Tools")}>
       {tools.map(([icon, name, label]) => (
         <button
           key={name}
           aria-label={t(label)}
-          title={screens[name] ? t(label) : `${t(label)} — ${t("Not available yet")}`}
+          title={unavailable(name) ? `${t(label)} — ${unavailable(name)}` : t(label)}
           aria-current={current === name ? "page" : undefined}
-          disabled={!screens[name]}
+          disabled={!!unavailable(name)}
           onClick={() => show({ name })}
           style={name === "settings" ? { marginTop: "auto" } : undefined}
         >

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { engineOf } from "../../app/engines";
 import { useActive, useApp, useT } from "../../app/store";
 import type { ExportFormat, ExportSource } from "../../ipc";
 import { canExport, resultWarnings, useExport } from "./export";
@@ -31,7 +32,10 @@ function ExportPanel() {
   });
   const phase = useExport((s) => s.phase);
   const [picked, setPicked] = useState<string | null>(null);
-  const [format, setFormat] = useState<ExportFormat>("csv");
+  const [chosen, setFormat] = useState<ExportFormat>("csv");
+  // SQL inserts are written with PostgreSQL's quoting.
+  const sqlInserts = engineOf(active).allTools;
+  const format = chosen === "sql" && !sqlInserts ? "csv" : chosen;
   const [columnNames, setColumnNames] = useState(true);
   const [guardFormulas, setGuardFormulas] = useState(true);
 
@@ -64,7 +68,7 @@ function ExportPanel() {
           <select value={format} onChange={(e) => setFormat(e.target.value as ExportFormat)}>
             <option value="csv">CSV</option>
             <option value="json">JSON</option>
-            <option value="sql">{t("SQL inserts")}</option>
+            {sqlInserts && <option value="sql">{t("SQL inserts")}</option>}
           </select>
         </label>
         <label className="check">
