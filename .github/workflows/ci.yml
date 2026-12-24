@@ -83,3 +83,13 @@ jobs:
           workspaces: src-tauri
       - run: npm ci
       - run: npm run tauri build -- --debug --no-bundle
+
+  # The one check the protected branches require, so renaming a job or a runner does not
+  # block pull requests. A skipped or cancelled job counts as a failure.
+  passed:
+    name: CI passed
+    if: always()
+    needs: [frontend, rust, build]
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.frontend.result }} ${{ needs.rust.result }} ${{ needs.build.result }}" = "success success success"
