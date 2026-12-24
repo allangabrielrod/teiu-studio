@@ -12,8 +12,9 @@ All notable changes are listed here. The format follows
   and SSH tunnel, an object browser, and a T-SQL editor with completion, `GO` batches, several
   result sets, cancel and query timeout; history, saved queries and CSV and JSON export.
   Read-only and production connections only run queries, and destructive statements are
-  confirmed. The table screens, import, planner, profiler and backup do not work with SQL
-  Server yet.
+  confirmed. Import, the planner, the profiler and backup do not work with SQL Server yet.
+- SQL Server tables: the structure with **Add column**, and the table editor, which reviews the
+  SQL before applying it in one transaction.
 - SQL Server: ER diagram with **Export PNG**, export of query results and tables as SQL
   inserts, and **Format**, which leaves a script unchanged when its meaning could change.
 - Import of CSV, JSON and SQL files into MySQL. A SQL script with statements that cannot be

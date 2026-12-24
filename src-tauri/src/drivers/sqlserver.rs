@@ -20,6 +20,8 @@ use mssql_tds::error::Error;
 use tokio::sync::{Mutex, watch};
 
 use super::postgres::{MAX_CELL_CHARS, ROWS_PER_EVENT, clip};
+use super::sqlserver_edit::{self, Shapes};
+use super::sqlserver_structure;
 use super::sqlserver_value::text;
 use super::{
     Change, ColumnDefinition, ColumnType, DbError, Engine, ErrorKind, EventSink, Node, NodeRef,
@@ -44,7 +46,7 @@ mod code {
 }
 
 /// Turns a driver error into the app's error. None of them carries the password.
-fn db_error(error: Error) -> DbError {
+pub(super) fn db_error(error: Error) -> DbError {
     match error {
         Error::SqlServerError { diagnostics } => {
             let mut lines = diagnostics.errors.iter().map(|e| {
@@ -107,14 +109,17 @@ fn connection_hint(error: &Error) -> &'static str {
 }
 
 /// A connection, with the local port that carries it through the tunnel.
-struct Link {
+pub(super) struct Link {
     client: TdsClient,
     _forward: Option<Forward>,
 }
 
 impl Link {
     /// Runs one request and reads all it returns, as text.
-    async fn rows(&mut self, sql: &str) -> std::result::Result<Vec<Vec<Option<String>>>, Error> {
+    pub(super) async fn rows(
+        &mut self,
+        sql: &str,
+    ) -> std::result::Result<Vec<Vec<Option<String>>>, Error> {
         let mut rows = Vec::new();
         let result = async {
             let mut result = self.client.execute(sql.to_owned(), ()).await?;
@@ -137,7 +142,7 @@ impl Link {
         Ok(rows)
     }
 
-    async fn run(&mut self, sql: &str) -> Result<()> {
+    pub(super) async fn run(&mut self, sql: &str) -> Result<()> {
         self.rows(sql).await.map(drop).map_err(db_error)
     }
 
@@ -199,7 +204,7 @@ struct Server {
 }
 
 impl Server {
-    async fn open(&self, database: &str) -> Result<Link> {
+    pub(super) async fn open(&self, database: &str) -> Result<Link> {
         let profile = &self.profile;
         let (host, instance) = instance_of(&profile.host);
         let forward = match &self.tunnel {
@@ -440,6 +445,8 @@ pub struct SqlServerSession {
     cancel_asked: AtomicBool,
     /// Browsing never waits on the editor. Opened when first needed.
     catalog: Mutex<Option<Link>>,
+    /// The tables the editor loaded.
+    shapes: Shapes,
 }
 
 fn locked<T>(mutex: &StdMutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -472,6 +479,7 @@ impl SqlServerSession {
             timeout: Default::default(),
             cancel_asked: Default::default(),
             catalog: Default::default(),
+            shapes: Default::default(),
         })
     }
 
@@ -493,6 +501,16 @@ impl SqlServerSession {
             .filter_map(|row| row.into_iter().next().flatten())
             .map(|label| leaf(label, icon, parent))
             .collect())
+    }
+
+    fn check_writable(&self) -> Result<()> {
+        if self.writable.load(Ordering::SeqCst) {
+            return Ok(());
+        }
+        Err(DbError::new(
+            ErrorKind::ReadOnly,
+            "This connection is read-only",
+        ))
     }
 
     /// Reads the `select` columns of every row, on a connection of its own.
@@ -951,37 +969,50 @@ impl Session for SqlServerSession {
         Ok(tables)
     }
 
-    async fn table_rows(&self, _: &TableRef, _: &str, _: usize) -> Result<TableData> {
-        Err(unavailable())
+    async fn table_rows(&self, table: &TableRef, filter: &str, limit: usize) -> Result<TableData> {
+        let mut link = self.server.open(&table.database).await?;
+        let (data, shape) = sqlserver_edit::read(&mut link, table, filter, limit).await?;
+        self.shapes.remember(table, shape);
+        Ok(data)
     }
 
-    fn change_statements(&self, _: &TableRef, _: &[Change]) -> Result<Vec<String>> {
-        Err(unavailable())
+    fn change_statements(&self, table: &TableRef, changes: &[Change]) -> Result<Vec<String>> {
+        sqlserver_edit::statements(&self.shapes.review(table)?, table, changes)
     }
 
-    async fn apply_changes(&self, _: &TableRef, _: &[Change], _: ScriptSink<'_>) -> Result<()> {
-        Err(unavailable())
+    async fn apply_changes(
+        &self,
+        table: &TableRef,
+        changes: &[Change],
+        sent: ScriptSink<'_>,
+    ) -> Result<()> {
+        self.check_writable()?;
+        let shape = self.shapes.reviewed(table)?;
+        let mut link = self.server.open(&table.database).await?;
+        sqlserver_edit::apply(&mut link, table, &shape, changes, sent).await
     }
 
-    async fn table_structure(&self, _: &TableRef) -> Result<TableStructure> {
-        Err(unavailable())
+    async fn table_structure(&self, table: &TableRef) -> Result<TableStructure> {
+        sqlserver_structure::read(self, table).await
     }
 
     async fn schema_diagram(&self, database: &str, schema: &str) -> Result<SchemaDiagram> {
         sqlserver_diagram::read(self, database, schema).await
     }
 
-    fn add_column_statement(&self, _: &TableRef, _: &ColumnDefinition) -> Result<String> {
-        Err(unavailable())
+    fn add_column_statement(&self, table: &TableRef, column: &ColumnDefinition) -> Result<String> {
+        sqlserver_structure::add_column(table, column)
     }
 
     async fn add_column(
         &self,
-        _: &TableRef,
-        _: &ColumnDefinition,
-        _: ScriptSink<'_>,
+        table: &TableRef,
+        column: &ColumnDefinition,
+        sent: ScriptSink<'_>,
     ) -> Result<()> {
-        Err(unavailable())
+        self.check_writable()?;
+        let mut link = self.server.open(&table.database).await?;
+        sqlserver_structure::run(&mut link, table, column, sent).await
     }
 
     async fn read_table(
