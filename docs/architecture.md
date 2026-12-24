@@ -1,0 +1,155 @@
+# Architecture
+
+```
+React (src/)  ──invoke──▶  commands.rs  ──▶  Session trait  ──▶  PostgreSQL
+              ◀─Channel──                    (drivers/)
+                           store.rs  ──▶  connections.json + system password store
+                           ssh.rs    ──▶  tunnel and host key verification
+                           history.rs ─▶  history.json (passwords removed by redact.rs)
+                           saved.rs ───▶  saved_queries.json, saved_folders.json
+                           guard.rs  ──▶  destructive statement detection
+                           export.rs ──▶  CSV, JSON and SQL files
+                           import.rs ◀──  CSV, JSON and SQL files
+                           backup.rs ──▶  pg_dump and pg_restore, backups.json
+```
+
+The interface never talks to a database and never receives a stored password.
+
+## Frontend
+
+| Path | Role |
+|---|---|
+| `src/ipc` | the only calls to Rust, and their types |
+| `src/app/store.ts` | application state (Zustand) |
+| `src/features/connections` | welcome, connection form, delete dialog |
+| `src/features/home` | home screen, from local data only; time of last use of connections |
+| `src/features/tree` | object browser, loaded one level at a time; remembers open nodes and picked databases |
+| `src/features/editor` | tabs and the CodeMirror editor |
+| `src/features/settings` | settings screen and locally stored preferences |
+| `src/features/results` | run state, virtualized grid, confirmation |
+| `src/features/plan` | query planner: plan steps and index suggestion |
+| `src/features/profiler` | profiler screen and Profile tab: figures from statistics snapshots |
+| `src/features/history` | history screen and History tab |
+| `src/features/saved` | saved queries screen, preview and save dialog |
+| `src/features/diagram` | ER diagram: layout, screen and PNG drawing |
+| `src/features/backup` | backup and restore screen |
+| `src/features/table` | table editor: loaded rows, pending edits and review |
+| `src/theme` | CSS variables generated from `tokens.json` |
+| `src/i18n` | translations keyed by the English text |
+
+## Backend
+
+`Session` in `src-tauri/src/drivers/mod.rs` is what an engine implements. There is one live
+session per connection; picking another database replaces it, only if the new one opens.
+
+The PostgreSQL session keeps:
+
+- **one query client** for the editor, so transactions and settings last between runs;
+- **one catalog client per database**, so browsing does not wait for a running query.
+
+The table editor opens a new session for each read and each apply, so it never joins a
+transaction left open in the editor. Adding a column in the structure view does the same;
+reading the structure uses the catalog client.
+
+## Running a query
+
+1. `run_query` analyzes the script. If it destroys data and was not confirmed, it returns
+   `needsConfirmation` and runs nothing.
+2. The script is sent with the simple query protocol, so every value arrives as text.
+3. Columns and rows go to the interface in blocks through a Tauri channel.
+4. Rows past the limit are read and discarded. Cancelling instead would roll back writes.
+5. The run is recorded in the history. `json_file.rs` reads and writes such local lists.
+6. `cancel_query` uses a PostgreSQL cancel token, which works while the client is busy.
+
+The query timeout is a `statement_timeout` set on the query client only while it is outside a
+transaction, which `pg_stat_activity` tells from a catalog client. The same check keeps
+`disconnect_if_idle` from closing a session with an open transaction; `src/app/idle.ts`
+decides when to ask.
+
+A lost query client is not reopened silently, because an open transaction would be lost
+without the user knowing.
+
+## Explaining a query
+
+`explain_query` executes the statement through `EXPLAIN ANALYZE`, so it shares the
+confirmation of `run_query`. It refuses a script with more than one statement and, unlike
+Run, prepares the statement: the server then accepts a single command, even if the parser
+here and the server's disagree. The statement runs in a transaction, or a savepoint inside
+the user's own, that is always rolled back. The plan reaches the interface as PostgreSQL's JSON.
+
+## Profiling
+
+`profile_snapshot` reads the cumulative counters of `pg_stat_statements` on the catalog client,
+leaving out its own statements. The interface derives per-minute figures from the difference
+between two snapshots, and a recorded session is the difference between the ones taken at
+Record and at Stop.
+
+## Exporting
+
+`export_data` opens the save dialog itself, so the interface never chooses a path. Rows of a
+query result come from the interface. A table is read by `read_table` on a session of its
+own, inside `BEGIN READ ONLY`. The file is written under a temporary name and renamed when
+complete.
+
+`export_diagram` does the same for the ER diagram: the interface draws the PNG on a canvas and
+sends its bytes, and Rust asks where to write them.
+
+## Importing
+
+The interface never names a path: `choose_import_file` opens the dialog, and dropped files are
+handled by the window event in `lib.rs`. Both give the interface a token and the file name.
+`import.rs` reads the file into rows or statements, and `Session::import` runs them in one
+transaction on a session of its own, which refuses to start on a session that cannot write.
+
+Each statement of a script is sent with the extended protocol, which accepts one command, so
+a script cannot slip a `COMMIT` past the splitter in `import.rs`. Destructive statements are
+found by `guard.rs`; the text that was confirmed is the text that runs.
+
+## Backup and restore
+
+`backup.rs` runs the user's `pg_dump` and `pg_restore` without a shell. Archives go through
+their standard output and input, so the tools get no file paths and an encrypted backup is
+never on disk in the clear. The database password is given in `PGPASSWORD`, which only the
+same user can read, unlike arguments; a password file would put it on disk. Inherited `PG*`
+variables are removed, so they cannot redirect the connection.
+
+The tools connect on their own, not through the app's session, so `restore` checks that the
+session can write and that a replacement was confirmed.
+
+Schedules are kept in `backup_schedules.json`. The interface checks every minute whether one
+is due, since it knows the local time, and asks `run_scheduled_backup`, which opens a session
+of its own with the stored password. Retention happens in `backup/schedule.rs` and removes
+only files that `backups.json` lists as scheduled and whose size is still the one written.
+
+`cargo test` runs the tools of the sample database's container through `dev/pg-tools`, so no
+client has to be installed and its version matches the server.
+
+## Safety limits
+
+`guard.rs` warns about mistakes: it cannot see inside functions or `DO` blocks. A read-only
+session runs each script between `BEGIN READ ONLY; SELECT 1` and `COMMIT`: after that query
+the server refuses to make the transaction writable, and the script's own transaction
+commands are refused before it is sent. Only the database user's permissions are a real
+guarantee.
+
+## TLS
+
+`Prefer` and `Require` encrypt without checking the certificate, as libpq does.
+`Verify full` checks it with the operating system's trust store.
+
+## SSH tunnel
+
+`ssh.rs` opens one SSH connection per session. Every database connection, including the one
+that cancels a query, is a `direct-tcpip` channel handed to the driver as its socket, so no
+local port is opened. TLS still checks the certificate against the database's host name. The
+tunnel closes when the session is dropped. `pg_dump` and `pg_restore` cannot use these
+channels, so backup and restore refuse tunneled connections.
+
+## Adding an engine
+
+1. Implement `Session` in `src-tauri/src/drivers/`.
+2. Add the engine to the profile and choose the implementation in `commands.rs`, which today
+   creates `PgSession` directly.
+3. Review `guard.rs`, which parses the PostgreSQL dialect.
+4. Enable the engine in `ConnectionForm.tsx` and the editor dialect in `SqlEditor.tsx`.
+5. Add tests against a real server in `dev/docker-compose.yml`.

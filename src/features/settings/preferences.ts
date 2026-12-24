@@ -1,0 +1,63 @@
+/**
+ * Editor, safety and backup preferences, kept on this computer. A control in Settings stays
+ * disabled until the feature behind it works. The confirmation of destructive statements, the
+ * read-only default of production and the review of table edits are not preferences, and
+ * neither are a backup's verification and its schedule, which each connection has its own.
+ */
+import { create } from "zustand";
+
+const KEY = "teiu-preferences";
+
+export interface Preferences {
+  fontSize: number;
+  tabWidth: number;
+  autocomplete: boolean;
+  uppercaseKeywords: boolean;
+  wrapLines: boolean;
+  /** Rows kept from each result of a query. The SQL is never changed. */
+  rowLimit: number;
+  /** In seconds; `null` is off. */
+  queryTimeout: number | null;
+  /** In minutes; `null` is never. */
+  idleDisconnect: number | null;
+  /** For a new schedule; `null` keeps all. */
+  backupsToKeep: number | null;
+  compressBackups: boolean;
+  encryptBackups: boolean;
+}
+
+export const defaults: Preferences = {
+  fontSize: 13,
+  tabWidth: 2,
+  autocomplete: true,
+  uppercaseKeywords: true,
+  wrapLines: false,
+  rowLimit: 1000,
+  queryTimeout: 30,
+  idleDisconnect: 30,
+  backupsToKeep: 7,
+  compressBackups: true,
+  encryptBackups: false,
+};
+
+function load(): Preferences {
+  try {
+    return { ...defaults, ...JSON.parse(localStorage.getItem(KEY) ?? "{}") };
+  } catch {
+    return defaults;
+  }
+}
+
+interface State {
+  values: Preferences;
+  set<K extends keyof Preferences>(key: K, value: Preferences[K]): void;
+}
+
+export const usePreferences = create<State>()((set, get) => ({
+  values: load(),
+  set(key, value) {
+    const values = { ...get().values, [key]: value };
+    localStorage.setItem(KEY, JSON.stringify(values));
+    set({ values });
+  },
+}));

@@ -1,0 +1,19 @@
+# Development database for teiu studio. Local test credentials only.
+name: teiu-studio-dev
+services:
+  postgres:
+    image: postgres:17-alpine
+    # The profiler reads this library's statistics.
+    command: ["postgres", "-c", "shared_preload_libraries=pg_stat_statements"]
+    environment:
+      POSTGRES_USER: teiu
+      POSTGRES_PASSWORD: teiu
+      POSTGRES_DB: shop_dev
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - ./seed.sql:/docker-entrypoint-initdb.d/seed.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "teiu", "-d", "shop_dev"]
+      interval: 2s
+      retries: 30

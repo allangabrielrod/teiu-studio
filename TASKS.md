@@ -1,0 +1,88 @@
+# Tasks
+
+Progress of Teiú Studio. `[x]` done, `[ ]` to do.
+
+## Phase 1 — PostgreSQL vertical slice
+
+- [x] Tauri 2 + React + Rust project, themes and translations from the design system
+- [x] Saved connections, passwords in the system password store
+- [x] Object browser and database selector
+- [x] SQL editor with completion, run and cancel
+- [x] Result grid limited to 1,000 rows
+- [x] Confirmation of destructive statements, read-only production
+- [x] Sample database and tests
+
+## Project setup
+
+- [x] CI workflow
+- [ ] First green CI run on GitHub
+- [x] Contributor and architecture docs, changelog, license
+- [ ] Make `development` or `master` with the app the default branch on GitHub
+
+## To verify
+
+- [ ] `⌘K` / `Ctrl K` and focus in the native window
+- [ ] The home screen in the native window
+- [ ] The export save dialog, and exporting and cancelling from the native window
+- [ ] The import file dialog, file drop, and cancelling from the native window
+- [ ] Backup and restore in the native window: folder and file dialogs, and finding the client
+  tools when the app is opened from the Finder
+- [ ] A scheduled backup firing in the native window, with the password read from the system
+  store while the app is in the background
+- [ ] Native window on macOS, including the position of the window buttons
+- [ ] TLS connections (`Require` and `Verify full`) against a server with TLS
+- [ ] SSH tunnel on Windows and Linux
+- [ ] The app running on Windows and Linux
+- [ ] The themed icon in the macOS dock, the Windows taskbar and Linux desktops
+
+## Phase 2 — Remaining screens (PostgreSQL)
+
+- [x] Saved queries
+- [x] Query history
+- [x] Table editor
+- [x] Table structure
+- [x] Query planner
+- [x] Profiler
+- [x] ER diagram
+- [x] Export to CSV, JSON and SQL inserts
+- [x] Import from CSV, JSON and SQL files
+- [x] Backup and restore: manual, scheduled, retention and verification
+- [x] Search (`⌘K` / `Ctrl K`)
+- [x] Home screen (`WelcomeBack`)
+- [x] Settings screen: themes, language, shortcuts and about
+- [x] Editor preferences
+- [x] App icon that follows the theme, and full-tile icon on Windows and Linux
+- [x] Safety preferences: query timeout and idle disconnect; the guards are locked on
+- [x] Backup preferences
+- [x] Format query
+- [x] Workspace gaps: column types in suggestions, connection hint, new tab shortcut
+- [x] Object browser remembers open nodes and the last database of each connection
+- [x] SSH tunnel for connections
+
+## Phase 3 — More engines
+
+- [ ] MySQL
+- [ ] SQL Server (check the state of the Rust drivers first)
+- [ ] Oracle (check the state of the Rust drivers first)
+- [ ] MongoDB, Redis, Cassandra
+
+## Phase 4 — AI access
+
+- [ ] MCP server with per-assistant, per-database permissions
+
+## Tests
+
+- [x] Rewrite the existing tests to follow the testing rules in AGENTS.md
+
+## Release
+
+- [x] Release workflow on version tags, creating a draft GitHub release
+- [x] x64 and ARM64 builds for macOS, Linux and Windows, built by the release workflow
+- [ ] Cover the same targets in the CI build
+- [x] Decide on code signing for macOS and Windows: 0.1.0 has no certificate (macOS ad-hoc)
+
+## Ideas and debts
+
+- [ ] Backup and restore through an SSH tunnel (needs a local forward for `pg_dump`)
+- [ ] SSH tunnel: `ssh-agent`, password sign-in, host certificates and a file picker for the key
+- [ ] Split the frontend bundle
