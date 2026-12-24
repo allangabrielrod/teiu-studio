@@ -9,6 +9,8 @@ All notable changes are listed here. The format follows
 ### Fixed
 
 - The mascot keeps animating when the system pauses animated images.
+- **Into table** of an import no longer lists views and materialized views.
+- **Open backups** is also offered after a destructive statement that returns rows.
 
 ## [0.1.0] - 2026-12-23
 

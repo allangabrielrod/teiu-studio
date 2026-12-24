@@ -58,6 +58,7 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [x] Workspace gaps: column types in suggestions, connection hint, new tab shortcut
 - [x] Object browser remembers open nodes and the last database of each connection
 - [x] SSH tunnel for connections
+- [x] Import lists only tables; **Open backups** after destructive statements that return rows
 
 ## Phase 3 — More engines
 

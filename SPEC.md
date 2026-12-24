@@ -427,6 +427,7 @@ as the **Diagram** view of a table, which points that table out.
 **Done**, not yet tried in the native window.
 
 - **Import** CSV, JSON or SQL into a table, by drag and drop or **Choose file**.
+  - **Into table** lists tables, not views or materialized views.
   - Choosing or dropping a file only picks it; **Import file** starts. UTF-8, up to 100 MB.
   - It runs in one transaction on a session of its own: an error or **Cancel** keeps nothing.
   - CSV: comma separated, the first line names the columns, an empty field is `NULL` and `""`
@@ -489,7 +490,8 @@ File drop uses Tauri's drag-and-drop event, not HTML5 drop.
   - Replacing drops what the backup holds and creates it again. Objects created after the
     backup are kept, and if one of them depends on a replaced object, nothing changes. A
     data-only backup adds its rows.
-- After a confirmed destructive statement, the result offers **Open backups**.
+- After a confirmed destructive statement, the result offers **Open backups**, also when the
+  statement returns rows.
 
 ### Command search (`Search`)
 

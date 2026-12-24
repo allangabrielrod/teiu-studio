@@ -98,20 +98,36 @@ function Body({ run }: { run: Run | undefined }) {
         return (
           <div className="state" role="status">
             <b>{t("{0} rows affected", run.affected)}</b>
-            {run.destructive && (
-              <>
-                <span className="mu">{t("Restore from a backup if this was a mistake.")}</span>
-                <button className="btn" onClick={() => useApp.getState().show({ name: "backup" })}>{t("Open backups")}</button>
-              </>
-            )}
+            {run.destructive && <BackupOffer />}
           </div>
         );
       }
       if (run.rows.length === 0) {
-        return <div className="state"><b>{t("0 rows")}</b><span className="mu">{t("The query ran, and no rows matched.")}</span></div>;
+        return (
+          <div className="state">
+            <b>{t("0 rows")}</b>
+            <span className="mu">{t("The query ran, and no rows matched.")}</span>
+            {run.destructive && <BackupOffer />}
+          </div>
+        );
       }
-      return <Grid columns={run.columns} rows={run.rows} />;
+      return (
+        <>
+          {run.destructive && <div className="bar"><BackupOffer /></div>}
+          <Grid columns={run.columns} rows={run.rows} />
+        </>
+      );
   }
+}
+
+function BackupOffer() {
+  const t = useT();
+  return (
+    <>
+      <span className="mu">{t("Restore from a backup if this was a mistake.")}</span>
+      <button className="btn" onClick={() => useApp.getState().show({ name: "backup" })}>{t("Open backups")}</button>
+    </>
+  );
 }
 
 export function Waiting({ label, children }: { label: string; children?: React.ReactNode }) {
