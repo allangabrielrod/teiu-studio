@@ -105,6 +105,6 @@ describe("Settings", () => {
     const html = render("about");
 
     // Assert
-    expect(html).not.toMatch(/MySQL|SQL Server|Oracle|MongoDB|Redis|Cassandra/);
+    expect(html).not.toMatch(/SQL Server|Oracle|MongoDB|Redis|Cassandra/);
   });
 });

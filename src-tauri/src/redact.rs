@@ -3,8 +3,10 @@
 //! loses its literals too. It cannot recognize a secret in a statement that names
 //! none of the usual words for one.
 
-use sqlparser::dialect::PostgreSqlDialect;
+use sqlparser::dialect::{Dialect, MySqlDialect, PostgreSqlDialect};
 use sqlparser::tokenizer::{Token, Tokenizer, Whitespace};
+
+use crate::drivers::Engine;
 
 /// Left unquoted on purpose: a masked statement is a syntax error if run again,
 /// so it can never set a password to the placeholder.
@@ -13,7 +15,9 @@ const MASK: &str = "<redacted>";
 fn mentions_secret(text: &str) -> bool {
     let text = text.to_ascii_lowercase();
     // The last test is a connection URI, which may carry `user:password@`.
-    const NAMES: [&str; 9] = [
+    // The last name is MySQL's `IDENTIFIED BY 'password'`.
+    const NAMES: [&str; 10] = [
+        "identified",
         "password",
         "passwd",
         "passphrase",
@@ -28,7 +32,11 @@ fn mentions_secret(text: &str) -> bool {
 }
 
 fn is_literal(token: &Token) -> bool {
-    matches!(token, Token::DollarQuotedString(_)) || token.to_string().ends_with('\'')
+    // Only MySQL's dialect reads `"…"` as a string; for PostgreSQL it is a name.
+    matches!(
+        token,
+        Token::DollarQuotedString(_) | Token::DoubleQuotedString(_)
+    ) || token.to_string().ends_with('\'')
 }
 
 fn is_comment(token: &Token) -> bool {
@@ -38,17 +46,22 @@ fn is_comment(token: &Token) -> bool {
     )
 }
 
+/// As [`redact_for`], for a PostgreSQL script.
+pub fn redact(sql: &str) -> String {
+    redact_for(Engine::Postgres, sql)
+}
+
 /// `sql` as it may be stored: in each statement that mentions a password, every
 /// string literal is masked and comments are dropped.
-pub fn redact(sql: &str) -> String {
+pub fn redact_for(engine: Engine, sql: &str) -> String {
     if !mentions_secret(sql) {
         return sql.to_owned();
     }
-    let dialect = PostgreSqlDialect {};
-    let Ok(tokens) = Tokenizer::new(&dialect, sql)
-        .with_unescape(false)
-        .tokenize()
-    else {
+    let dialect: &dyn Dialect = match engine {
+        Engine::Mysql => &MySqlDialect {},
+        _ => &PostgreSqlDialect {},
+    };
+    let Ok(tokens) = Tokenizer::new(dialect, sql).with_unescape(false).tokenize() else {
         return MASK.to_owned();
     };
     tokens
@@ -178,5 +191,41 @@ mod tests {
 
         // Assert
         assert_eq!(stored, "INSERT INTO keys (api_key) VALUES (<redacted>)");
+    }
+
+    #[test]
+    fn masks_a_mysql_password_set_by_identified_by() {
+        // Act
+        let stored = redact_for(Engine::Mysql, "CREATE USER ana IDENTIFIED BY 'hunter2'");
+
+        // Assert
+        assert!(!stored.contains("hunter2"), "{stored}");
+    }
+
+    #[test]
+    fn masks_a_double_quoted_mysql_password() {
+        // Act
+        let stored = redact_for(Engine::Mysql, r#"ALTER USER ana IDENTIFIED BY "hunter2""#);
+
+        // Assert
+        assert!(!stored.contains("hunter2"), "{stored}");
+    }
+
+    #[test]
+    fn masks_a_mysql_password_with_an_escaped_quote() {
+        // Act
+        let stored = redact_for(Engine::Mysql, r"SET PASSWORD = 'x\'hunter2'");
+
+        // Assert
+        assert!(!stored.contains("hunter2"), "{stored}");
+    }
+
+    #[test]
+    fn drops_a_mysql_hash_comment_that_mentions_a_password() {
+        // Act
+        let stored = redact_for(Engine::Mysql, "SELECT 1 # password: hunter2");
+
+        // Assert
+        assert!(!stored.contains("hunter2"), "{stored}");
     }
 }

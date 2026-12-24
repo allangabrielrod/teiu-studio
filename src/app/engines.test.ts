@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Profile } from "../ipc";
-import { engineOf, engines, switchEngine } from "./engines";
+import { engineOf, engines, switchEngine, worksWith } from "./engines";
 
 const mysql = engines.find((e) => e.id === "mysql")!;
 const redis = engines.find((e) => e.id === "redis")!;
@@ -47,5 +47,23 @@ describe("switchEngine", () => {
 
     // Assert
     expect(next.profile.ssl).toBe("off");
+  });
+});
+
+describe("worksWith", () => {
+  it("keeps the planner from MySQL", () => {
+    // Act
+    const works = worksWith(mysql, "plan");
+
+    // Assert
+    expect(works).toBe(false);
+  });
+
+  it("lets MySQL use the history", () => {
+    // Act
+    const works = worksWith(mysql, "history");
+
+    // Assert
+    expect(works).toBe(true);
   });
 });

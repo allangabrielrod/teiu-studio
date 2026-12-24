@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { engineOf } from "../../app/engines";
 import { useActive, useApp, useT } from "../../app/store";
 import { api, type ImportTarget } from "../../ipc";
 import { ConfirmDialog } from "../results/ConfirmDialog";
@@ -27,6 +28,7 @@ export function ImportPanel() {
   const script = file?.format === "sql";
   const locked = !!active && active.environment === "production" && !writable;
   const blocked = !!active && (active.readOnly || locked);
+  const engine = engineOf(active);
 
   const target = (): ImportTarget | null => {
     if (script) return null;
@@ -38,6 +40,7 @@ export function ImportPanel() {
     <section className="panel" style={{ flex: 1 }} aria-label={t("Import")}>
       <div className="bar"><b>{t("Import")}</b></div>
       <div style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
+        {!engine.allTools && <span className="mu">{t("Import does not work with {0} yet.", engine.name)}</span>}
         <div className="drop">{file ? <b>{file.name}</b> : t("Drop a CSV, JSON or SQL file here")}</div>
         <label className="field">
           {t("Into table")}
@@ -46,15 +49,15 @@ export function ImportPanel() {
           </select>
         </label>
         {script && <span className="mu">{t("A SQL file names its own tables.")}</span>}
-        <button className="btn" style={{ justifyContent: "center" }} disabled={!connected || running} onClick={() => void choose()}>
+        <button className="btn" style={{ justifyContent: "center" }} disabled={!connected || running || !engine.allTools} onClick={() => void choose()}>
           {t("Choose file")}
         </button>
-        {blocked && (
+        {blocked && engine.allTools && (
           <span className="mu">
             {active.readOnly ? t("This connection is read-only") : t("Read-only until you enable writing.")}
           </span>
         )}
-        {locked && !active.readOnly && connected && (
+        {locked && !active.readOnly && connected && engine.allTools && (
           <button className="btn" style={{ justifyContent: "center" }} onClick={() => void useApp.getState().setWritable(true)}>
             {t("Enable writing")}
           </button>
@@ -62,7 +65,7 @@ export function ImportPanel() {
         <button
           className="btn pri"
           style={{ justifyContent: "center" }}
-          disabled={!file || !connected || blocked || running || (!script && !value)}
+          disabled={!file || !connected || blocked || running || (!script && !value) || !engine.allTools}
           onClick={() => void start(active!.id, target())}
         >
           {t("Import file")}

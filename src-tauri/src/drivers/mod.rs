@@ -1,6 +1,6 @@
 //! Contract every database engine implements, and where an engine's driver is chosen.
-//! Only PostgreSQL has one today.
 
+pub mod mysql;
 pub mod postgres;
 mod postgres_diagram;
 mod postgres_edit;
@@ -54,6 +54,9 @@ pub async fn connect(
     match profile.engine {
         Engine::Postgres => Ok(Arc::new(
             postgres::PgSession::connect_with(profile, password, ssh).await?,
+        )),
+        Engine::Mysql => Ok(Arc::new(
+            mysql::MySqlSession::connect_with(profile, password, ssh).await?,
         )),
         engine => Err(DbError::other("{0} is not supported yet").arg(engine.name())),
     }
@@ -543,10 +546,10 @@ mod tests {
     #[tokio::test]
     async fn refuses_to_connect_an_engine_without_a_driver() {
         // Act
-        let result = connect(profile("mysql"), String::new(), &SshAccess::default()).await;
+        let result = connect(profile("oracle"), String::new(), &SshAccess::default()).await;
 
         // Assert
         let error = result.err().unwrap();
-        assert_eq!(error.values.args, ["MySQL"]);
+        assert_eq!(error.values.args, ["Oracle"]);
     }
 }

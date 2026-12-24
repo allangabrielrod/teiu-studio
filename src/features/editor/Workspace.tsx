@@ -41,8 +41,8 @@ export function Workspace() {
             <button className="addtab" aria-label={t("New query tab")} title={`${t("New query")} (${modKey}T)`} onClick={newTab}>+</button>
           </div>
           <button className="btn sp" title={`${t("Save query")} (${modKey}S)`} aria-label={t("Save")} onClick={() => askSave(true)}><Icon name="bookmark" size={14} /></button>
-          <button className="btn" disabled={!active} title={`${t("Explain query")} (${modKey}E)`} aria-label={t("Explain query")} onClick={() => show({ name: "plan" })}><Icon name="plan" size={14} /></button>
-          <button className="btn" title={t("Format query")} disabled={engineOf(active).id !== "postgres"} onClick={() => view.current && formatEditor(view.current)}>{t("Format")}</button>
+          <button className="btn" disabled={!active || !engineOf(active).allTools} title={`${t("Explain query")} (${modKey}E)`} aria-label={t("Explain query")} onClick={() => show({ name: "plan" })}><Icon name="plan" size={14} /></button>
+          <button className="btn" title={t("Format query")} disabled={!engineOf(active).allTools} onClick={() => view.current && formatEditor(view.current)}>{t("Format")}</button>
           <button className="btn pri" disabled={!connected} onClick={() => view.current && void run(textToRun(view.current))}>
             <Icon name="run" size={14} />
             {t("Run")}

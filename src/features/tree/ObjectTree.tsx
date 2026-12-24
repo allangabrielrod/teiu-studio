@@ -111,7 +111,9 @@ function Item({ connectionId, item, depth }: { connectionId: string; item: TreeN
   const toggle = () => item.expandable && setExpanded(!expanded);
   const openTable = useApp((s) => s.openTable);
   const { kind, database, schema, name } = item.node;
-  const table = !item.dir && kind === "table" ? { connectionId, database: database!, schema: schema!, name: name! } : null;
+  // Elsewhere a table only opens in the tree: the table editor is PostgreSQL's.
+  const editable = useApp((s) => engineOf(s.connections.find((c) => c.id === connectionId)).allTools);
+  const table = editable && !item.dir && kind === "table" ? { connectionId, database: database!, schema: schema!, name: name! } : null;
   const shown = useApp(
     (s) => !!table && s.screen.name === "table" && tableKey(s.screen.table) === tableKey(table),
   );

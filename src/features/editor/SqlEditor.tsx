@@ -6,7 +6,8 @@ import { Compartment, EditorState, Prec } from "@codemirror/state";
 import { drawSelection, EditorView, highlightSpecialChars, keymap, lineNumbers } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 import { useEffect, useRef } from "react";
-import { useActive, useApp } from "../../app/store";
+import { useActive, useApp, useDatabaseName } from "../../app/store";
+import { engineOf } from "../../app/engines";
 import { translate, type Language } from "../../i18n";
 import type { TableColumns, Engine } from "../../ipc";
 import { usePreferences, type Preferences } from "../settings/preferences";
@@ -31,29 +32,35 @@ const preferences = (values: Preferences) => [editorSettings(values), autocomple
  */
 const states = new Map<number, EditorState>();
 
-/** Inserted quoted when PostgreSQL would otherwise read another name. */
-function nameSuggestion(label: string, type: string, detail: string): Completion {
+/** Inserted quoted when the server would otherwise read another name. */
+function nameSuggestion(label: string, type: string, detail: string, mysql: boolean): Completion {
   const option = { label, type, detail };
-  return /^[a-z_][a-z_\d]*$/.test(label) ? option : { ...option, apply: `"${label.replace(/"/g, '""')}"` };
+  // MySQL keeps the case of a name, PostgreSQL folds an unquoted one.
+  const plain = mysql ? /^[A-Za-z_][\w$]*$/ : /^[a-z_][a-z_\d]*$/;
+  const quote = mysql ? "`" : '"';
+  return plain.test(label) ? option : { ...option, apply: `${quote}${label.split(quote).join(quote + quote)}${quote}` };
 }
 
 /** lang-sql reads an unescaped dot in a name as a separator. */
 const namespaceKey = (name: string) => name.replace(/\./g, "\\.");
 
-export function sqlSupport(tables: TableColumns[], locale: Language = "en-US", engine: Engine = "postgres") {
+/** `database` is the one a MySQL script runs on; PostgreSQL's default is the `public` schema. */
+export function sqlSupport(tables: TableColumns[], locale: Language = "en-US", engine: Engine = "postgres", database = "") {
+  const mysql = engine === "mysql";
+  const defaultSchema = mysql ? database : "public";
   const namespace = (name: string, detail: string, children: SQLNamespace) =>
-    [namespaceKey(name), { self: nameSuggestion(name, "type", translate(locale, detail)), children }] as const;
+    [namespaceKey(name), { self: nameSuggestion(name, "type", translate(locale, detail), mysql), children }] as const;
   // lang-sql always suggests the default schema, so it is described even when it has no tables.
-  const schemas = new Set(["public", ...tables.map((t) => t.schema)]);
+  const schemas = new Set([defaultSchema, ...tables.map((t) => t.schema)].filter(Boolean));
   const schema = Object.fromEntries([...schemas].map((name) => {
     const relations = tables.filter((t) => t.schema === name).map((t) =>
-      namespace(t.table, t.view ? "View" : "Table", t.columns.map((c) => nameSuggestion(c.name, "property", c.dataType))));
+      namespace(t.table, t.view ? "View" : "Table", t.columns.map((c) => nameSuggestion(c.name, "property", c.dataType, mysql))));
     return namespace(name, "Schema", Object.fromEntries(relations));
   }));
   return sql({
-    dialect: engine === "mysql" ? MySQL : PostgreSQL,
+    dialect: mysql ? MySQL : PostgreSQL,
     schema,
-    defaultSchema: "public",
+    defaultSchema: defaultSchema || undefined,
     upperCaseKeywords: true,
     // The boost is lang-sql's own: names come before keywords.
     keywordCompletion: (label, type) => ({ label, type, detail: translate(locale, "Keyword"), boost: -1 }),
@@ -71,6 +78,7 @@ export function SqlEditor({ tables, viewRef }: { tables: TableColumns[]; viewRef
   const values = usePreferences((s) => s.values);
   const locale = useApp((s) => s.language);
   const engine = useActive()?.engine;
+  const database = useDatabaseName();
   const host = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -84,7 +92,11 @@ export function SqlEditor({ tables, viewRef }: { tables: TableColumns[]; viewRef
         extensions: [
           Prec.highest(keymap.of([
             { key: "Mod-Enter", run: (view) => { void useApp.getState().run(textToRun(view)); return true; } },
-            formatKey,
+            // The formatter reads PostgreSQL only.
+            { ...formatKey, run: (view) => {
+              const { connections, activeId } = useApp.getState();
+              return !engineOf(connections.find((c) => c.id === activeId)).allTools || formatKey.run(view);
+            } },
           ])),
           lineNumbers(), history(), drawSelection(), highlightSpecialChars(), bracketMatching(), closeBrackets(),
           preferred.of(preferences(usePreferences.getState().values)),
@@ -115,11 +127,11 @@ export function SqlEditor({ tables, viewRef }: { tables: TableColumns[]; viewRef
 
   useEffect(() => {
     viewRef.current?.dispatch({ effects: language.reconfigure([
-      sqlSupport(tables, locale, engine),
+      sqlSupport(tables, locale, engine, database),
       // CodeMirror's own label for the list of suggestions.
       EditorState.phrases.of({ Completions: translate(locale, "Completions") }),
     ]) });
-  }, [tables, locale, engine, tabId, viewRef]);
+  }, [tables, locale, engine, database, tabId, viewRef]);
 
   // A tab kept from before has the preferences it was created with.
   useEffect(() => {

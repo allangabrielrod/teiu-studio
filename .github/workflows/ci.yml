@@ -49,7 +49,7 @@ jobs:
         working-directory: src-tauri
       - run: cargo clippy --all-targets -- -D warnings
         working-directory: src-tauri
-      - name: Start the test database
+      - name: Start the test databases
         run: docker compose -f dev/docker-compose.yml up -d --wait
       - run: cargo test
         working-directory: src-tauri

@@ -1,6 +1,6 @@
 //! Finds statements that destroy data, so the user can confirm them first.
 //! It warns about mistakes; it does not try to stop a determined script, and it
-//! cannot see inside functions or DO blocks.
+//! cannot see inside functions, procedures or DO blocks.
 
 use std::ops::ControlFlow;
 
@@ -14,6 +14,7 @@ use sqlparser::parser::Parser;
 use sqlparser::tokenizer::{Token, Tokenizer};
 
 use crate::drivers::Engine;
+use crate::mysql_script;
 
 /// How scripts of `engine` are read. Engines without a driver yet run nothing.
 fn dialect(engine: Engine) -> &'static dyn Dialect {
@@ -26,7 +27,7 @@ fn dialect(engine: Engine) -> &'static dyn Dialect {
 /// Whether part of what the server runs is written as a comment: MySQL executes
 /// what `/*! … */` holds, which no dialect here reads.
 fn hides_code(engine: Engine, sql: &str) -> bool {
-    engine == Engine::Mysql && sql.contains("/*!")
+    engine == Engine::Mysql && (sql.contains("/*!") || sql.contains("/*M!"))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -38,6 +39,8 @@ pub enum RiskKind {
     Truncate,
     /// A MERGE that deletes the rows it matches.
     MergeDelete,
+    /// MySQL's REPLACE, which deletes the row it collides with.
+    Replace,
     /// A column rewritten with an expression, which can lose what it held.
     Rewrite,
     /// The script could not be parsed but names a destructive command.
@@ -62,10 +65,15 @@ fn risk_of(statement: &Statement) -> Option<Risk> {
     match statement {
         Statement::Delete(delete) if delete.selection.is_none() => {
             let (FromTable::WithFromKeyword(from) | FromTable::WithoutKeyword(from)) = &delete.from;
+            // MySQL's `DELETE a, b FROM …` names what it deletes before the joins.
+            let named = delete.tables.first().map(ToString::to_string);
             risk(
                 RiskKind::DeleteAll,
-                from.first().and_then(|t| table_name(&t.relation)),
+                named.or_else(|| from.first().and_then(|t| table_name(&t.relation))),
             )
+        }
+        Statement::Insert(insert) if insert.replace_into => {
+            risk(RiskKind::Replace, Some(insert.table.to_string()))
         }
         Statement::Update(update) if update.selection.is_none() => {
             risk(RiskKind::UpdateAll, table_name(&update.table.relation))
@@ -127,17 +135,9 @@ fn mentions_destructive_command(engine: Engine, sql: &str) -> bool {
     })
 }
 
-/// How many statements the script holds, or `None` if it cannot be parsed.
-pub fn statement_count(engine: Engine, sql: &str) -> Option<usize> {
-    if hides_code(engine, sql) {
-        return None;
-    }
-    Parser::parse_sql(dialect(engine), sql)
-        .ok()
-        .map(|statements| statements.len())
-}
-
-pub fn analyze(engine: Engine, sql: &str) -> Vec<Risk> {
+/// The risks of one statement, or of a whole script of an engine that needs no
+/// splitting of its own.
+fn risks_of(engine: Engine, sql: &str) -> Vec<Risk> {
     let unknown = || Risk {
         kind: RiskKind::Unknown,
         object: None,
@@ -147,7 +147,11 @@ pub fn analyze(engine: Engine, sql: &str) -> Vec<Risk> {
         return vec![unknown()];
     }
     let Ok(statements) = Parser::parse_sql(dialect(engine), sql) else {
-        return if mentions_destructive_command(engine, sql) {
+        let replaces = engine == Engine::Mysql
+            && mysql_script::leading_words(sql, 1)
+                .first()
+                .is_some_and(|w| w == "REPLACE" || w == "LOAD");
+        return if replaces || mentions_destructive_command(engine, sql) {
             vec![unknown()]
         } else {
             Vec::new()
@@ -159,6 +163,27 @@ pub fn analyze(engine: Engine, sql: &str) -> Vec<Risk> {
         ControlFlow::<()>::Continue(())
     });
     risks
+}
+
+/// How many statements the script holds, or `None` if it cannot be parsed.
+pub fn statement_count(engine: Engine, sql: &str) -> Option<usize> {
+    if hides_code(engine, sql) {
+        return None;
+    }
+    Parser::parse_sql(dialect(engine), sql)
+        .ok()
+        .map(|statements| statements.len())
+}
+
+pub fn analyze(engine: Engine, sql: &str) -> Vec<Risk> {
+    // MySQL is split as the driver splits it, `DELIMITER` included.
+    if engine == Engine::Mysql {
+        return mysql_script::split(sql)
+            .iter()
+            .flat_map(|statement| risks_of(engine, &statement.sql))
+            .collect();
+    }
+    risks_of(engine, sql)
 }
 
 #[cfg(test)]
@@ -377,5 +402,159 @@ mod tests {
 
         // Assert
         assert_eq!(count, None);
+    }
+
+    fn mysql(sql: &str) -> Vec<RiskKind> {
+        analyze(Engine::Mysql, sql)
+            .into_iter()
+            .map(|r| r.kind)
+            .collect()
+    }
+
+    #[test]
+    fn flags_a_multi_table_delete_without_where() {
+        // Act
+        let found = mysql(r"DELETE o, c FROM orders o JOIN customers c ON c.id = o.customer_id");
+
+        // Assert
+        assert_eq!(found, vec![RiskKind::DeleteAll]);
+    }
+
+    #[test]
+    fn flags_a_multi_table_delete_using_joins() {
+        // Act
+        let found = mysql(r"DELETE FROM o USING orders o JOIN customers c ON c.id = o.customer_id");
+
+        // Assert
+        assert_eq!(found, vec![RiskKind::DeleteAll]);
+    }
+
+    #[test]
+    fn flags_a_multi_table_update_of_joins_without_where() {
+        // Act
+        let found =
+            mysql(r"UPDATE orders o JOIN customers c ON c.id = o.customer_id SET o.total = 0");
+
+        // Assert
+        assert_eq!(found, vec![RiskKind::UpdateAll]);
+    }
+
+    #[test]
+    fn asks_about_an_update_of_a_table_list() {
+        // Act
+        let found = mysql(r"UPDATE orders, customers SET orders.total = 0");
+
+        // Assert
+        assert_eq!(found, vec![RiskKind::Unknown]);
+    }
+
+    #[test]
+    fn flags_replace() {
+        // Act
+        let found = mysql(r"REPLACE INTO orders (id, total) VALUES (1, 2)");
+
+        // Assert
+        assert_eq!(found, vec![RiskKind::Replace]);
+    }
+
+    #[test]
+    fn flags_a_delete_whose_where_is_behind_a_hash_comment() {
+        // Act
+        let found = mysql(r"DELETE FROM orders # WHERE id = 1");
+
+        // Assert
+        assert_eq!(found, vec![RiskKind::DeleteAll]);
+    }
+
+    #[test]
+    fn flags_an_update_whose_where_is_inside_an_escaped_string() {
+        // Act
+        let found = mysql(r"UPDATE orders SET status = 'x\' WHERE '");
+
+        // Assert
+        assert_eq!(found, vec![RiskKind::UpdateAll]);
+    }
+
+    #[test]
+    fn flags_a_delete_after_two_dashes_read_as_arithmetic() {
+        // Act
+        let found = mysql(r"SELECT 1 --1; DELETE FROM orders");
+
+        // Assert
+        assert_eq!(found, vec![RiskKind::DeleteAll]);
+    }
+
+    #[test]
+    fn flags_a_delete_between_delimiters() {
+        // Act
+        let found = mysql("DELIMITER $$\nDELETE FROM orders$$");
+
+        // Assert
+        assert_eq!(found, vec![RiskKind::DeleteAll]);
+    }
+
+    #[test]
+    fn flags_a_delete_with_a_limit_and_no_where() {
+        // Act
+        let found = mysql(r"DELETE FROM orders ORDER BY id LIMIT 1");
+
+        // Assert
+        assert_eq!(found, vec![RiskKind::DeleteAll]);
+    }
+
+    #[test]
+    fn flags_a_dropped_column_without_the_column_keyword() {
+        // Act
+        let found = mysql(r"ALTER TABLE orders DROP total");
+
+        // Assert
+        assert_eq!(found, vec![RiskKind::Drop]);
+    }
+
+    #[test]
+    fn flags_a_dropped_database() {
+        // Act
+        let found = mysql(r"DROP DATABASE shop_dev");
+
+        // Assert
+        assert_eq!(found, vec![RiskKind::Drop]);
+    }
+
+    #[test]
+    fn allows_an_insert_that_updates_on_a_duplicate_key() {
+        // Act
+        let found = mysql(r"INSERT INTO t (id) VALUES (1) ON DUPLICATE KEY UPDATE id = 1");
+
+        // Assert
+        assert_eq!(found, Vec::<RiskKind>::new());
+    }
+
+    #[test]
+    fn allows_a_filtered_multi_table_delete() {
+        // Act
+        let found = mysql(
+            r"DELETE o FROM orders o JOIN customers c ON c.id = o.customer_id WHERE c.id = 1",
+        );
+
+        // Assert
+        assert_eq!(found, Vec::<RiskKind>::new());
+    }
+
+    #[test]
+    fn asks_about_a_routine_that_deletes() {
+        // Act
+        let found = mysql("DELIMITER $$\nCREATE PROCEDURE p() BEGIN DELETE FROM orders; END$$");
+
+        // Assert
+        assert!(!found.is_empty());
+    }
+
+    #[test]
+    fn names_the_table_of_a_backquoted_multi_table_delete() {
+        // Act
+        let risks = analyze(Engine::Mysql, "DELETE `o` FROM `orders` AS `o`");
+
+        // Assert
+        assert_eq!(risks[0].object.as_deref(), Some("`o`"));
     }
 }

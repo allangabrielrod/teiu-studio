@@ -10,14 +10,16 @@ import { Rail, StatusBar, TopBar } from "./Chrome";
 import { useIdleDisconnect } from "./idle";
 import { useScheduledBackups } from "../features/backup/schedule";
 import { isMac } from "./platform";
-import { loading, screens } from "./screens";
+import { loading, screens, Unsupported } from "./screens";
+import { engineOf, worksWith } from "./engines";
 import { opensNewTab, opensSearch, opensSettings, savesQuery } from "./shortcuts";
-import { useApp, useT } from "./store";
+import { useActive, useApp, useT } from "./store";
 import { showThemeIcon } from "../theme/appIcon";
 import { TitleBar } from "./TitleBar";
 
 export function App() {
   const t = useT();
+  const engine = engineOf(useActive());
   const { loaded, load, theme, screen, connections, toast, language } = useApp();
 
   useEffect(() => void load(), [load]);
@@ -121,9 +123,12 @@ export function App() {
               <ConnectionForm key={screen.id ?? "new"} id={screen.id} />
             ) : (
               entry && (
-                <Suspense fallback={loading}>
-                  <entry.component />
-                </Suspense>
+                // The table screen keeps the object tree, so the workspace checks it itself.
+                screen.name !== "table" && !worksWith(engine, screen.name) ? <Unsupported /> : (
+                  <Suspense fallback={loading}>
+                    <entry.component />
+                  </Suspense>
+                )
               )
             )}
           </div>

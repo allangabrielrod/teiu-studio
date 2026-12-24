@@ -1,13 +1,14 @@
 # Architecture
 
 ```
-React (src/)  ──invoke──▶  commands.rs  ──▶  Session trait  ──▶  PostgreSQL
+React (src/)  ──invoke──▶  commands.rs  ──▶  Session trait  ──▶  PostgreSQL, MySQL
               ◀─Channel──                    (drivers/)
                            store.rs  ──▶  connections.json + system password store
                            ssh.rs    ──▶  tunnel and host key verification
                            history.rs ─▶  history.json (passwords removed by redact.rs)
                            saved.rs ───▶  saved_queries.json, saved_folders.json
                            guard.rs  ──▶  destructive statement detection
+                           mysql_script.rs ─▶ MySQL statements and what may run read-only
                            export.rs ──▶  CSV, JSON and SQL files
                            import.rs ◀──  CSV, JSON and SQL files
                            backup.rs ──▶  pg_dump and pg_restore, backups.json
@@ -192,6 +193,24 @@ leaves the certificate itself (authority, signature, validity, principals, criti
 to `ssh.rs`. The key passphrase and the SSH password are separate entries of the password
 store, so one is never sent as the other.
 
+## MySQL
+
+`drivers/mysql.rs` uses `mysql_async` with rustls. It keeps one editor connection and one
+catalog connection, made read-only, and opens another to cancel (`KILL QUERY`), which is also
+how the query timeout stops a statement: `max_execution_time` covers only `SELECT`.
+
+`mysql_script.rs` splits a script, `DELIMITER` included, for both the driver and `guard.rs`,
+and the statements are sent one at a time over the text protocol. The protocol always allows
+several statements in one query, so a read-only run does not trust the split: it has the server
+`PREPARE` each statement first, which takes exactly one. It then accepts only statements that
+begin like a read, refuses executable comments and `INTO OUTFILE`, and runs each inside
+`START TRANSACTION READ ONLY`. `SET`, `CALL` and transaction commands never get through, since
+they could end that transaction. `USE` cannot be prepared and must be followed by one name.
+
+The driver takes no stream, so a tunneled connection goes through `Tunnel::forward_once`, a
+port of 127.0.0.1 that accepts one connection. TLS checks the certificate against the
+database's host name. The driver is told not to move to the server's local socket.
+
 ## Adding an engine
 
 1. Implement `Session` in `src-tauri/src/drivers/`, and open it in `drivers::connect`, the only
@@ -199,6 +218,7 @@ store, so one is never sent as the other.
 2. Give `guard.rs` the engine's dialect, with tests for the syntax it could misread.
 3. Set `supported` for the engine in `src/app/engines.ts`, which holds its port, default database
    and SSL modes, and add its editor dialect in `SqlEditor.tsx`.
-4. Say which screens work with it and disable the others: export, the formatter, the planner,
-   the table editor, the diagram, the profiler and backup are written for PostgreSQL.
+4. Say which screens work with it (`allTools` and `worksWith` in `engines.ts`) and disable the
+   others: SQL inserts, import, the formatter, the planner, the table editor, the diagram, the
+   profiler and backup are written for PostgreSQL.
 5. Add tests against a real server in `dev/docker-compose.yml`.

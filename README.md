@@ -12,9 +12,9 @@
 
 A desktop tool to connect, query and manage databases, built with Tauri 2, Rust and React. The *teiu* (tegu lizard) keeps you company while queries run.
 
-This first version supports **PostgreSQL**. Connections stay on your computer and passwords go to the system password store. No account is needed.
+Teiú Studio supports **PostgreSQL** and, in part, **MySQL** (see [the specification](SPEC.md#mysql)). Connections stay on your computer and passwords go to the system password store. No account is needed.
 
-> **This is an early version, tested by hand and automated tests on macOS only.** Read-only mode is enforced with a read-only transaction, but it is not a permission system: for a real guarantee, connect with a database user that cannot write.
+> **This is an early version, tested by hand and automated tests on macOS only.** Read-only mode is enforced with read-only transactions, but it is not a permission system: for a real guarantee, connect with a database user that cannot write.
 
 [Features](#features) · [Install](#install) · [Requirements](#requirements) · [Install the tools](#install-the-tools) · [Run](#run) · [First use](#first-use) · [Development](#development)
 
@@ -53,7 +53,7 @@ The installers are not signed with a developer certificate, so the first opening
 
 ## Requirements
 
-A PostgreSQL server to connect to. To build the app from source: [Node.js](https://nodejs.org/) 24, [Rust](https://rustup.rs/) (stable) and the Tauri system libraries. [Docker](https://www.docker.com/) is only needed for the sample database and the tests.
+A PostgreSQL or MySQL server to connect to. To build the app from source: [Node.js](https://nodejs.org/) 24, [Rust](https://rustup.rs/) (stable) and the Tauri system libraries. [Docker](https://www.docker.com/) is only needed for the sample database and the tests.
 
 ## Install the tools
 
@@ -116,6 +116,8 @@ docker compose -f dev/docker-compose.yml up -d
 | Port | `55432` |
 | Database | `shop_dev` |
 | User and password | `teiu` |
+
+The same command also starts a MySQL with the same database, user and password, on port `53306`.
 
 ## First use
 
