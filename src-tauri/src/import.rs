@@ -388,7 +388,7 @@ pub fn refuse(statements: &[Statement]) -> Result<()> {
     Ok(())
 }
 
-const TRANSACTION: &str = "The file controls transactions (BEGIN, COMMIT, ROLLBACK…). Remove those statements: the import runs in one transaction.";
+pub(crate) const TRANSACTION: &str = "The file controls transactions (BEGIN, COMMIT, ROLLBACK…). Remove those statements: the import runs in one transaction.";
 
 #[cfg(test)]
 mod tests {

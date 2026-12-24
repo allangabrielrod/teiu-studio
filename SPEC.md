@@ -336,12 +336,12 @@ Works: connecting (SSL modes and SSH tunnel), the object browser, the editor wit
 and completion (names quoted with backquotes), Run with the row limit, cancel, query timeout
 and errors with a line, history, saved queries, command search, the
 [table editor and structure](#table-editor-and-structure-table-structure), the
-[ER diagram](#er-diagram-diagram), export of results and tables as CSV, JSON or
+[ER diagram](#er-diagram-diagram), [import](#import-and-export-transfer), export of results and tables as CSV, JSON or
 [SQL inserts](#import-and-export-transfer), and the confirmation and read-only rules of
 [Safety](#safety).
 
 Not available, shown disabled or with a message: the query planner, the profiler, backup and
-restore, import, and **Format**.
+restore, and **Format**.
 
 The structure needs MySQL 8.0.13 or later. **Add column** writes the type's name from a fixed
 list (with its sizes, `unsigned`, `zerofill` or the values of an `enum` or `set`, without
@@ -543,7 +543,8 @@ The **Diagram** view of a table comes with the MySQL table screen, which is not 
 - **Import** CSV, JSON or SQL into a table, by drag and drop or **Choose file**.
   - **Into table** lists tables, not views or materialized views.
   - Choosing or dropping a file only picks it; **Import file** starts. UTF-8, up to 100 MB.
-  - It runs in one transaction on a session of its own: an error or **Cancel** keeps nothing.
+  - It runs in one transaction on a session of its own: an error or **Cancel** keeps nothing,
+    except where MySQL cannot (below).
   - CSV: comma separated, the first line names the columns, an empty field is `NULL` and `""`
     is empty text. A `'` added by the export's formula protection is imported as it is.
   - JSON: an array of objects. A missing key takes the column's default. Nested values are
@@ -552,6 +553,14 @@ The **Diagram** view of a table comes with the MySQL table screen, which is not 
     statements are confirmed as in the editor. Transaction control (`BEGIN`, `COMMIT`,
     `ROLLBACK`, `SAVEPOINT`…), `COPY` and psql commands are refused before anything runs, so
     a plain `pg_dump` file must be made with `--inserts`, without `\` commands.
+  - MySQL: a script may use `DELIMITER`. Transaction control, `SET autocommit`,
+    `LOAD DATA LOCAL` and `mysql` client commands are refused. Statements that are not known
+    to be undone by a rollback (such as `CREATE`, `ALTER`, `DROP`, `LOCK TABLES`, `CALL`,
+    `SET GLOBAL` and executable comments, which `mysqldump` files have) and writes to tables
+    without transactions, such as MyISAM, are confirmed first. A failure after them says that
+    part of the file stayed, and up to which statement was committed. CSV and JSON are refused
+    for a table without transactions; `true` and `false` go into boolean columns as 1 and 0,
+    and binary and bit columns take hexadecimal (`0x…`).
   - Read-only connections cannot import; production needs **Enable writing**.
   - Imports are not recorded in the history. Column mapping and preview are not designed.
 - **Export** query results or a table as CSV, JSON or SQL inserts, with optional column

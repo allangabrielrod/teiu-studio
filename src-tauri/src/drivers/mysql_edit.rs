@@ -68,6 +68,43 @@ pub(super) struct Shape {
     transactional: bool,
 }
 
+impl Shape {
+    pub(super) fn engine(&self) -> &str {
+        &self.engine
+    }
+
+    pub(super) fn transactional(&self) -> bool {
+        self.transactional
+    }
+
+    /// The column as the table writes it; MySQL ignores the case of the name.
+    pub(super) fn column_name(&self, name: &str) -> Option<&str> {
+        self.columns
+            .iter()
+            .find(|c| c.name.eq_ignore_ascii_case(name))
+            .map(|c| c.name.as_str())
+    }
+
+    /// The literal of a value read from a file. `true` and `false` are taken by
+    /// the types MySQL gives a boolean.
+    pub(super) fn import_literal(&self, name: &str, value: Option<&str>) -> Result<String> {
+        let column = self
+            .columns
+            .iter()
+            .find(|c| c.name.eq_ignore_ascii_case(name))
+            .ok_or_else(changed_table)?;
+        let boolean = match value {
+            Some("true") => Some(1),
+            Some("false") => Some(0),
+            _ => None,
+        };
+        match (column.data_type.as_str(), boolean) {
+            ("tinyint(1)" | "bit(1)", Some(n)) => Ok(n.to_string()),
+            _ => literal(column, value),
+        }
+    }
+}
+
 struct Known {
     loaded: Shape,
     /// What the SQL last shown for review was written from.
@@ -378,7 +415,7 @@ fn catalog_text(row: &Row, at: usize) -> String {
     }
 }
 
-async fn describe(conn: &mut Conn, table: &TableRef) -> Result<Shape> {
+pub(super) async fn describe(conn: &mut Conn, table: &TableRef) -> Result<Shape> {
     let names = (table.schema.as_str(), table.name.as_str());
     let found: Option<Row> = conn
         .exec_first(

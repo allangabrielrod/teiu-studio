@@ -11,6 +11,7 @@ use tokio::sync::{Mutex, oneshot, watch};
 
 use crate::backup_commands::BackupState;
 use crate::drivers;
+use crate::drivers::mysql_import;
 use crate::drivers::{
     Change, ColumnDefinition, DbError, Engine, ErrorKind, HostKey, Node, NodeRef, Profile,
     QueryEvent, Result, SchemaDiagram, ScriptSink, Session, Ssh, SshMethod, StatsSnapshot,
@@ -788,27 +789,31 @@ pub struct ImportRisks {
     more: usize,
     /// The statements themselves, cut when very long.
     sql: String,
+    /// Some of them stay done if the import fails after them.
+    irreversible: bool,
 }
 
 const LISTED_RISKS: usize = 20;
 const LISTED_CHARS: usize = 20_000;
 
-/// The same check as Run makes, on each statement of the file.
+/// The same check as Run makes, on each statement of the file, and what the
+/// engine says it could not undo.
 async fn script_risks(
     session: &dyn Session,
     statements: &[import::Statement],
-) -> Option<ImportRisks> {
+) -> Result<Option<ImportRisks>> {
+    let irreversible = session.irreversible(statements).await?;
     let mut risky = Vec::new();
     let mut found = Vec::new();
-    for statement in statements {
+    for (at, statement) in statements.iter().enumerate() {
         let risks = guard::analyze(session.engine(), &statement.sql);
-        if !risks.is_empty() {
+        if !risks.is_empty() || irreversible.contains(&at) {
             risky.push(format!("{};", statement.sql));
             found.extend(risks);
         }
     }
-    if found.is_empty() {
-        return None;
+    if risky.is_empty() {
+        return Ok(None);
     }
     let more = found.len().saturating_sub(LISTED_RISKS);
     found.truncate(LISTED_RISKS);
@@ -818,7 +823,12 @@ async fn script_risks(
         sql.truncate(end);
         sql.push('…');
     }
-    Some(ImportRisks { risks, more, sql })
+    Ok(Some(ImportRisks {
+        risks,
+        more,
+        sql,
+        irreversible: !irreversible.is_empty(),
+    }))
 }
 
 #[derive(Serialize)]
@@ -861,9 +871,14 @@ async fn import_picked(
     };
     let format = Format::of(&path);
     let data = if format == Some(Format::Sql) {
-        let statements = import::split(&text);
-        import::refuse(&statements)?;
-        if !confirmed && let Some(risks) = script_risks(session.as_ref(), &statements).await {
+        let statements = if session.engine() == Engine::Mysql {
+            mysql_import::statements(&text)?
+        } else {
+            let statements = import::split(&text);
+            import::refuse(&statements)?;
+            statements
+        };
+        if !confirmed && let Some(risks) = script_risks(session.as_ref(), &statements).await? {
             let mut files = state.files.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(picked) = files.get_mut(token) {
                 picked.review = Some((session, text));
@@ -1161,6 +1176,44 @@ mod tests {
             self.session.execute(&drop, 1, &mut |_| {}).await.unwrap();
             std::fs::remove_dir_all(&self.dir).unwrap();
             count
+        }
+    }
+
+    #[tokio::test]
+    async fn importing_a_mysql_script_that_commits_asks_before_running_it() {
+        // Arrange
+        let (mut picking, table) = Picking::new("CREATE TABLE never_made (n int);").await;
+        let pg = picking.session.clone();
+        let profile = profile_of_a_mysql_test();
+        picking.session = drivers::connect(profile, "teiu".into(), &SshAccess::default())
+            .await
+            .unwrap();
+
+        // Act
+        let outcome = picking.import(false).await;
+
+        // Assert
+        picking.session = pg;
+        picking.finish(&table).await;
+        assert!(matches!(
+            outcome,
+            Ok(ImportOutcome::NeedsConfirmation { risks }) if risks.irreversible
+        ));
+    }
+
+    fn profile_of_a_mysql_test() -> Profile {
+        Profile {
+            id: "test".into(),
+            name: "shop_dev".into(),
+            environment: drivers::Environment::Development,
+            engine: Engine::Mysql,
+            host: "127.0.0.1".into(),
+            port: 53306,
+            database: "shop_dev".into(),
+            user: "teiu".into(),
+            ssl: drivers::SslMode::Prefer,
+            read_only: false,
+            ssh: None,
         }
     }
 

@@ -3,6 +3,7 @@
 pub mod mysql;
 mod mysql_diagram;
 mod mysql_edit;
+pub mod mysql_import;
 mod mysql_structure;
 pub mod postgres;
 mod postgres_diagram;
@@ -17,7 +18,7 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 
-use crate::import::{ImportData, Imported};
+use crate::import::{ImportData, Imported, Statement};
 
 /// The database product a connection talks to.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -187,6 +188,9 @@ pub struct Values {
     /// For a `detail` written by the app; empty for the server's own.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub detail_args: Vec<String>,
+    /// A failed import left some of its changes in the database.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub partial: bool,
 }
 
 impl DbError {
@@ -531,8 +535,14 @@ pub trait Session: Send + Sync {
     ) -> Result<()> {
         self.read_table(schema, table, sink, cancel).await
     }
+    /// The statements of a script whose effects would stay if the import failed
+    /// after them, by their index. They are confirmed before anything runs.
+    async fn irreversible(&self, _: &[Statement]) -> Result<Vec<usize>> {
+        Ok(Vec::new())
+    }
     /// Imports rows or runs a script in one transaction of a session of its
-    /// own. Nothing is kept if it fails or `cancel` becomes true first.
+    /// own. Nothing is kept if it fails or `cancel` becomes true first, unless
+    /// the error says it is partial.
     async fn import(&self, data: &ImportData, cancel: watch::Receiver<bool>) -> Result<Imported>;
     /// The server's major version, such as 17.
     async fn server_version(&self) -> Result<u32>;
