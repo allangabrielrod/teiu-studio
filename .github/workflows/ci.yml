@@ -1,9 +1,10 @@
 name: CI
 
-# Each change is checked once, on its pull request. Run by hand from the Actions tab if needed.
+# Checked on pull requests into development and master, not on those into integration branches.
+# Run by hand from the Actions tab if needed.
 on:
   pull_request:
-    branches: [development, master, "integration/**"]
+    branches: [development, master]
   workflow_dispatch:
 
 permissions:
