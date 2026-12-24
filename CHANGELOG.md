@@ -6,6 +6,10 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The mascot keeps animating when the system pauses animated images.
+
 ## [0.1.0] - 2026-12-23
 
 First release, for PostgreSQL.
@@ -65,7 +69,6 @@ First release, for PostgreSQL.
 - Import of CSV and JSON files into a table, and of SQL files, in one transaction, by file
   dialog or drag and drop.
 - SSH tunnel for connections, signing in with a private key, with host key verification.
-- The mascot keeps animating when the system pauses animated images.
 - Read-only connections run each script in a transaction it cannot leave, and `EXPLAIN ANALYZE`
   keeps nothing the statement changed.
 
