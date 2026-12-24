@@ -74,7 +74,7 @@ fn invalid(message: impl Into<String>) -> DbError {
 
 /// The file's text, without the byte order mark that some editors add.
 pub fn read_text(path: &Path) -> Result<String> {
-    let failed = |e| invalid(format!("Could not read the file: {e}"));
+    let failed = |e| invalid("Could not read the file: {0}").arg(e);
     let mut bytes = Vec::new();
     File::open(path)
         .map_err(failed)?
@@ -114,12 +114,12 @@ fn csv_records(text: &str) -> Result<Vec<(u32, Vec<Option<String>>)>> {
                             field.push(c);
                         }
                         None => {
-                            return Err(invalid(format!("Line {start}: a quote is not closed")));
+                            return Err(invalid("Line {0}: a quote is not closed").arg(start));
                         }
                     }
                 }
                 if !matches!(chars.peek(), None | Some(',' | '\r' | '\n')) {
-                    return Err(invalid(format!("Line {line}: text after a closing quote")));
+                    return Err(invalid("Line {0}: text after a closing quote").arg(line));
                 }
             }
             Some(',' | '\n') | None => {
@@ -162,11 +162,12 @@ pub fn parse_csv(text: &str) -> Result<Rows> {
             continue;
         }
         if record.len() != columns.len() {
-            return Err(invalid(format!(
-                "Line {line} has {} values, but the first line names {} columns",
-                record.len(),
-                columns.len()
-            )));
+            return Err(
+                invalid("Line {0} has {1} values, but the first line names {2} columns")
+                    .arg(line)
+                    .arg(record.len())
+                    .arg(columns.len()),
+            );
         }
         rows.push(record.into_iter().map(Some).collect());
     }
@@ -186,7 +187,7 @@ fn json_text(value: &RawValue) -> Result<Option<String>> {
 /// An array of objects. A key that an object lacks takes the column's default.
 pub fn parse_json(text: &str) -> Result<Rows> {
     let objects: Vec<BTreeMap<String, Box<RawValue>>> = serde_json::from_str(text)
-        .map_err(|e| invalid(format!("The file must be a JSON array of objects: {e}")))?;
+        .map_err(|e| invalid("The file must be a JSON array of objects: {0}").arg(e))?;
     let columns: BTreeSet<&String> = objects.iter().flat_map(BTreeMap::keys).collect();
     if columns.is_empty() && !objects.is_empty() {
         return Err(invalid("The objects in the file have no values"));
@@ -470,7 +471,7 @@ mod tests {
         let error = parse_csv("a,b\n1,2\n3\n").unwrap_err();
 
         // Assert
-        assert!(error.message.starts_with("Line 3 "));
+        assert_eq!(error.values.args[0], "3");
     }
 
     #[test]

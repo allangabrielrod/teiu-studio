@@ -8,6 +8,7 @@ use super::*;
 use crate::drivers::QueryEvent;
 use crate::drivers::Ssh;
 use crate::drivers::postgres::PgSession;
+use crate::ssh::SshAccess;
 
 struct Temp(PathBuf);
 
@@ -46,6 +47,7 @@ fn tunneled() -> Profile {
             host: "bastion".into(),
             port: 22,
             user: "deploy".into(),
+            method: Default::default(),
             key_file: "~/.ssh/id_ed25519".into(),
         }),
         ..profile()
@@ -57,6 +59,11 @@ fn production() -> Profile {
         environment: Environment::Production,
         ..profile()
     }
+}
+
+/// The stored login of a connection without a tunnel.
+fn login(password: &str) -> Result<(String, SshAccess)> {
+    Ok((password.into(), SshAccess::default()))
 }
 
 fn not_cancelled() -> watch::Receiver<bool> {
@@ -120,7 +127,7 @@ fn says_when_every_tool_is_older_than_the_server() {
     let error = usable("pg_dump", tools(&[14]), 17).unwrap_err();
 
     // Assert
-    assert_eq!(error.message, "pg_dump is older than the server");
+    assert_eq!(error.message, "{0} is older than the server");
 }
 
 #[test]
@@ -129,7 +136,16 @@ fn says_when_the_tool_is_not_installed() {
     let error = usable("pg_dump", Vec::new(), 17).unwrap_err();
 
     // Assert
-    assert_eq!(error.message, "pg_dump was not found on this computer");
+    assert_eq!(error.message, "{0} was not found on this computer");
+}
+
+#[test]
+fn names_the_missing_tool_in_an_argument() {
+    // Act
+    let error = usable("pg_dump", Vec::new(), 17).unwrap_err();
+
+    // Assert
+    assert_eq!(error.values.args, ["pg_dump"]);
 }
 
 #[cfg(unix)]
@@ -166,7 +182,7 @@ fn a_chosen_folder_replaces_the_search() {
 
 fn dump_command(profile: &Profile, password: &str) -> Command {
     let tool = tools(&[17]).remove(0);
-    connecting(&tool, profile, password, "shop_dev").unwrap()
+    connecting(&tool, profile, password, "shop_dev", None).unwrap()
 }
 
 fn env_of(command: &Command, name: &str) -> Option<String> {
@@ -665,9 +681,13 @@ async fn a_password_that_a_tool_prints_is_hidden() {
     command.env("PGPASSWORD", "s3cret-word");
 
     // Act
-    let result = run(command, "s3cret-word", not_cancelled(), "Backup", |_| {
-        Box::new(|_| Ok(()))
-    })
+    let result = run(
+        command,
+        "s3cret-word",
+        not_cancelled(),
+        "Backup cancelled",
+        |_| Box::new(|_| Ok(())),
+    )
     .await;
 
     // Assert
@@ -881,7 +901,7 @@ impl Sandbox {
         self.backups.set_schedule("test", Some(settings)).unwrap();
     }
 
-    async fn run_scheduled(&self, password: Result<String>) -> Result<Backup> {
+    async fn run_scheduled(&self, password: Result<(String, SshAccess)>) -> Result<Backup> {
         let dirs = container_tools();
         run_scheduled(&self.backups, &profile(), password, &dirs, not_cancelled()).await
     }
@@ -894,7 +914,7 @@ async fn a_scheduled_backup_is_verified() {
     sandbox.schedule(None);
 
     // Act
-    let backup = sandbox.run_scheduled(Ok("teiu".into())).await;
+    let backup = sandbox.run_scheduled(login("teiu")).await;
 
     // Assert
     sandbox.drop_all().await;
@@ -908,7 +928,7 @@ async fn a_scheduled_backup_records_when_it_ran() {
     sandbox.schedule(None);
 
     // Act
-    sandbox.run_scheduled(Ok("teiu".into())).await.unwrap();
+    sandbox.run_scheduled(login("teiu")).await.unwrap();
 
     // Assert
     let schedules = sandbox.backups.schedules().unwrap();
@@ -921,10 +941,10 @@ async fn a_scheduled_backup_applies_the_retention() {
     // Arrange
     let sandbox = Sandbox::new().await;
     sandbox.schedule(Some(1));
-    let first = sandbox.run_scheduled(Ok("teiu".into())).await.unwrap();
+    let first = sandbox.run_scheduled(login("teiu")).await.unwrap();
 
     // Act
-    sandbox.run_scheduled(Ok("teiu".into())).await.unwrap();
+    sandbox.run_scheduled(login("teiu")).await.unwrap();
 
     // Assert
     sandbox.drop_all().await;
@@ -938,7 +958,7 @@ async fn a_scheduled_backup_that_cannot_connect_is_listed_as_failed() {
     sandbox.schedule(None);
 
     // Act
-    let result = sandbox.run_scheduled(Ok("wrong".into())).await;
+    let result = sandbox.run_scheduled(login("wrong")).await;
 
     // Assert
     let listed = sandbox.backups.list().unwrap();
@@ -970,113 +990,77 @@ async fn nothing_runs_for_a_connection_without_a_schedule() {
     let backups = empty_backups(&dir);
 
     // Act
-    let result = run_scheduled(
-        &backups,
-        &profile(),
-        Ok("teiu".into()),
-        &[],
-        not_cancelled(),
-    )
-    .await;
+    let result = run_scheduled(&backups, &profile(), login("teiu"), &[], not_cancelled()).await;
 
     // Assert
     assert!(result.is_err() && backups.list().unwrap().is_empty());
 }
 
+fn via_tunnel(profile: &Profile) -> Command {
+    let tool = tools(&[17]).remove(0);
+    let local = "127.0.0.1:50123".parse().ok();
+    connecting(&tool, profile, "secret", "shop_dev", local).unwrap()
+}
+
+fn args_of(command: &Command) -> Vec<String> {
+    command
+        .get_args()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect()
+}
+
+fn tunneled_verifying() -> Profile {
+    Profile {
+        host: "db.example.com".into(),
+        ssl: SslMode::VerifyFull,
+        ..tunneled()
+    }
+}
+
 #[test]
-fn builds_no_tool_command_for_a_tunneled_connection() {
+fn builds_no_tool_command_for_a_tunneled_connection_without_its_forward() {
     // Arrange
     let tool = tools(&[17]).remove(0);
 
     // Act
-    let command = connecting(&tool, &tunneled(), "secret", "shop_dev");
+    let command = connecting(&tool, &tunneled(), "secret", "shop_dev", None);
 
     // Assert
     assert!(command.is_err());
 }
 
 #[test]
-fn says_that_a_tunneled_connection_cannot_be_backed_up_when_checking_tools() {
+fn connects_a_tunneled_tool_to_the_local_end_of_the_tunnel() {
     // Act
-    let result = check_tools(&tunneled(), 17, &[]);
+    let command = via_tunnel(&tunneled());
 
     // Assert
     assert_eq!(
-        result.unwrap_err().message,
-        "Backup and restore are not available through an SSH tunnel"
+        (
+            env_of(&command, "PGHOSTADDR").as_deref(),
+            args_of(&command).contains(&"--port=50123".to_owned())
+        ),
+        (Some("127.0.0.1"), true)
     );
 }
 
-#[tokio::test]
-async fn lists_no_backup_for_a_tunneled_connection() {
-    // Arrange
-    let session = connect("shop_dev").await;
-    let dir = Temp::new();
-    let backups = Backups::new(dir.0.clone(), dir.0.join("backups"));
-    let profile = tunneled();
-    let job = Job {
-        profile: &profile,
-        password: "teiu",
-        database: "shop_dev",
-        contents: Contents::Full,
-        compress: true,
-        encryption: None,
-        scheduled: false,
-    };
-
+#[test]
+fn a_tunneled_tool_still_names_the_database_host_for_its_certificate() {
     // Act
-    let result = back_up(&backups, &session, job, &container_tools(), not_cancelled()).await;
+    let command = via_tunnel(&tunneled_verifying());
 
     // Assert
-    assert_eq!((result.is_err(), backups.list().unwrap().len()), (true, 0));
+    assert!(args_of(&command).contains(&"--host=db.example.com".to_owned()));
 }
 
-#[tokio::test]
-async fn restores_nothing_for_a_tunneled_connection() {
-    // Arrange
-    let sandbox = Sandbox::new().await;
-    let backup = sandbox.back_up(None).await.unwrap();
-    let profile = tunneled();
-    let target = sandbox.copy();
-    let job = Restore {
-        profile: &profile,
-        password: "teiu",
-        file: Path::new(&backup.path),
-        encryption: None,
-        target: &target,
-    };
-
+#[test]
+fn a_tunneled_tool_keeps_the_ssl_mode() {
     // Act
-    let result = restore(&sandbox.server, job, &container_tools(), not_cancelled()).await;
-
-    // Assert
-    let databases = sandbox.databases().await;
-    sandbox.drop_all().await;
-    assert_eq!((result.is_err(), databases), (true, 1));
-}
-
-#[tokio::test]
-async fn a_scheduled_backup_of_a_tunneled_connection_is_refused_without_a_row() {
-    // Arrange
-    let dir = Temp::new();
-    let backups = empty_backups(&dir);
-    backups
-        .set_schedule("test", Some(settings("shop", None)))
-        .unwrap();
-    let password = Ok("teiu".into());
-
-    // Act
-    let result = run_scheduled(&backups, &tunneled(), password, &[], not_cancelled()).await;
+    let command = via_tunnel(&tunneled_verifying());
 
     // Assert
     assert_eq!(
-        (
-            result.unwrap_err().message.as_str(),
-            backups.list().unwrap().len()
-        ),
-        (
-            "Backup and restore are not available through an SSH tunnel",
-            0
-        )
+        env_of(&command, "PGSSLMODE").as_deref(),
+        Some("verify-full")
     );
 }

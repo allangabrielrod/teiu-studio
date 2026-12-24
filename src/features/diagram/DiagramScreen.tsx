@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useApp, useDatabaseName, useT } from "../../app/store";
 import { api, toDbError, type DbError } from "../../ipc";
 import { Diagram } from "./Diagram";
+import { errorMessage } from "../../app/errors";
 
 /** The diagram of a schema of the active connection's database. */
 export function DiagramScreen() {
@@ -45,7 +46,7 @@ function SchemaPicker({ connectionId, database }: { connectionId: string; databa
   if (!schema) {
     return (
       <div className="state" role="status">
-        {error ? <span className="err mono">{t(error.message)}</span> : schemas && <span className="mu">{t("No schemas in this database")}</span>}
+        {error ? <span className="err mono">{errorMessage(t, error)}</span> : schemas && <span className="mu">{t("No schemas in this database")}</span>}
       </div>
     );
   }

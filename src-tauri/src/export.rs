@@ -96,10 +96,7 @@ pub fn write_png(path: &Path, png: &[u8]) -> Result<()> {
 }
 
 fn io_error(error: io::Error) -> DbError {
-    DbError::new(
-        ErrorKind::Other,
-        format!("Could not write the file: {error}"),
-    )
+    DbError::new(ErrorKind::Other, "Could not write the file: {0}").arg(error)
 }
 
 /// A CSV field. As in PostgreSQL's `COPY`, NULL is an empty field and empty

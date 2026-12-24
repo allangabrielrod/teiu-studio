@@ -68,6 +68,21 @@ pub fn set_passphrase(id: &str, passphrase: &str) -> Result<()> {
     set_password(&passphrase_account(id), passphrase)
 }
 
+/// Keyring account of the SSH password of a connection, apart from the
+/// passphrase so that one is never sent as the other.
+fn ssh_password_account(id: &str) -> String {
+    format!("{id}:ssh-password")
+}
+
+pub fn ssh_password(id: &str) -> Result<String> {
+    password(&ssh_password_account(id))
+}
+
+/// An empty password removes the stored one.
+pub fn set_ssh_password(id: &str, password: &str) -> Result<()> {
+    set_password(&ssh_password_account(id), password)
+}
+
 pub fn password(id: &str) -> Result<String> {
     match entry(id)?.get_password() {
         Ok(password) => Ok(password),
@@ -95,7 +110,7 @@ mod tests {
     use std::fs;
 
     use super::*;
-    use crate::drivers::{Environment, SslMode};
+    use crate::drivers::{Environment, SshMethod, SslMode};
 
     /// A store in a folder of its own, removed when dropped.
     struct Temporary {
@@ -209,6 +224,23 @@ mod tests {
 
         // Assert
         assert!(temporary.store.list().unwrap().is_empty());
+    }
+
+    #[test]
+    fn loads_a_tunnel_saved_without_a_method_as_key_sign_in() {
+        // Arrange
+        let temporary = Temporary::new();
+        fs::create_dir_all(&temporary.dir).unwrap();
+        let json = r#"[{"id":"a","name":"n","host":"h","port":5432,"database":"d",
+            "user":"u","ssl":"prefer","environment":"development","readOnly":false,
+            "ssh":{"host":"b","port":22,"user":"deploy","keyFile":"/k"}}]"#;
+        fs::write(temporary.dir.join("connections.json"), json).unwrap();
+
+        // Act
+        let loaded = temporary.store.get("a");
+
+        // Assert
+        assert_eq!(loaded.unwrap().ssh.unwrap().method, SshMethod::Key);
     }
 
     #[test]

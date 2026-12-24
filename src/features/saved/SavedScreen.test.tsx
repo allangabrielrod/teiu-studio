@@ -7,8 +7,11 @@ import type { Library, SavedQuery } from "../../ipc";
 const listSaved = vi.fn<() => Promise<Library>>();
 const saveQuery = vi.fn(async (query: SavedQuery) => query);
 const createFolder = vi.fn(async (_name: string) => {});
+const deleteSaved = vi.fn(async (_id: string) => {});
+const renameFolder = vi.fn(async (_from: string, _to: string) => {});
+const deleteFolder = vi.fn(async (_name: string) => {});
 vi.mock("../../ipc", () => ({
-  api: { listSaved, saveQuery, createFolder },
+  api: { listSaved, saveQuery, createFolder, deleteSaved, renameFolder, deleteFolder },
   toDbError: (e: unknown) => ({ kind: "other", message: String(e) }),
 }));
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
@@ -26,7 +29,7 @@ const sizes: SavedQuery = { ...paid, id: "2", name: "Table sizes", folder: "", s
 let host: HTMLElement;
 let root: Root;
 const render = () => act(async () => root.render(<SavedScreen />));
-const button = (name: string) => [...host.querySelectorAll("button")].find((b) => b.textContent === name)!;
+const button = (name: string, within: Element = host) => [...within.querySelectorAll("button")].find((b) => b.textContent === name)!;
 const click = (element: Element) => act(async () => (element as HTMLElement).click());
 const type = (input: HTMLInputElement, value: string) =>
   act(async () => {
@@ -34,11 +37,19 @@ const type = (input: HTMLInputElement, value: string) =>
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
 
+const nameInput = () => host.querySelector<HTMLInputElement>(".dlg input")!;
+const confirm = () => click(host.querySelector(".dlg .btn.bad")!);
+const folderButton = () => host.querySelectorAll(".side .item")[1];
+const linkedTab = { id: 1, label: "Paid orders", sql: "SELECT 9", savedId: "1" };
+
 describe("SavedScreen", () => {
   beforeEach(() => {
     listSaved.mockReset().mockResolvedValue({ queries: [paid, sizes], folders: ["Reports"] });
     saveQuery.mockClear();
     createFolder.mockClear();
+    deleteSaved.mockClear();
+    renameFolder.mockReset().mockResolvedValue(undefined);
+    deleteFolder.mockClear();
     useApp.setState({ connections: [], tabs: [{ id: 1, label: "query_1.sql", sql: "" }], tabId: 1 });
     host = document.body.appendChild(document.createElement("div"));
     root = createRoot(host);
@@ -148,5 +159,142 @@ describe("SavedScreen", () => {
 
     // Assert
     expect(createFolder).toHaveBeenCalledWith("Maintenance");
+  });
+
+  it("stores the new name of a query", async () => {
+    // Arrange
+    await render();
+    await click(button("Rename"));
+    await type(nameInput(), " Refunds ");
+
+    // Act
+    await click(host.querySelector(".dlg [type=submit]")!);
+
+    // Assert
+    expect(saveQuery).toHaveBeenCalledWith({ ...paid, name: "Refunds" });
+  });
+
+  it("renames the tab of a renamed query", async () => {
+    // Arrange
+    useApp.setState({ tabs: [linkedTab] });
+    await render();
+    await click(button("Rename"));
+    await type(nameInput(), "Refunds");
+
+    // Act
+    await click(host.querySelector(".dlg [type=submit]")!);
+
+    // Assert
+    expect(useApp.getState().tabs[0].label).toBe("Refunds");
+  });
+
+  it("asks before deleting a query", async () => {
+    // Arrange
+    await render();
+
+    // Act
+    await click(button("Delete"));
+
+    // Assert
+    expect(deleteSaved).not.toHaveBeenCalled();
+  });
+
+  it("deletes the confirmed query", async () => {
+    // Arrange
+    await render();
+    await click(button("Delete"));
+
+    // Act
+    await confirm();
+
+    // Assert
+    expect(deleteSaved).toHaveBeenCalledWith("1");
+  });
+
+  it("keeps a query whose deletion is cancelled", async () => {
+    // Arrange
+    await render();
+    await click(button("Delete"));
+
+    // Act
+    await click(button("Cancel"));
+
+    // Assert
+    expect(deleteSaved).not.toHaveBeenCalled();
+  });
+
+  it("unlinks the tab of a deleted query, keeping its text", async () => {
+    // Arrange
+    useApp.setState({ tabs: [linkedTab] });
+    await render();
+    await click(button("Delete"));
+
+    // Act
+    await confirm();
+
+    // Assert
+    expect(useApp.getState().tabs).toEqual([{ ...linkedTab, savedId: undefined }]);
+  });
+
+  it("offers folder actions only when a folder is selected", async () => {
+    // Act
+    await render();
+
+    // Assert
+    expect(button("Delete folder")).toBeUndefined();
+  });
+
+  it("renames the selected folder", async () => {
+    // Arrange
+    await render();
+    await click(folderButton());
+    await click(button("Rename folder"));
+    await type(nameInput(), "Finance");
+
+    // Act
+    await click(button("Rename", host.querySelector(".dlg")!));
+
+    // Assert
+    expect(renameFolder).toHaveBeenCalledWith("Reports", "Finance");
+  });
+
+  it("keeps the form open when the folder cannot be renamed", async () => {
+    // Arrange
+    renameFolder.mockRejectedValue("exists");
+    await render();
+    await click(folderButton());
+    await click(button("Rename folder"));
+    await type(nameInput(), "Finance");
+
+    // Act
+    await click(host.querySelector(".dlg [type=submit]")!);
+
+    // Assert
+    expect(host.querySelector(".dlg")).not.toBeNull();
+  });
+
+  it("asks before deleting a folder", async () => {
+    // Arrange
+    await render();
+    await click(folderButton());
+
+    // Act
+    await click(button("Delete folder"));
+
+    // Assert
+    expect(deleteFolder).not.toHaveBeenCalled();
+  });
+
+  it("deletes the confirmed folder", async () => {
+    // Arrange
+    await render();
+    await click(folderButton());
+    await click(button("Delete folder"));
+
+    // Act
+    await confirm();
+
+    // Assert
+    expect(deleteFolder).toHaveBeenCalledWith("Reports");
   });
 });

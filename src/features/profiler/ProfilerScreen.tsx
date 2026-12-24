@@ -3,8 +3,9 @@ import { clockTime } from "../../app/dates";
 import { useActive, useApp, useDatabaseName, useT } from "../../app/store";
 import type { StatementStats } from "../../ipc";
 import { Failure, Waiting } from "../results/ResultsPanel";
-import { CHART_MINUTES, SLOW_MS, explainable, formatMs, lastMinute, meanMs, minuteMeans, since, slowCount, slowest } from "./profiler";
+import { CHART_MINUTES, SLOW_MS, explainable, formatMs, lastMinute, meanMs, minuteMeans, since, slowCount, slowMinutes, slowest } from "./profiler";
 import { POLL_MS, useProfiler } from "./store";
+import { errorMessage } from "../../app/errors";
 
 const PRELOAD = "shared_preload_libraries = 'pg_stat_statements'";
 const CREATE = "CREATE EXTENSION pg_stat_statements;";
@@ -69,7 +70,7 @@ function Profile({ id, target }: { id: string; target: string }) {
 
   return (
     <main className="main">
-      {error && <div className="err" role="alert">{t(error.message)}</div>}
+      {error && <div className="err" role="alert">{errorMessage(t, error)}</div>}
       <Cards />
       <Chart id={id} />
       <Slowest />
@@ -139,6 +140,12 @@ function Chart({ id }: { id: string }) {
   const means = minuteMeans(samples, Date.now());
   const peak = Math.max(0, ...means.map((ms) => ms ?? 0));
   const isRecording = !!recording && !recording.end;
+  const slow = slowMinutes(means).map((ago) => (ago ? t("{0} min ago", ago) : t("now"))).join(", ");
+  const description = !peak
+    ? t("No latency measured yet")
+    : slow
+      ? t("Mean latency per minute, peaking at {0}. Above 40 ms: {1}", formatMs(peak), slow)
+      : t("Mean latency per minute, peaking at {0}. No minute above 40 ms", formatMs(peak));
   return (
     <section className="panel" style={{ flex: "none" }}>
       <div className="bar">
@@ -151,7 +158,7 @@ function Chart({ id }: { id: string }) {
       </div>
       <div
         role="img"
-        aria-label={peak ? t("Mean latency per minute, peaking at {0}", formatMs(peak)) : t("No latency measured yet")}
+        aria-label={description}
         style={{ display: "flex", alignItems: "flex-end", gap: 6, height: 160, padding: "12px 16px 0" }}
       >
         {means.every((ms) => ms === null) && (

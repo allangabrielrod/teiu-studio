@@ -34,7 +34,7 @@ export function Workspace() {
                   <Icon name="file" size={13} />
                   {tab.label}
                 </button>
-                {tabs.length > 1 && <button className="x" aria-label={`Close ${tab.label}`} onClick={() => closeTab(tab.id)}>×</button>}
+                {tabs.length > 1 && <button className="x" aria-label={t("Close {0}", tab.label)} onClick={() => closeTab(tab.id)}>×</button>}
               </div>
             ))}
             <button className="addtab" aria-label={t("New query tab")} title={`${t("New query")} (${modKey}T)`} onClick={newTab}>+</button>
@@ -59,7 +59,7 @@ export function Workspace() {
         <SqlEditor tables={tables} viewRef={view} />
       </section>
       <div
-        className="split" role="separator" aria-orientation="horizontal" aria-label="Resize editor and results" aria-valuenow={height} tabIndex={0}
+        className="split" role="separator" aria-orientation="horizontal" aria-label={t("Resize editor and results")} aria-valuenow={height} tabIndex={0}
         onPointerDown={(e) => { e.preventDefault(); drag.current = { y: e.clientY, height }; e.currentTarget.setPointerCapture(e.pointerId); }}
         onPointerMove={(e) => drag.current && resize(drag.current.height + e.clientY - drag.current.y)}
         onPointerUp={() => (drag.current = null)}

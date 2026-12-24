@@ -20,8 +20,8 @@ const { defaults, usePreferences } = await import("../settings/preferences");
 
 const tables = [{ schema: "public", table: "orders", view: false, columns: [{ name: "total", dataType: "numeric(10,2)" }, { name: "createdAt", dataType: "date" }] }];
 
-async function suggestions(doc: string) {
-  const state = EditorState.create({ doc, extensions: [sqlSupport(tables)] });
+async function suggestions(doc: string, support = sqlSupport(tables)) {
+  const state = EditorState.create({ doc, extensions: [support] });
   const sources = state.languageDataAt<CompletionSource>("autocomplete", doc.length);
   const results = await Promise.all(sources.map((source) => source(new CompletionContext(state, doc.length, true))));
   return results.flatMap((result) => result?.options ?? []);
@@ -45,6 +45,102 @@ describe("column suggestions", () => {
   });
 });
 
+describe("name suggestions", () => {
+  const relation = (schema: string, table: string, view = false) => ({ schema, table, view, columns: [{ name: "id", dataType: "integer" }] });
+  const detailOf = async (label: string, support: ReturnType<typeof sqlSupport>, doc = "select ") =>
+    (await suggestions(doc, support)).find((o) => o.label === label)?.detail;
+
+  it("mark a table as a table", async () => {
+    // Act
+    const detail = await detailOf("orders", sqlSupport(tables));
+
+    // Assert
+    expect(detail).toBe("Table");
+  });
+
+  it("mark a view as a view", async () => {
+    // Arrange
+    const support = sqlSupport([relation("public", "paid_orders", true)]);
+
+    // Act
+    const detail = await detailOf("paid_orders", support);
+
+    // Assert
+    expect(detail).toBe("View");
+  });
+
+  it("mark a schema as a schema", async () => {
+    // Arrange
+    const support = sqlSupport([relation("audit", "events")]);
+
+    // Act
+    const detail = await detailOf("audit", support);
+
+    // Assert
+    expect(detail).toBe("Schema");
+  });
+
+  it("mark the default schema as a schema when it has no tables", async () => {
+    // Arrange
+    const support = sqlSupport([]);
+
+    // Act
+    const detail = await detailOf("public", support);
+
+    // Assert
+    expect(detail).toBe("Schema");
+  });
+
+  it("mark a table of another schema after its schema's name", async () => {
+    // Arrange
+    const support = sqlSupport([relation("audit", "events")]);
+
+    // Act
+    const detail = await detailOf("events", support, "select audit.");
+
+    // Assert
+    expect(detail).toBe("Table");
+  });
+
+  it("keep a dot inside a table's name", async () => {
+    // Arrange
+    const support = sqlSupport([relation("public", "orders.old")]);
+
+    // Act
+    const options = await suggestions("select ", support);
+
+    // Assert
+    expect(options.find((o) => o.label === "orders.old")?.apply).toBe('"orders.old"');
+  });
+
+  it("quote a table name that PostgreSQL would fold to lowercase", async () => {
+    // Arrange
+    const support = sqlSupport([relation("public", "OrderItems")]);
+
+    // Act
+    const options = await suggestions("select ", support);
+
+    // Assert
+    expect(options.find((o) => o.label === "OrderItems")?.apply).toBe('"OrderItems"');
+  });
+
+  it("mark a keyword as a keyword", async () => {
+    // Act
+    const detail = await detailOf("SELECT", sqlSupport(tables), "sel");
+
+    // Assert
+    expect(detail).toBe("Keyword");
+  });
+
+  it("describe the type in the interface's language", async () => {
+    // Act
+    const detail = await detailOf("orders", sqlSupport(tables, "pt-BR"));
+
+    // Assert
+    expect(detail).toBe("Tabela");
+  });
+});
+
 describe("SqlEditor", () => {
   const view = createRef<EditorView>() as React.RefObject<EditorView | null>;
   let host: HTMLElement;
@@ -58,7 +154,7 @@ describe("SqlEditor", () => {
   beforeEach(() => {
     tab += 1;
     usePreferences.setState({ values: defaults });
-    useApp.setState({ tabs: [{ id: tab, label: "q.sql", sql: "" }], tabId: tab, selection: "" });
+    useApp.setState({ tabs: [{ id: tab, label: "q.sql", sql: "" }], tabId: tab, selection: "", language: "en-US" });
     host = document.body.appendChild(document.createElement("div"));
     root = createRoot(host);
   });
@@ -123,6 +219,19 @@ describe("SqlEditor", () => {
 
     // Assert
     expect(view.current!.state.tabSize).toBe(4);
+  });
+
+  it("describes suggestions in a language chosen after it was opened", async () => {
+    // Arrange
+    await show();
+    await act(async () => useApp.getState().setLanguage("pt-BR"));
+    await type("select ord");
+
+    // Act
+    startCompletion(view.current!);
+
+    // Assert
+    await vi.waitFor(() => expect(currentCompletions(view.current!.state).find((o) => o.label === "orders")?.detail).toBe("Tabela"));
   });
 
   it("suggests while typing when autocomplete is on", async () => {

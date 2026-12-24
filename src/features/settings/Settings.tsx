@@ -9,6 +9,7 @@ import { useBackup } from "../backup/backup";
 import { formatSql } from "../editor/format";
 import { Preview } from "../saved/Preview";
 import { usePreferences, type Preferences } from "./preferences";
+import { Art } from "../../theme/Art";
 
 export const sections = [
   { id: "themes", title: "Themes", hint: "Applies to every screen", component: Themes },
@@ -66,7 +67,7 @@ function Themes() {
           // The theme's class gives the card that theme's colors.
           <button key={x.id} className={`theme-card t-${x.id}`} aria-pressed={x.id === theme} onClick={() => setTheme(x.id)}>
             <span className="preview">
-              <img src={mascot(x.id)} alt="" />
+              <Art svg={mascot(x.id)} />
               <span className="mono">
                 <span><span className="k">SELECT</span> *</span>
                 <span><span className="k">FROM</span> caatinga;</span>
@@ -244,7 +245,7 @@ function About() {
   return (
     <>
       <div style={{ display: "flex", alignItems: "center", gap: 24, padding: "24px 16px" }}>
-        <img src={mascot(theme)} alt="" style={{ height: 96, imageRendering: "pixelated" }} />
+        <Art svg={mascot(theme)} height={96} />
         <div>
           <div style={{ fontSize: 32, fontWeight: 700, lineHeight: "36px" }}>Teiú Studio</div>
           <div style={{ color: "var(--accent)", fontWeight: 700 }}>{t("connect · query · manage")}</div>

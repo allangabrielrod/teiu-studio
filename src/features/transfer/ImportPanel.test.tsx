@@ -64,6 +64,24 @@ describe("ImportPanel", () => {
     expect(host.textContent).toContain("seed.sql");
   });
 
+  it("does not offer views as import targets", async () => {
+    // Arrange
+    useApp.setState({
+      completion: {
+        c: [
+          { schema: "public", table: "active_users", columns: [], view: true },
+          { schema: "public", table: "users", columns: [], view: false },
+        ],
+      },
+    });
+
+    // Act
+    await render();
+
+    // Assert
+    expect([...host.querySelectorAll("option")].map((o) => o.textContent)).toEqual(["public.users"]);
+  });
+
   it("does not import a file just by dropping it", async () => {
     // Arrange
     await render();

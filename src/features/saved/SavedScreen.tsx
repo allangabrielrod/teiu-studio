@@ -1,18 +1,23 @@
 import { useState, type FormEvent } from "react";
 import { Modal } from "../../app/Modal";
 import { useApp, useT } from "../../app/store";
+import type { SavedQuery } from "../../ipc";
 import { Preview } from "./Preview";
 import { filterSaved, formatLastRun, useSaved } from "./saved";
 
 export function SavedScreen() {
   const t = useT();
-  const { connections, language, newTab, show, openSaved, setFavorite } = useApp();
+  const {
+    connections, language, newTab, show, openSaved, setFavorite,
+    createFolder, renameSaved, deleteSaved, renameFolder, deleteFolder,
+  } = useApp();
   const library = useSaved();
   const [text, setText] = useState("");
   /** `null` is "All saved". */
   const [folder, setFolder] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState("");
-  const [naming, setNaming] = useState(false);
+  const [dialog, setDialog] = useState<Dialog | null>(null);
+  const close = () => setDialog(null);
 
   const queries = library?.queries ?? [];
   const found = filterSaved(queries, text, folder);
@@ -34,12 +39,18 @@ export function SavedScreen() {
           {item(null, t("All saved"), queries.length)}
           {library?.folders.map((f) => item(f, f, queries.filter((q) => q.folder === f).length))}
         </div>
+        {folder !== null && (
+          <div className="folder-acts">
+            <button className="btn" onClick={() => setDialog({ kind: "renameFolder", folder })}>{t("Rename folder")}</button>
+            <button className="btn bad" onClick={() => setDialog({ kind: "deleteFolder", folder })}>{t("Delete folder")}</button>
+          </div>
+        )}
       </aside>
       <main className="main">
         <section className="panel" style={{ flex: 1 }}>
           <div className="bar">
             <input aria-label={t("Search saved queries")} placeholder={t("Search saved queries")} value={text} onChange={(e) => setText(e.target.value)} style={{ width: 320 }} />
-            <button className="btn sp" onClick={() => setNaming(true)}>{t("New folder")}</button>
+            <button className="btn sp" onClick={() => setDialog({ kind: "newFolder" })}>{t("New folder")}</button>
             <button className="btn pri" onClick={() => { newTab(); show({ name: "workspace" }); }}>{t("New query")}</button>
           </div>
           {library &&
@@ -95,30 +106,97 @@ export function SavedScreen() {
         </section>
         {selected && (
           <section className="panel" style={{ flex: "none" }}>
-            <div className="bar"><b>{t("Preview · {0}", selected.name)}</b></div>
+            <div className="bar">
+              <b>{t("Preview · {0}", selected.name)}</b>
+              <button className="btn sp" onClick={() => setDialog({ kind: "renameQuery", query: selected })}>{t("Rename")}</button>
+              <button className="btn bad" onClick={() => setDialog({ kind: "deleteQuery", query: selected })}>{t("Delete")}</button>
+            </div>
             <Preview text={selected.sql} />
           </section>
         )}
       </main>
-      {naming && <NewFolder onClose={() => setNaming(false)} onCreated={setFolder} />}
+      {dialog?.kind === "newFolder" && (
+        <NameDialog
+          title={t("New folder")}
+          action={t("Create")}
+          onClose={close}
+          onSubmit={async (name) => {
+            const stored = await createFolder(name);
+            if (stored) setFolder(name);
+            return stored;
+          }}
+        />
+      )}
+      {dialog?.kind === "renameFolder" && (
+        <NameDialog
+          title={t("Rename folder")}
+          action={t("Rename")}
+          initial={dialog.folder}
+          onClose={close}
+          onSubmit={async (name) => {
+            const stored = await renameFolder(dialog.folder, name);
+            if (stored) setFolder(name);
+            return stored;
+          }}
+        />
+      )}
+      {dialog?.kind === "renameQuery" && (
+        <NameDialog
+          title={t("Rename query")}
+          action={t("Rename")}
+          initial={dialog.query.name}
+          onClose={close}
+          onSubmit={(name) => renameSaved(dialog.query, name)}
+        />
+      )}
+      {dialog?.kind === "deleteQuery" && (
+        <ConfirmDelete
+          label={t("Delete query")}
+          question={t("Delete {0}?", dialog.query.name)}
+          warning={t("This cannot be undone.")}
+          onClose={close}
+          onConfirm={() => void deleteSaved(dialog.query.id)}
+        />
+      )}
+      {dialog?.kind === "deleteFolder" && (
+        <ConfirmDelete
+          label={t("Delete folder")}
+          question={t("Delete the folder {0}?", dialog.folder)}
+          warning={t("Its queries are kept, in no folder.")}
+          onClose={close}
+          onConfirm={() => {
+            setFolder(null);
+            void deleteFolder(dialog.folder);
+          }}
+        />
+      )}
     </>
   );
 }
 
-function NewFolder({ onClose, onCreated }: { onClose(): void; onCreated(name: string): void }) {
+type Dialog =
+  | { kind: "newFolder" }
+  | { kind: "renameFolder" | "deleteFolder"; folder: string }
+  | { kind: "renameQuery" | "deleteQuery"; query: SavedQuery };
+
+/** Asks for a name, and stays open while `onSubmit` says it was not stored. */
+function NameDialog({ title, action, initial = "", onClose, onSubmit }: {
+  title: string;
+  action: string;
+  initial?: string;
+  onClose(): void;
+  onSubmit(name: string): Promise<boolean>;
+}) {
   const t = useT();
-  const createFolder = useApp((s) => s.createFolder);
-  const [name, setName] = useState("");
+  const [name, setName] = useState(initial);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    const folder = name.trim();
-    if (!folder || !(await createFolder(folder))) return;
-    onCreated(folder);
-    onClose();
+    const trimmed = name.trim();
+    if (trimmed && (await onSubmit(trimmed))) onClose();
   };
   return (
-    <Modal label={t("New folder")} onClose={onClose} width={440}>
-      <h2>{t("New folder")}</h2>
+    <Modal label={title} onClose={onClose} width={440}>
+      <h2>{title}</h2>
       <form onSubmit={(e) => void submit(e)} style={{ display: "contents" }}>
         <label className="field">
           {t("Name")}
@@ -126,9 +204,29 @@ function NewFolder({ onClose, onCreated }: { onClose(): void; onCreated(name: st
         </label>
         <div className="acts">
           <button type="button" className="btn" onClick={onClose}>{t("Cancel")}</button>
-          <button type="submit" className="btn pri" disabled={!name.trim()}>{t("Create")}</button>
+          <button type="submit" className="btn pri" disabled={!name.trim()}>{action}</button>
         </div>
       </form>
+    </Modal>
+  );
+}
+
+function ConfirmDelete({ label, question, warning, onClose, onConfirm }: {
+  label: string;
+  question: string;
+  warning: string;
+  onClose(): void;
+  onConfirm(): void;
+}) {
+  const t = useT();
+  return (
+    <Modal label={label} onClose={onClose} width={440}>
+      <h2>{question}</h2>
+      <div>{warning}</div>
+      <div className="acts">
+        <button className="btn" autoFocus onClick={onClose}>{t("Cancel")}</button>
+        <button className="btn bad" onClick={() => { onClose(); onConfirm(); }}>{label}</button>
+      </div>
     </Modal>
   );
 }

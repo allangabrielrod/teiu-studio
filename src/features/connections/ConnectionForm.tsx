@@ -1,12 +1,14 @@
 import { useRef, useState } from "react";
 import { useApp, useT } from "../../app/store";
-import { api, toDbError, type DbError, type Environment, type HostKey, type Profile, type SslMode } from "../../ipc";
+import { api, toDbError, type DbError, type Environment, type HostKey, type Profile, type SshMethod, type SslMode } from "../../ipc";
 import { walker } from "../../theme";
 import { ConnectionError } from "./ConnectionError";
 import { sshDraft, tunnelSettings, typedSecret, type SshDraft } from "./tunnel";
+import { Art } from "../../theme/Art";
 
 const engines = [["PG", "PostgreSQL"], ["MY", "MySQL"], ["MS", "SQL Server"], ["OR", "Oracle"], ["MG", "MongoDB"], ["RD", "Redis"], ["CS", "Cassandra"]];
 const sslModes: [SslMode, string][] = [["off", "Off"], ["prefer", "Prefer"], ["require", "Require"], ["verify-full", "Verify full"]];
+const signIns: [SshMethod, string][] = [["key", "Private key"], ["agent", "SSH agent"], ["password", "Password"]];
 const environments: [Environment, string][] = [["development", "Development"], ["staging", "Staging"], ["production", "Production"]];
 
 const blank: Profile = { id: "", name: "", host: "localhost", port: 5432, database: "postgres", user: "", ssl: "prefer", environment: "development", readOnly: false };
@@ -22,6 +24,7 @@ export function ConnectionForm({ id }: { id: string | null }) {
   const [sshOn, setSshOn] = useState(() => !!profile.ssh);
   const [ssh, setSsh] = useState<SshDraft>(() => sshDraft(profile.ssh));
   const [passphrase, setPassphrase] = useState("");
+  const [sshPassword, setSshPassword] = useState("");
   const [result, setResult] = useState<Result>(null);
   const [busy, setBusy] = useState("");
   /** Raised by Cancel, so a late answer is ignored. */
@@ -32,22 +35,35 @@ export function ConnectionForm({ id }: { id: string | null }) {
     setResult(null);
   };
 
-  const setTunnel = (key: keyof SshDraft, value: string) => {
+  const setTunnel = <K extends keyof SshDraft>(key: K, value: SshDraft[K]) => {
     setSsh((s) => ({ ...s, [key]: value }));
     setResult(null);
+  };
+
+  /** The way of signing in that the saved connection has, whose secret is stored. */
+  const stored = id ? connections.find((c) => c.id === id)?.ssh?.method : undefined;
+
+  const chooseKeyFile = async () => {
+    try {
+      const path = await api.pickKeyFile();
+      if (path) setTunnel("keyFile", path);
+    } catch (error) {
+      setResult({ ok: false, error: toDbError(error), save: false });
+    }
   };
 
   const submit = async (save: boolean) => {
     const current = ++attempt.current;
     const value = { ...profile, name: profile.name.trim() || profile.database, port: Number(port), ssh: tunnelSettings(sshOn, ssh) };
     const secret = typedSecret(id, password);
-    const keySecret = sshOn ? typedSecret(id, passphrase) : null;
+    const keySecret = sshOn && ssh.method === "key" ? typedSecret(id, passphrase) : null;
+    const loginSecret = sshOn && ssh.method === "password" ? typedSecret(id, sshPassword) : null;
     setResult(null);
     setBusy(t(save ? "Connecting…" : "Testing the connection…"));
     try {
-      await api.testConnection(value, secret, keySecret);
+      await api.testConnection(value, secret, keySecret, loginSecret);
       if (current !== attempt.current) return;
-      if (save) await saved(await api.saveConnection(value, secret, keySecret));
+      if (save) await saved(await api.saveConnection(value, secret, keySecret, loginSecret));
       else setResult({ ok: true });
     } catch (error) {
       if (current === attempt.current) setResult({ ok: false, error: toDbError(error), save });
@@ -123,8 +139,21 @@ export function ConnectionForm({ id }: { id: string | null }) {
                 {text("SSH host", ssh.host, (v) => setTunnel("host", v), { required: true, placeholder: "bastion.example.com" })}
                 {text("SSH port", ssh.port, (v) => setTunnel("port", v), { required: true, type: "number", min: 1, max: 65535 })}
                 {text("SSH user", ssh.user, (v) => setTunnel("user", v), { required: true })}
-                {text("Private key file", ssh.keyFile, (v) => setTunnel("keyFile", v), { required: true, placeholder: t("Choose a key file") })}
-                {text("Key passphrase", passphrase, setPassphrase, { type: "password", placeholder: id && profile.ssh ? t("Saved. Leave blank to keep it") : "" })}
+                {pills("Sign in with", signIns, ssh.method, (v) => setTunnel("method", v))}
+                {ssh.method === "key" && (
+                  <>
+                    <div className="field">
+                      <label htmlFor="ssh-key-file">{t("Private key file")}</label>
+                      <div style={{ display: "flex", gap: 6 }}>
+                        <input id="ssh-key-file" style={{ flex: 1, minWidth: 0 }} value={ssh.keyFile} onChange={(e) => setTunnel("keyFile", e.target.value)} required autoComplete="off" autoCapitalize="off" spellCheck={false} />
+                        <button type="button" className="btn" onClick={() => void chooseKeyFile()}>{t("Choose a key file")}</button>
+                      </div>
+                    </div>
+                    {text("Key passphrase", passphrase, setPassphrase, { type: "password", placeholder: stored === "key" ? t("Saved. Leave blank to keep it") : "" })}
+                  </>
+                )}
+                {ssh.method === "password" && text("SSH password", sshPassword, setSshPassword, { type: "password", required: stored !== "password", placeholder: stored === "password" ? t("Saved. Leave blank to keep it") : "" })}
+                {ssh.method === "agent" && <div className="mu wide">{t("The keys loaded in ssh-agent are used. No key or passphrase is stored.")}</div>}
                 <div className="mu wide">{t("The host and port of the database are the ones the SSH server sees.")}</div>
               </>
             )}
@@ -147,7 +176,7 @@ export function ConnectionForm({ id }: { id: string | null }) {
       {busy && (
         <div className="veil wait">
           <div className="dlg" role="status" style={{ alignItems: "center", textAlign: "center", width: 300 }}>
-            <img src={walker(theme)} alt="" style={{ height: 56, imageRendering: "pixelated" }} />
+            <Art svg={walker(theme)} height={56} />
             <b>{busy}</b>
             <button className="btn bad" onClick={() => { attempt.current++; setBusy(""); }}>{t("Cancel")}</button>
           </div>

@@ -34,8 +34,32 @@ The interface never talks to a database and never receives a stored password.
 | `src/features/diagram` | ER diagram: layout, screen and PNG drawing |
 | `src/features/backup` | backup and restore screen |
 | `src/features/table` | table editor: loaded rows, pending edits and review |
-| `src/theme` | CSS variables generated from `tokens.json` |
+| `src/theme` | CSS variables generated from `tokens.json`; mascot art |
 | `src/i18n` | translations keyed by the English text |
+
+### Translating errors
+
+A `DbError` message written by the app is an English template: values go in `args` through
+`DbError::arg`, never in `format!`, and `errorMessage` in `src/app/errors.ts` translates it.
+An app-written `detail` uses `detail_args` the same way. Server text has no arguments and is
+shown as it came.
+
+`src/i18n/coverage.test.ts` reads the sources of both sides and fails on a `t()` key, a text in
+the markup or a sentence without translations. It recognizes a sentence by its capital first
+letter (or a placeholder or tool name), so a single word in a table or a message that starts
+in lowercase can slip past it.
+
+### Loading
+
+Startup reads one script plus the mascot drawings of the theme in use. Each screen in
+`app/screens.tsx` is a `React.lazy` chunk, read the first time it is shown, and with it what
+only screens use, such as CodeMirror. A module imported by the shell must not import a screen.
+
+Each mascot drawing is a chunk too. `loadArt` reads a theme's drawings before the first frame
+and before `setTheme` switches to it; Settings reads every mascot for its theme cards.
+
+The chunks ship inside the app and are covered by `default-src 'self'` in the content security
+policy. Vite's modulepreload polyfill is off because it uses `fetch`, which the policy refuses.
 
 ## Backend
 
@@ -59,6 +83,8 @@ reading the structure uses the catalog client.
 3. Columns and rows go to the interface in blocks through a Tauri channel.
 4. Rows past the limit are read and discarded. Cancelling instead would roll back writes.
 5. The run is recorded in the history. `json_file.rs` reads and writes such local lists.
+   `explain_query`, `apply_changes` and `add_column` are recorded too: the driver hands the
+   script to a `ScriptSink` just before sending it, so a refused one leaves no entry.
 6. `cancel_query` uses a PostgreSQL cancel token, which works while the client is busy.
 
 The query timeout is a `statement_timeout` set on the query client only while it is outside a
@@ -122,7 +148,10 @@ of its own with the stored password. Retention happens in `backup/schedule.rs` a
 only files that `backups.json` lists as scheduled and whose size is still the one written.
 
 `cargo test` runs the tools of the sample database's container through `dev/pg-tools`, so no
-client has to be installed and its version matches the server.
+client has to be installed and its version matches the server. For a tunneled connection the
+tool must reach a port on this computer's loopback address: on Linux it runs in a container on
+the host's network, elsewhere in the sample database's container through
+`host.docker.internal`.
 
 ## Safety limits
 
@@ -142,8 +171,26 @@ guarantee.
 `ssh.rs` opens one SSH connection per session. Every database connection, including the one
 that cancels a query, is a `direct-tcpip` channel handed to the driver as its socket, so no
 local port is opened. TLS still checks the certificate against the database's host name. The
-tunnel closes when the session is dropped. `pg_dump` and `pg_restore` cannot use these
-channels, so backup and restore refuse tunneled connections.
+tunnel closes when the session is dropped.
+
+`pg_dump` and `pg_restore` open connections of their own, so backup and restore ask the
+session for a `Forward`: a listener on a random port of 127.0.0.1 that carries each connection
+over a channel of the session's SSH connection, with the host key and sign-in already checked.
+It is created just before the tool starts and dropped, with its connections, after the tool
+ends, fails or is cancelled. The tool gets `--host` with the database's name, which libpq
+checks the certificate against, and `PGHOSTADDR` and `--port` with the local end. A tunneled
+profile without a forward is refused, never connected to directly. The port is open to every
+user of the computer while it lasts; only the database's authentication protects it. A
+scheduled backup opens its own session from the stored secrets, and an unknown host key fails
+it, since nobody is there to confirm one.
+
+The session signs in with a key file, `ssh-agent` or a password. Nothing secret is sent before
+the host key is accepted. The host is checked against the `known_hosts` files: a recorded key
+decides alone, and only for a host without one are certificates requested, if a
+`@cert-authority` line matches it. russh checks that the server holds the certified key and
+leaves the certificate itself (authority, signature, validity, principals, critical options)
+to `ssh.rs`. The key passphrase and the SSH password are separate entries of the password
+store, so one is never sent as the other.
 
 ## Adding an engine
 

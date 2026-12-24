@@ -171,10 +171,7 @@ async fn keeps_no_row_when_a_later_one_fails() {
     // Assert
     let found = table.contents().await;
     table.drop().await;
-    assert_eq!(
-        result.unwrap_err().detail.as_deref(),
-        Some("Rows 501 to 601 of the file")
-    );
+    assert_eq!(result.unwrap_err().values.detail_args, ["501", "601"]);
     assert!(found.is_empty());
 }
 

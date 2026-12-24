@@ -165,6 +165,15 @@ mod tests {
     }
 
     #[test]
+    fn flags_a_delete_copied_from_the_history_of_the_planner() {
+        // Act
+        let found = kinds("EXPLAIN (ANALYZE, VERBOSE, FORMAT JSON) DELETE FROM orders");
+
+        // Assert
+        assert_eq!(found, vec![RiskKind::DeleteAll]);
+    }
+
+    #[test]
     fn flags_a_later_statement_of_a_script() {
         // Act
         let found = kinds("SELECT 1; DELETE FROM orders;");

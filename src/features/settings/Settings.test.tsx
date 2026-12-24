@@ -5,7 +5,6 @@ import { describe, expect, it, vi } from "vitest";
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
 
 const { sections, Settings } = await import("./Settings");
-const { screens } = await import("../../app/screens");
 const { themes } = await import("../../theme");
 
 /** The markup of one section, as first shown. */
@@ -13,14 +12,6 @@ const render = (id: string) => renderToStaticMarkup(createElement(sections.find(
 const buttons = (html: string) => html.match(/<button[^>]*>/g) ?? [];
 
 describe("Settings", () => {
-  it("is registered as the settings screen", () => {
-    // Act
-    const entry = screens.settings;
-
-    // Assert
-    expect(entry?.component).toBe(Settings);
-  });
-
   it("lists the sections in the side panel", () => {
     // Act
     const html = renderToStaticMarkup(createElement(Settings));

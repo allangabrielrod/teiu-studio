@@ -1,5 +1,5 @@
 mod app_icon;
-mod backup;
+pub mod backup;
 mod backup_commands;
 mod commands;
 pub mod drivers;
@@ -47,6 +47,7 @@ pub fn run() {
             commands::list_connections,
             commands::test_connection,
             commands::trust_host_key,
+            commands::pick_key_file,
             commands::save_connection,
             commands::duplicate_connection,
             commands::delete_connection,
@@ -65,6 +66,9 @@ pub fn run() {
             commands::list_saved,
             commands::save_query,
             commands::create_folder,
+            commands::delete_saved,
+            commands::rename_folder,
+            commands::delete_folder,
             commands::mark_saved_run,
             commands::table_rows,
             commands::preview_changes,

@@ -8,6 +8,8 @@ import { ReviewPanel } from "./ReviewPanel";
 import { TableBanner } from "./TableBanner";
 import { emptyTable, tableKey, useTables } from "./store";
 import type { ViewProps } from "./TableScreen";
+import { Art } from "../../theme/Art";
+import { errorMessage } from "../../app/errors";
 
 export function DataView({ table, tabs }: ViewProps) {
   const t = useT();
@@ -59,14 +61,14 @@ export function DataView({ table, tabs }: ViewProps) {
       {loadError && (
         <div className="note-line">
           <div className="err" role="alert">
-            <span className="mono">{t(loadError.message)}</span>
+            <span className="mono">{errorMessage(t, loadError)}</span>
             {loadError.hint && <div>{t(loadError.hint)}</div>}
           </div>
         </div>
       )}
       {!data ? (
         <div className="state" role="status">
-          {loading && <img className="wait" src={walker(theme)} alt="" style={{ height: 56, imageRendering: "pixelated" }} />}
+          {loading && <Art className="wait" svg={walker(theme)} height={56} />}
         </div>
       ) : (
         <div className="data grid" aria-busy={loading}>
@@ -134,7 +136,7 @@ export function DataView({ table, tabs }: ViewProps) {
       {review && <ReviewPanel table={table} />}
       {!review && state.applyError && (
         <div className="note-line">
-          <div className="err" role="alert">{t(state.applyError.message)}</div>
+          <div className="err" role="alert">{errorMessage(t, state.applyError)}</div>
         </div>
       )}
     </>

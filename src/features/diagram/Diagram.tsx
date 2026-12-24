@@ -4,6 +4,8 @@ import { api, toDbError, type DbError, type SchemaDiagram } from "../../ipc";
 import { walker } from "../../theme";
 import { arrange, boxes, detail, extent, routes, type Positions } from "./layout";
 import { themeColors, toPng } from "./png";
+import { Art } from "../../theme/Art";
+import { errorMessage } from "../../app/errors";
 
 const ZOOMS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2];
 
@@ -60,9 +62,9 @@ export function Diagram({ connectionId, database, schema, lead, current }: Props
     try {
       const png = await toPng(placed, lines, themeColors(canvas.current!));
       const path = await api.exportDiagram(`${database}-${schema}`, png);
-      if (path) notify(t("Diagram saved to {0}", path));
+      if (path) notify("Diagram saved to {0}", path);
     } catch (failure) {
-      notify(toDbError(failure).message);
+      useApp.getState().notifyError(failure);
     } finally {
       setSaving(false);
     }
@@ -90,14 +92,14 @@ export function Diagram({ connectionId, database, schema, lead, current }: Props
       {error && (
         <div className="note-line">
           <div className="err" role="alert">
-            <span className="mono">{t(error.message)}</span>
-            {error.hint && <div>{error.hint}</div>}
+            <span className="mono">{errorMessage(t, error)}</span>
+            {error.hint && <div>{t(error.hint)}</div>}
           </div>
         </div>
       )}
       {!diagram ? (
         <div className="state" role="status">
-          {!error && <img className="wait" src={walker(theme)} alt="" style={{ height: 56, imageRendering: "pixelated" }} />}
+          {!error && <Art className="wait" svg={walker(theme)} height={56} />}
         </div>
       ) : !placed.length ? (
         <div className="state"><span className="mu">{t("No tables in this schema")}</span></div>
