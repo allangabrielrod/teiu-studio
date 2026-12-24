@@ -134,3 +134,21 @@ describe("worksWith", () => {
     expect(works).toBe(true);
   });
 });
+
+describe("worksWith for SQL Server", () => {
+  it("lets it use the ER diagram", () => {
+    // Act
+    const works = worksWith(sqlServer, "diagram");
+
+    // Assert
+    expect(works).toBe(true);
+  });
+
+  it("lets it use the formatter", () => {
+    // Act
+    const works = worksWith(sqlServer, "format");
+
+    // Assert
+    expect(works).toBe(true);
+  });
+});
