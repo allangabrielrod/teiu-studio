@@ -9,6 +9,7 @@ import { canExport } from "../transfer/export";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { Grid } from "./Grid";
 import type { Run } from "./run";
+import { Art } from "../../theme/Art";
 
 type Mode = "split" | "max" | "hidden";
 
@@ -117,7 +118,7 @@ export function Waiting({ label, children }: { label: string; children?: React.R
   const theme = useApp((s) => s.theme);
   return (
     <div className="state" role="status">
-      <img className="wait" src={walker(theme)} alt="" style={{ height: 56, imageRendering: "pixelated" }} />
+      <Art className="wait" svg={walker(theme)} height={56} />
       <b>{label}</b>
       {children}
     </div>

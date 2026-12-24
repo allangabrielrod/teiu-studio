@@ -8,6 +8,7 @@ import { ReviewPanel } from "./ReviewPanel";
 import { TableBanner } from "./TableBanner";
 import { emptyTable, tableKey, useTables } from "./store";
 import type { ViewProps } from "./TableScreen";
+import { Art } from "../../theme/Art";
 
 export function DataView({ table, tabs }: ViewProps) {
   const t = useT();
@@ -66,7 +67,7 @@ export function DataView({ table, tabs }: ViewProps) {
       )}
       {!data ? (
         <div className="state" role="status">
-          {loading && <img className="wait" src={walker(theme)} alt="" style={{ height: 56, imageRendering: "pixelated" }} />}
+          {loading && <Art className="wait" svg={walker(theme)} height={56} />}
         </div>
       ) : (
         <div className="data grid" aria-busy={loading}>

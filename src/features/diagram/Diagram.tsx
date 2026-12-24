@@ -4,6 +4,7 @@ import { api, toDbError, type DbError, type SchemaDiagram } from "../../ipc";
 import { walker } from "../../theme";
 import { arrange, boxes, detail, extent, routes, type Positions } from "./layout";
 import { themeColors, toPng } from "./png";
+import { Art } from "../../theme/Art";
 
 const ZOOMS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2];
 
@@ -97,7 +98,7 @@ export function Diagram({ connectionId, database, schema, lead, current }: Props
       )}
       {!diagram ? (
         <div className="state" role="status">
-          {!error && <img className="wait" src={walker(theme)} alt="" style={{ height: 56, imageRendering: "pixelated" }} />}
+          {!error && <Art className="wait" svg={walker(theme)} height={56} />}
         </div>
       ) : !placed.length ? (
         <div className="state"><span className="mu">{t("No tables in this schema")}</span></div>

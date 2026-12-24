@@ -5,6 +5,7 @@ import { modKey } from "./platform";
 import { screens } from "./screens";
 import { useActive, useApp, useT } from "./store";
 import { version } from "../../package.json";
+import { Art } from "../theme/Art";
 
 const environments = { development: "Development", staging: "Staging", production: "Production" };
 
@@ -17,7 +18,7 @@ export function TopBar() {
   return (
     <div className="top">
       <button className="home-link" title={t("Home")} aria-label={t("Home")} onClick={() => show({ name: "home" })}>
-        <img src={mascot(theme)} alt="" style={{ height: 30, imageRendering: "pixelated" }} />
+        <Art svg={mascot(theme)} height={30} />
         <b style={{ fontSize: 19 }}>Teiú Studio</b>
       </button>
       {active && (
