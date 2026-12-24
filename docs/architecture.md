@@ -34,8 +34,20 @@ The interface never talks to a database and never receives a stored password.
 | `src/features/diagram` | ER diagram: layout, screen and PNG drawing |
 | `src/features/backup` | backup and restore screen |
 | `src/features/table` | table editor: loaded rows, pending edits and review |
-| `src/theme` | CSS variables generated from `tokens.json` |
+| `src/theme` | CSS variables generated from `tokens.json`; mascot art |
 | `src/i18n` | translations keyed by the English text |
+
+### Loading
+
+Startup reads one script plus the mascot drawings of the theme in use. Each screen in
+`app/screens.tsx` is a `React.lazy` chunk, read the first time it is shown, and with it what
+only screens use, such as CodeMirror. A module imported by the shell must not import a screen.
+
+Each mascot drawing is a chunk too. `loadArt` reads a theme's drawings before the first frame
+and before `setTheme` switches to it; Settings reads every mascot for its theme cards.
+
+The chunks ship inside the app and are covered by `default-src 'self'` in the content security
+policy. Vite's modulepreload polyfill is off because it uses `fetch`, which the policy refuses.
 
 ## Backend
 

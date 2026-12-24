@@ -1,7 +1,7 @@
-import { useEffect } from "react";
+import { Suspense, useEffect } from "react";
 import { ConnectionForm } from "../features/connections/ConnectionForm";
 import { DeleteDialog } from "../features/connections/DeleteDialog";
-import { useTableTitle } from "../features/table/TableScreen";
+import { useTableTitle } from "../features/table/views";
 import { Welcome } from "../features/connections/Welcome";
 import { HomeScreen } from "../features/home/HomeScreen";
 import { SaveDialog } from "../features/saved/SaveDialog";
@@ -10,7 +10,7 @@ import { Rail, StatusBar, TopBar } from "./Chrome";
 import { useIdleDisconnect } from "./idle";
 import { useScheduledBackups } from "../features/backup/schedule";
 import { isMac } from "./platform";
-import { screens } from "./screens";
+import { loading, screens } from "./screens";
 import { opensNewTab, opensSearch, opensSettings, savesQuery } from "./shortcuts";
 import { useApp, useT } from "./store";
 import { showThemeIcon } from "../theme/appIcon";
@@ -120,7 +120,11 @@ export function App() {
             {screen.name === "form" ? (
               <ConnectionForm key={screen.id ?? "new"} id={screen.id} />
             ) : (
-              entry && <entry.component />
+              entry && (
+                <Suspense fallback={loading}>
+                  <entry.component />
+                </Suspense>
+              )
             )}
           </div>
           <StatusBar />

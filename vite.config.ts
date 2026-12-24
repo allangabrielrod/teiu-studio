@@ -8,6 +8,10 @@ const host = process.env.TAURI_DEV_HOST;
 export default defineConfig(() => ({
   plugins: [react()],
 
+  // The polyfill preloads chunks with fetch(), which the content security policy refuses.
+  // Without it, a webview that lacks modulepreload just loads each chunk when imported.
+  build: { modulePreload: { polyfill: false } },
+
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //
   // 1. prevent Vite from obscuring rust errors

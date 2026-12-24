@@ -6,6 +6,11 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The app reads much less at startup: screens, the SQL editor and the mascot drawings load when
+  first used.
+
 ### Fixed
 
 - The mascot keeps animating when the system pauses animated images.

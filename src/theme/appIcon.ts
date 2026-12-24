@@ -1,7 +1,7 @@
 import { isMac } from "../app/shortcuts";
 import { api } from "../ipc";
 
-const icons = import.meta.glob<string>("../assets/Icons/themes/*.svg", { eager: true, query: "?url", import: "default" });
+const icons = import.meta.glob<string>("../assets/Icons/themes/*.svg", { eager: true, query: "?url&no-inline", import: "default" });
 
 const SIZE = 512;
 
