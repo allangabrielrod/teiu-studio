@@ -599,6 +599,7 @@ impl MySqlSession {
                 binary: binary_columns(&columns),
                 utc,
                 needs_names,
+                identity: false,
             })?;
         }
         while let Some(row) = result.next().await.map_err(db_error)? {
