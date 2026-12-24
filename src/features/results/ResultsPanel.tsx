@@ -10,6 +10,7 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { Grid } from "./Grid";
 import type { Run } from "./run";
 import { Art } from "../../theme/Art";
+import { errorDetail, errorMessage } from "../../app/errors";
 
 type Mode = "split" | "max" | "hidden";
 
@@ -168,7 +169,7 @@ export function Failure({ error }: { error: DbError }) {
       <div className="state">
         <div className="err" role="alert">
           <b>{t("Blocked: this connection is read-only")}</b>
-          <div>{active.readOnly ? t("Edit the connection to allow writing.") : error.message}</div>
+          <div>{active.readOnly ? t("Edit the connection to allow writing.") : errorMessage(t, error)}</div>
         </div>
       </div>
     );
@@ -177,8 +178,8 @@ export function Failure({ error }: { error: DbError }) {
     <div className="state">
       <div className="err" role="alert" style={{ textAlign: "left", maxWidth: 620 }}>
         <b>{t("Query failed")}{error.line ? ` · ${t("Line {0}", error.line)}` : ""}</b>
-        <div className="mono" style={{ marginTop: 6 }}>{t(error.message)}</div>
-        {error.detail && <div style={{ marginTop: 6 }}>{error.detail}</div>}
+        <div className="mono" style={{ marginTop: 6 }}>{errorMessage(t, error)}</div>
+        {error.detail && <div style={{ marginTop: 6 }}>{errorDetail(t, error)}</div>}
         {error.hint && <div style={{ marginTop: 6 }}>{t(error.hint)}</div>}
       </div>
     </div>

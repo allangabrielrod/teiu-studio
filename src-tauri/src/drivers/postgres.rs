@@ -133,6 +133,7 @@ pub(super) fn db_error(error: tokio_postgres::Error, sql: &str) -> DbError {
         hint: db.hint().map(str::to_owned),
         line,
         host_key: None,
+        values: Box::default(),
     }
 }
 
@@ -553,11 +554,16 @@ async fn import_in(client: &Client, data: &ImportData) -> Result<Imported> {
                 let sql = postgres_edit::insert(schema, table, &rows.columns, chunk)?;
                 done.rows += run_one(client, &sql).await.map_err(|mut error| {
                     let first = number * ROWS_PER_INSERT + 1;
-                    let range = format!("Rows {first} to {} of the file", first + chunk.len() - 1);
+                    let range = [first, first + chunk.len() - 1].map(|row| row.to_string());
                     error.line = None;
-                    error.detail = Some(match error.detail {
-                        Some(detail) => format!("{range}. {detail}"),
-                        None => range,
+                    error.values.detail_args = range.to_vec();
+                    error.detail = Some(match error.detail.take() {
+                        // The server's own words are passed on as an argument.
+                        Some(server) => {
+                            error.values.detail_args.push(server);
+                            "Rows {0} to {1} of the file. {2}".to_owned()
+                        }
+                        None => "Rows {0} to {1} of the file".to_owned(),
                     });
                     error
                 })?;
@@ -949,7 +955,7 @@ impl Session for PgSession {
                 );
                 leaves(self.names(database, &sql, &[schema, name]).await?, "trigger", at)
             }
-            other => return Err(DbError::other(format!("unknown tree node: {other}"))),
+            other => return Err(DbError::other("Unknown tree node: {0}").arg(other)),
         })
     }
 

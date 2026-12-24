@@ -51,7 +51,7 @@ export function Rail() {
   const show = useApp((s) => s.show);
   const current = useApp((s) => (s.screen.name === "table" ? "workspace" : s.screen.name));
   return (
-    <nav className="rail" aria-label="Tools">
+    <nav className="rail" aria-label={t("Tools")}>
       {tools.map(([icon, name, label]) => (
         <button
           key={name}

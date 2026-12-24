@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { useApp, useT } from "../../app/store";
-import { api, toDbError, type Profile, type TreeNode } from "../../ipc";
+import { api, toDbError, type Profile, type DbError, type TreeNode } from "../../ipc";
 import { tableKey } from "../table/store";
 import { nodeKey, useTreeMemory } from "./memory";
+import { errorMessage } from "../../app/errors";
 
 const server = { kind: "server" };
 
@@ -34,7 +35,7 @@ export function ObjectTree() {
       </div>
       {menu && (
         <>
-          <button className="mback" aria-label="Close menu" onClick={() => setMenu(null)} />
+          <button className="mback" aria-label={t("Close menu")} onClick={() => setMenu(null)} />
           <div className="cmenu" role="menu" style={{ top: menu.top }}>
             {item("Edit connection", () => show({ name: "form", id: menu.id }))}
             {item("Duplicate", () => void duplicate(menu.id))}
@@ -84,17 +85,21 @@ function useOpen(connectionId: string, key: string, fallback = false) {
   return [open, (value: boolean) => setOpen(connectionId, key, value)] as const;
 }
 
-type Loaded = TreeNode[] | { error: string } | null;
+type Loaded = TreeNode[] | { error: DbError } | null;
 
 /** Loads one level the first time it is shown. */
 function Children({ connectionId, parent, depth }: { connectionId: string; parent: TreeNode["node"]; depth: number }) {
+  const t = useT();
   const [nodes, setNodes] = useState<Loaded>(null);
   useEffect(() => {
-    api.treeChildren(connectionId, parent).then(setNodes, (e) => setNodes({ error: toDbError(e).message }));
+    api.treeChildren(connectionId, parent).then(setNodes, (e) => setNodes({ error: toDbError(e) }));
   }, [connectionId, parent]);
   const pad = { paddingLeft: depth * 12 + 16 };
   if (nodes === null) return <div className="node" style={pad}><span className="note">…</span></div>;
-  if ("error" in nodes) return <div className="node" style={pad} title={nodes.error}><span className="note">{nodes.error}</span></div>;
+  if ("error" in nodes) {
+    const message = errorMessage(t, nodes.error);
+    return <div className="node" style={pad} title={message}><span className="note">{message}</span></div>;
+  }
   return nodes.map((n) => <Item key={`${n.node.kind}:${n.label}`} connectionId={connectionId} item={n} depth={depth} />);
 }
 

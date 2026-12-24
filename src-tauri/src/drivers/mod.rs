@@ -111,12 +111,28 @@ pub struct HostKey {
 #[error("{message}")]
 pub struct DbError {
     pub kind: ErrorKind,
+    /// The app's own messages are written in English with `{0}`… where `args` go,
+    /// so that the interface can translate them.
     pub message: String,
     pub detail: Option<String>,
     pub hint: Option<String>,
     /// 1-based line of the script where the server located the problem.
     pub line: Option<u32>,
     pub host_key: Option<Box<HostKey>>,
+    /// Boxed to keep the error small.
+    #[serde(flatten)]
+    pub values: Box<Values>,
+}
+
+/// What goes in the placeholders of an error's texts.
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Values {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub args: Vec<String>,
+    /// For a `detail` written by the app; empty for the server's own.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub detail_args: Vec<String>,
 }
 
 impl DbError {
@@ -128,11 +144,18 @@ impl DbError {
             hint: None,
             line: None,
             host_key: None,
+            values: Box::default(),
         }
     }
 
     pub fn other(message: impl ToString) -> Self {
         Self::new(ErrorKind::Other, message.to_string())
+    }
+
+    /// Fills the next placeholder of `message`.
+    pub fn arg(mut self, value: impl ToString) -> Self {
+        self.values.args.push(value.to_string());
+        self
     }
 }
 

@@ -127,7 +127,7 @@ fn says_when_every_tool_is_older_than_the_server() {
     let error = usable("pg_dump", tools(&[14]), 17).unwrap_err();
 
     // Assert
-    assert_eq!(error.message, "pg_dump is older than the server");
+    assert_eq!(error.message, "{0} is older than the server");
 }
 
 #[test]
@@ -136,7 +136,16 @@ fn says_when_the_tool_is_not_installed() {
     let error = usable("pg_dump", Vec::new(), 17).unwrap_err();
 
     // Assert
-    assert_eq!(error.message, "pg_dump was not found on this computer");
+    assert_eq!(error.message, "{0} was not found on this computer");
+}
+
+#[test]
+fn names_the_missing_tool_in_an_argument() {
+    // Act
+    let error = usable("pg_dump", Vec::new(), 17).unwrap_err();
+
+    // Assert
+    assert_eq!(error.values.args, ["pg_dump"]);
 }
 
 #[cfg(unix)]
@@ -672,9 +681,13 @@ async fn a_password_that_a_tool_prints_is_hidden() {
     command.env("PGPASSWORD", "s3cret-word");
 
     // Act
-    let result = run(command, "s3cret-word", not_cancelled(), "Backup", |_| {
-        Box::new(|_| Ok(()))
-    })
+    let result = run(
+        command,
+        "s3cret-word",
+        not_cancelled(),
+        "Backup cancelled",
+        |_| Box::new(|_| Ok(())),
+    )
     .await;
 
     // Assert

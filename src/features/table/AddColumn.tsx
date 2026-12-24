@@ -3,6 +3,7 @@ import { useActive, useApp, useDatabaseName, useT } from "../../app/store";
 import { api, toDbError, type ColumnDefinition, type DbError } from "../../ipc";
 import { Statement } from "./ReviewPanel";
 import { tableRef, type OpenTable } from "./store";
+import { errorDetail, errorMessage } from "../../app/errors";
 
 interface Props {
   table: OpenTable;
@@ -95,9 +96,9 @@ export function AddColumn({ table, onClose, onAdded }: Props) {
       {error && (
         <div className="note-line">
           <div className="err" role="alert">
-            <div className="mono">{t(error.message)}</div>
-            {error.detail && <div className="mono">{error.detail}</div>}
-            {error.hint && <div>{error.hint}</div>}
+            <div className="mono">{errorMessage(t, error)}</div>
+            {error.detail && <div className="mono">{errorDetail(t, error)}</div>}
+            {error.hint && <div>{t(error.hint)}</div>}
           </div>
         </div>
       )}

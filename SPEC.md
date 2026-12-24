@@ -75,7 +75,7 @@ Two kinds of tabs:
 
 ## Appearance
 
-**Done**, except the icon that follows the theme.
+**Done.**
 
 ### Themes
 
@@ -123,7 +123,7 @@ logos are not used.
 The tegu's head on a dark rounded square. **Done:** it follows the selected theme while the app
 is running, with no setting for it; the installer, pinned shortcuts and Finder keep the default.
 macOS keeps the platform margin and Windows and Linux fill the tile. On Linux under Wayland the
-desktop may keep showing the default. The tray icon stays monochrome.
+desktop may keep showing the default.
 
 ## Languages
 
@@ -131,6 +131,9 @@ desktop may keep showing the default. The tray icon stays monochrome.
 
 - Catalogs are keyed by the English text, with `{0}` for inserted values.
 - Interface text is translated; SQL, object names and result data never are.
+- The app's own error messages are translated too. What PostgreSQL, the client tools, the
+  system and libraries say is shown as it came, as are the PostgreSQL names of plan steps.
+- A duplicated connection is named in the current language, and keeps that name.
 - Layouts allow about 30% more width for Portuguese and Spanish.
 
 ## Connections
@@ -151,7 +154,7 @@ or reads a password.
 - **Slow queries** come from what the profiler last read since the app started, so there are
   none until it is opened.
 - **Outdated backup:** a database whose newest backup made here is older than 3 days. One never
-  backed up here is not listed. There is no schedule, so no next backup is announced.
+  backed up here is not listed. Scheduled backups are not announced here.
 - "Needs attention" is hidden when there is nothing to report.
 
 ### New and edit connection
@@ -551,7 +554,7 @@ All **Planned**.
 
 ## Settings
 
-Screen `Settings`. **Partial**: it opens from the rail and with `⌘/Ctrl ,`. Themes, Language,
+Screen `Settings`. **Done**: it opens from the rail and with `⌘/Ctrl ,`. Themes, Language,
 Shortcuts, Editor, Connections and safety, and About are done. Backups has the defaults for new backups, and verification is locked on. About lists only PostgreSQL, the engine that works. Defaults in bold.
 
 | Section | Setting | Values |

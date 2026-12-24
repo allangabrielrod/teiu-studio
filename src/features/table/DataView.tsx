@@ -9,6 +9,7 @@ import { TableBanner } from "./TableBanner";
 import { emptyTable, tableKey, useTables } from "./store";
 import type { ViewProps } from "./TableScreen";
 import { Art } from "../../theme/Art";
+import { errorMessage } from "../../app/errors";
 
 export function DataView({ table, tabs }: ViewProps) {
   const t = useT();
@@ -60,7 +61,7 @@ export function DataView({ table, tabs }: ViewProps) {
       {loadError && (
         <div className="note-line">
           <div className="err" role="alert">
-            <span className="mono">{t(loadError.message)}</span>
+            <span className="mono">{errorMessage(t, loadError)}</span>
             {loadError.hint && <div>{t(loadError.hint)}</div>}
           </div>
         </div>
@@ -135,7 +136,7 @@ export function DataView({ table, tabs }: ViewProps) {
       {review && <ReviewPanel table={table} />}
       {!review && state.applyError && (
         <div className="note-line">
-          <div className="err" role="alert">{t(state.applyError.message)}</div>
+          <div className="err" role="alert">{errorMessage(t, state.applyError)}</div>
         </div>
       )}
     </>

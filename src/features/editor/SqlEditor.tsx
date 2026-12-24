@@ -113,7 +113,11 @@ export function SqlEditor({ tables, viewRef }: { tables: TableColumns[]; viewRef
   }, [tabId, viewRef]);
 
   useEffect(() => {
-    viewRef.current?.dispatch({ effects: language.reconfigure(sqlSupport(tables, locale)) });
+    viewRef.current?.dispatch({ effects: language.reconfigure([
+      sqlSupport(tables, locale),
+      // CodeMirror's own label for the list of suggestions.
+      EditorState.phrases.of({ Completions: translate(locale, "Completions") }),
+    ]) });
   }, [tables, locale, tabId, viewRef]);
 
   // A tab kept from before has the preferences it was created with.

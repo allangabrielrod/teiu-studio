@@ -1,7 +1,6 @@
 import { create } from "zustand";
 import { useApp } from "../../app/store";
-import { translate } from "../../i18n";
-import { api, toDbError, type ExportOptions, type ExportSource } from "../../ipc";
+import { api, type ExportOptions, type ExportSource } from "../../ipc";
 import type { Run } from "../results/run";
 
 /** A result can be exported once it has finished and has columns. */
@@ -41,14 +40,14 @@ export const useExport = create<ExportState>()((set, get) => ({
       const done = await api.exportData(connectionId, source, options, () =>
         set({ phase: "writing", startedAt: performance.now() }),
       );
-      if (done) notify(translate(useApp.getState().language, "Exported {0} rows to {1}", done.rows, done.path));
+      if (done) notify("Exported {0} rows to {1}", done.rows, done.path);
     } catch (error) {
-      notify(toDbError(error).message);
+      useApp.getState().notifyError(error);
     } finally {
       set({ phase: "idle" });
     }
   },
   async cancel() {
-    await api.cancelExport().catch((error) => useApp.getState().notify(toDbError(error).message));
+    await api.cancelExport().catch((error) => useApp.getState().notifyError(error));
   },
 }));

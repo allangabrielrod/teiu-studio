@@ -35,6 +35,9 @@ All notable changes are listed here. The format follows
 - **Open backups** is also offered after a destructive statement that returns rows.
 - Editor suggestions say whether a name is a table, view, schema or keyword, as columns already
   showed their data type. A name with a dot in it is suggested whole.
+- Labels, error hints and error messages that stayed in English are translated, including
+  those about import files, the PostgreSQL client tools and SSH tunnels. A duplicated
+  connection is named in the current language.
 
 ## [0.1.0] - 2026-12-23
 
