@@ -69,6 +69,13 @@ const notShown = new Set([
   // Folders where the PostgreSQL tools are looked for.
   "Program Files/PostgreSQL",
   "Program Files/pgAdmin 4",
+  // MySQL's names of plan steps, left as the server words them, like PostgreSQL's.
+  "Delete from {target}",
+  "Update {target}",
+  "Table scan on {table}",
+  "Index scan on {table}{using}",
+  "Index range scan on {table}{using}",
+  "Index lookup on {table}{using}",
   // Shortcut keys.
   "Shift F",
 ]);

@@ -214,6 +214,10 @@ The driver takes no stream, so a tunneled connection goes through `Tunnel::forwa
 port of 127.0.0.1 that accepts one connection. TLS checks the certificate against the
 database's host name. The driver is told not to move to the server's local socket.
 
+`mysql_plan.rs` is the planner. MySQL cannot undo everything a statement does, so it runs
+`EXPLAIN ANALYZE` only on reads, inside `START TRANSACTION READ ONLY`, and only estimates the
+plan of a write. It explains on a connection of its own, which `cancel` kills.
+
 `mysql_edit.rs` is the table editor. It reads with the filter on a connection of its own, in a
 read-only transaction, after the server has prepared the whole query as one statement. The
 statements of a change need each column's type, so the session keeps the columns of the tables
@@ -229,6 +233,5 @@ row.
 3. Set `supported` for the engine in `src/app/engines.ts`, which holds its port, default database
    and SSL modes, and add its editor dialect in `SqlEditor.tsx`.
 4. Say which screens work with it (`allTools` and `worksWith` in `engines.ts`) and disable the
-   others: import, the formatter, the planner, the profiler and backup are written for
-   PostgreSQL.
+   others: import, the formatter, the profiler and backup are written for PostgreSQL.
 5. Add tests against a real server in `dev/docker-compose.yml`.

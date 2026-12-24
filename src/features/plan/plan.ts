@@ -36,12 +36,19 @@ export interface Step {
   share: number;
   /** An English key for `t()`. */
   note: string;
-  node: PlanNode;
+  /** PostgreSQL's step, to suggest an index from. */
+  node?: PlanNode;
+  /** The index suggested by an engine that works it out with the step. */
+  suggestion?: string | null;
+  /** The rows expected, of a step that was not measured. */
+  rows?: string;
 }
 
 export interface Plan {
   totalMs: number;
   steps: Step[];
+  /** Why the plan was estimated instead of measured; unset for a measured one. */
+  estimated?: "write" | "refused";
 }
 
 const notes: Record<string, string> = {

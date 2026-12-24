@@ -3,6 +3,7 @@
 pub mod mysql;
 mod mysql_diagram;
 mod mysql_edit;
+mod mysql_plan;
 mod mysql_structure;
 pub mod postgres;
 mod postgres_diagram;

@@ -1,8 +1,15 @@
 import { useMemo, useState } from "react";
+import { engineOf } from "../../app/engines";
 import { useActive, useApp, useT, type Explain } from "../../app/store";
 import { ConfirmDialog } from "../results/ConfirmDialog";
 import { Failure, Running, Waiting } from "../results/ResultsPanel";
-import { parsePlan, suggestIndex } from "./plan";
+import { isMysqlPlan, parseMysqlPlan } from "./mysqlPlan";
+import { parsePlan, suggestIndex, type Plan } from "./plan";
+
+const reasons = {
+  write: "MySQL measures only statements that read. This plan is estimated, and the statement was not run.",
+  refused: "The statement writes while it runs, so it was not measured. This plan is estimated, and nothing was kept.",
+};
 
 export function PlanScreen() {
   const t = useT();
@@ -14,7 +21,8 @@ export function PlanScreen() {
   const sql = selection || tab.sql;
   // A plan of another query or connection is not this query's plan.
   const plan = stored && stored.connectionId === active?.id && stored.sql === sql ? stored : undefined;
-  const parsed = useMemo(() => (plan?.status === "done" ? parsePlan(plan.plan, t) : null), [plan, language]);
+  const parsed = useMemo(() => (plan?.status !== "done" ? null : isMysqlPlan(plan.plan) ? parseMysqlPlan(plan.plan, t) : parsePlan(plan.plan, t)), [plan, language]);
+  const mysql = engineOf(active).id === "mysql";
   const isConnected = !!(active && connected[active.id]);
 
   return (
@@ -22,12 +30,13 @@ export function PlanScreen() {
       <section className="panel" style={{ flex: "none" }}>
         <div className="bar">
           <b>{t("Query plan · {0}", tab.label)}</b>
-          {parsed && <span className="chip sp">{t("{0} ms total", parsed.totalMs.toFixed(1))}</span>}
+          {parsed && <span className="chip sp">{parsed.estimated ? t("Estimated plan") : t("{0} ms total", parsed.totalMs.toFixed(1))}</span>}
           <button className={`btn ${parsed ? "" : "sp"}`} onClick={() => show({ name: "workspace" })}>{t("Back to query")}</button>
           <button className="btn pri" disabled={!isConnected || !sql.trim() || plan?.status === "running"} onClick={() => void explain(sql)}>
             {t("Run EXPLAIN ANALYZE")}
           </button>
         </div>
+        {parsed?.estimated && <div className="mu" style={{ padding: "0 12px 10px" }}>{t(reasons[parsed.estimated])}</div>}
       </section>
       {parsed ? (
         <Steps key={plan!.seq} plan={parsed} />
@@ -43,19 +52,19 @@ export function PlanScreen() {
               </div>
             )
           ) : (
-            <Pending plan={plan} sql={sql} />
+            <Pending plan={plan} sql={sql} mysql={mysql} />
           )}
         </section>
       )}
       {plan?.status === "confirm" && (
-        <ConfirmDialog sql={plan.sql} risks={plan.risks!} note={t("The statement runs to be measured, and its changes are rolled back.")} onConfirm={() => void explain(plan.sql, true)} onCancel={declineExplain} />
+        <ConfirmDialog sql={plan.sql} risks={plan.risks!} note={t(mysql ? "MySQL only estimates the plan of a statement that writes: it is not run." : "The statement runs to be measured, and its changes are rolled back.")} onConfirm={() => void explain(plan.sql, true)} onCancel={declineExplain} />
       )}
     </main>
   );
 }
 
 /** Everything shown before there is a plan. */
-function Pending({ plan, sql }: { plan: Explain | undefined; sql: string }) {
+function Pending({ plan, sql, mysql }: { plan: Explain | undefined; sql: string; mysql: boolean }) {
   const t = useT();
   const cancel = useApp((s) => s.cancelExplain);
   if (plan?.status === "running") return <Running startedAt={plan.startedAt} onCancel={() => void cancel()} />;
@@ -66,7 +75,7 @@ function Pending({ plan, sql }: { plan: Explain | undefined; sql: string }) {
       {sql.trim() ? (
         <>
           <pre className="mono" style={{ margin: 0, maxWidth: "100%", maxHeight: 200, overflow: "auto", textAlign: "left", border: "1px solid var(--border)", borderRadius: 8, padding: "8px 14px" }}>{sql}</pre>
-          <span className="mu">{t("EXPLAIN ANALYZE executes the statement: a write really changes your data.")}</span>
+          <span className="mu">{t(mysql ? "A statement that only reads is run to be measured. One that writes is not run: its plan is estimated." : "EXPLAIN ANALYZE executes the statement: a write really changes your data.")}</span>
         </>
       ) : (
         <span className="mu">{t("Write a query in the editor to see its plan.")}</span>
@@ -75,12 +84,12 @@ function Pending({ plan, sql }: { plan: Explain | undefined; sql: string }) {
   );
 }
 
-function Steps({ plan }: { plan: ReturnType<typeof parsePlan> }) {
+function Steps({ plan }: { plan: Plan }) {
   const t = useT();
   const copy = useApp((s) => s.copyToEditor);
   const [selected, setSelected] = useState(() => plan.steps.reduce((worst, step, i) => (step.ms > plan.steps[worst].ms ? i : worst), 0));
   const step = plan.steps[selected];
-  const suggestion = suggestIndex(step.node);
+  const suggestion = step.node ? suggestIndex(step.node) : step.suggestion;
   return (
     <div style={{ display: "flex", gap: 10, flex: 1, minHeight: 0 }}>
       <section className="panel" style={{ flex: 1, padding: 12, gap: 8, overflow: "auto" }}>
@@ -95,9 +104,9 @@ function Steps({ plan }: { plan: ReturnType<typeof parsePlan> }) {
               <span style={{ minWidth: 0, overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis" }} title={x.info}>
                 <b>{x.name}</b> <span className="mu">{x.info}</span>
               </span>
-              <span className="mono" style={{ whiteSpace: "nowrap" }}>{x.ms.toFixed(1)} ms · {x.share}%</span>
+              <span className="mono" style={{ whiteSpace: "nowrap" }}>{plan.estimated ? x.rows : `${x.ms.toFixed(1)} ms · ${x.share}%`}</span>
             </span>
-            <span className="meter" style={{ display: "block" }}><i style={{ width: `${x.share}%` }} /></span>
+            {!plan.estimated && <span className="meter" style={{ display: "block" }}><i style={{ width: `${x.share}%` }} /></span>}
           </button>
         ))}
       </section>
@@ -106,7 +115,7 @@ function Steps({ plan }: { plan: ReturnType<typeof parsePlan> }) {
         <b style={{ fontSize: 17 }}>{step.name}</b>
         <div>{t(step.note)}</div>
         {step.info && <div className="mono" style={{ overflowWrap: "anywhere" }}>{step.info}</div>}
-        <div className="mu">{t("Share of time: {0}", `${step.share}%`)}</div>
+        {!plan.estimated && <div className="mu">{t("Share of time: {0}", `${step.share}%`)}</div>}
         {suggestion && (
           <>
             <div className="cap" style={{ padding: "16px 0 0" }}>{t("Suggestion")}</div>
