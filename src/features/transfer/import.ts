@@ -9,6 +9,8 @@ export interface PendingImport {
   /** Destructive statements left out of `risks`. */
   more: number;
   sql: string;
+  /** Some statements stay done if the import fails after them. */
+  irreversible: boolean;
 }
 
 /** What the last import did. `file` is its name. */
@@ -59,8 +61,8 @@ export const useImport = create<ImportState>()((set, get) => {
       try {
         const outcome = await api.importFile(connectionId, file.token, target, confirmed);
         if (outcome.status === "needsConfirmation") {
-          const { risks, more, sql } = outcome;
-          set({ pending: { connectionId, target, risks, more, sql } });
+          const { risks, more, sql, irreversible } = outcome;
+          set({ pending: { connectionId, target, risks, more, sql, irreversible } });
         } else {
           const { rows, statements } = outcome;
           // The file is let go, so it cannot be imported twice by mistake.
@@ -69,7 +71,13 @@ export const useImport = create<ImportState>()((set, get) => {
           useApp.getState().refresh(connectionId);
         }
       } catch (error) {
-        set({ result: { file: file.name, error: toDbError(error) } });
+        const failure = toDbError(error);
+        set({ result: { file: file.name, error: failure } });
+        if (failure.partial) {
+          // Importing it again would repeat what stayed.
+          set({ file: null });
+          useApp.getState().refresh(connectionId);
+        }
       } finally {
         set({ running: false });
       }

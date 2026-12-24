@@ -171,6 +171,15 @@ pub fn leading_words(statement: &str, count: usize) -> Vec<String> {
         .collect()
 }
 
+/// Every word and name of one statement, in capitals; text and comments are left out.
+pub fn words(statement: &str) -> Vec<String> {
+    code(statement)
+        .into_iter()
+        .filter(|(kind, _)| matches!(kind, Kind::Word | Kind::Name))
+        .map(|(_, text)| text.trim_matches('`').to_uppercase())
+        .collect()
+}
+
 fn has_words(tokens: &[(Kind, &str)], first: &str, second: &[&str]) -> bool {
     tokens.windows(2).any(|pair| {
         pair[0].1.eq_ignore_ascii_case(first)

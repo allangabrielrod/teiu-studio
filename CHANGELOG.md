@@ -8,6 +8,9 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- Import of CSV, JSON and SQL files into MySQL. A SQL script with statements that cannot be
+  undone, such as `CREATE` or `ALTER`, asks for confirmation, and a failed import says what
+  stayed in the database.
 - MySQL connections, with SSL and SSH tunnel, an object browser with stored procedures,
   functions, views and events, and an editor with completion, cancel, query timeout and
   `DELIMITER`. Read-only and production connections only run statements that read. The planner,

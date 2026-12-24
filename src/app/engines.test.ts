@@ -90,4 +90,12 @@ describe("worksWith", () => {
     // Assert
     expect(works).toBe(true);
   });
+
+  it("lets MySQL import files", () => {
+    // Act
+    const works = worksWith(mysql, "import");
+
+    // Assert
+    expect(works).toBe(true);
+  });
 });

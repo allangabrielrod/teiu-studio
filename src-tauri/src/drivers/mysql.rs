@@ -16,6 +16,7 @@ use rustls::RootCertStore;
 use tokio::sync::{Mutex, watch};
 
 use super::mysql_edit;
+use super::mysql_import;
 use super::mysql_structure;
 use super::postgres::{MAX_CELL_CHARS, ROWS_PER_EVENT, clip};
 use super::{
@@ -35,9 +36,9 @@ const READ_ONLY_STATEMENTS: &str =
     "This connection is read-only: only SELECT, SHOW, DESCRIBE, EXPLAIN and USE statements run";
 
 /// Schemas the server keeps for itself.
-const SYSTEM: &str = "('information_schema', 'mysql', 'performance_schema', 'sys')";
+pub(super) const SYSTEM: &str = "('information_schema', 'mysql', 'performance_schema', 'sys')";
 
-mod code {
+pub(super) mod code {
     pub const TOO_MANY_CONNECTIONS: u16 = 1040;
     pub const DATABASE_DENIED: u16 = 1044;
     pub const ACCESS_DENIED: u16 = 1045;
@@ -82,7 +83,7 @@ pub(super) fn db_error(error: mysql_async::Error) -> DbError {
 
 /// As [`db_error`], locating the statement in its script. Only a syntax error
 /// says where in the statement it is.
-fn script_error(error: mysql_async::Error, statement: &Statement) -> DbError {
+pub(super) fn script_error(error: mysql_async::Error, statement: &Statement) -> DbError {
     let within = match &error {
         mysql_async::Error::Server(e) if e.code == code::SYNTAX => e
             .message
@@ -309,7 +310,7 @@ async fn set_read_only(conn: &mut Conn, on: bool) -> Result<()> {
 }
 
 /// Whether a transaction is open, as the server's last answer says.
-async fn in_transaction(conn: &mut Conn) -> Result<bool> {
+pub(super) async fn in_transaction(conn: &mut Conn) -> Result<bool> {
     conn.ping().await.map_err(db_error)?;
     Ok(conn.last_ok_packet().is_some_and(|ok| {
         ok.status_flags()
@@ -1150,8 +1151,22 @@ impl Session for MySqlSession {
             .await
     }
 
-    async fn import(&self, _: &ImportData, _: watch::Receiver<bool>) -> Result<Imported> {
-        Err(unavailable())
+    async fn irreversible(&self, statements: &[Statement]) -> Result<Vec<usize>> {
+        mysql_import::find_irreversible(self, statements).await
+    }
+
+    async fn import(&self, data: &ImportData, cancel: watch::Receiver<bool>) -> Result<Imported> {
+        if !self.writable() {
+            return Err(DbError::new(
+                ErrorKind::ReadOnly,
+                "This connection is read-only",
+            ));
+        }
+        // A connection of its own, so a script cannot reach the editor's, and
+        // closing it rolls back whatever was not committed.
+        let mut link = self.server.open(&self.server.profile.database).await?;
+        let stop = self.server.kill(link.conn.id());
+        mysql_import::import(&mut link.conn, data, cancel, stop).await
     }
 
     async fn server_version(&self) -> Result<u32> {

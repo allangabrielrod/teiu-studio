@@ -52,6 +52,8 @@ export interface DbError {
   detail: string | null;
   /** As `args`, for a `detail` the app wrote; absent for the server's own. */
   detailArgs?: string[];
+  /** A failed import left some of its changes in the database. */
+  partial?: boolean;
   hint: string | null;
   line: number | null;
   hostKey?: HostKey | null;
@@ -98,7 +100,7 @@ export interface ImportTarget {
 
 export type ImportOutcome =
   | { status: "done"; rows: number; statements: number }
-  | { status: "needsConfirmation"; risks: Risk[]; more: number; sql: string };
+  | { status: "needsConfirmation"; risks: Risk[]; more: number; sql: string; irreversible: boolean };
 
 export interface Risk {
   kind: "deleteAll" | "updateAll" | "drop" | "truncate" | "mergeDelete" | "rewrite" | "replace" | "unknown";

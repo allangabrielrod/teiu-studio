@@ -49,12 +49,12 @@ describe("on a MySQL connection", () => {
     expect(host.querySelector('option[value="sql"]')).not.toBeNull();
   });
 
-  it("says that import does not work", async () => {
+  it("offers importing", async () => {
     // Act
     await render(<TransferScreen />);
 
     // Assert
-    expect(host.textContent).toContain("Import does not work with MySQL yet.");
+    expect(host.textContent).not.toContain("Import does not work with MySQL yet.");
   });
 
   it("shows the data of a table", async () => {

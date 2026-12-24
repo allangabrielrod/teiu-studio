@@ -135,6 +135,13 @@ Each statement of a script is sent with the extended protocol, which accepts one
 a script cannot slip a `COMMIT` past the splitter in `import.rs`. Destructive statements are
 found by `guard.rs`; the text that was confirmed is the text that runs.
 
+MySQL (`drivers/mysql_import.rs`) cannot promise all or nothing. `irreversible` names the
+statements a rollback would not undo (anything not known to only write rows or set the
+session, and writes to tables without transactions), and they are confirmed first. Statements
+are prepared, which takes one command each, except those the server cannot prepare. After a
+failure the server's transaction state says what had already been committed, and the error is
+marked `partial`. Rows of CSV and JSON are refused for a table that cannot roll back.
+
 ## Backup and restore
 
 `backup.rs` runs the user's `pg_dump` and `pg_restore` without a shell. Archives go through
@@ -229,6 +236,5 @@ row.
 3. Set `supported` for the engine in `src/app/engines.ts`, which holds its port, default database
    and SSL modes, and add its editor dialect in `SqlEditor.tsx`.
 4. Say which screens work with it (`allTools` and `worksWith` in `engines.ts`) and disable the
-   others: import, the formatter, the planner, the profiler and backup are written for
-   PostgreSQL.
+   others: the formatter, the planner, the profiler and backup are written for PostgreSQL.
 5. Add tests against a real server in `dev/docker-compose.yml`.
