@@ -28,8 +28,8 @@ function useResults(): Result[] {
   const database = useDatabaseName();
   const library = useSaved();
   const engine = engineOf(active);
-  // A table opens in the table editor, which not every engine has.
-  const tables = (active && engine.allTools && completion[active.id]) || [];
+  // A table opens in the table screen, which not every engine has.
+  const tables = (active && worksWith(engine, "table") && completion[active.id]) || [];
 
   const command = (label: string, run: () => void): Result => ({ key: label, label: t(label), kind: t("Command"), open: run });
 
@@ -41,7 +41,8 @@ function useResults(): Result[] {
         key: JSON.stringify([schema, table]),
         label: schema === "public" ? table : `${schema}.${table}`,
         kind: t("Table"),
-        open: () => void openTable({ connectionId: active!.id, database, schema, name: table }),
+        // A MySQL schema is a database, and the table's one is picked to open it.
+        open: () => void openTable({ connectionId: active!.id, database: engine.id === "mysql" ? schema : database, schema, name: table }),
       })),
     ...(library?.queries ?? []).map((q) => ({ key: q.id, label: q.name, kind: t("Saved query"), open: () => void openSaved(q) })),
     // Without a connection the workspace is the welcome screen, with nowhere to write a query.

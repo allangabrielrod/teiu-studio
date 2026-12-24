@@ -1,3 +1,4 @@
+import type { TableView } from "../features/table/store";
 import type { Engine, Profile, SslMode } from "../ipc";
 
 export interface EngineInfo {
@@ -35,10 +36,16 @@ export const engines: EngineInfo[] = [
 export const engineOf = (profile: Pick<Profile, "engine"> | null | undefined): EngineInfo =>
   engines.find((e) => e.id === profile?.engine) ?? engines[0];
 
-const postgresScreens = ["plan", "profiler", "diagram", "backup", "table"];
+const postgresScreens = ["plan", "profiler", "diagram", "backup"];
+
+/** The views of a table that engines without all the tools have. */
+const someViews: Partial<Record<Engine, TableView[]>> = { mysql: ["structure"] };
+
+export const tableViews = (engine: EngineInfo): TableView[] => (engine.allTools ? ["data", "structure", "diagram"] : someViews[engine.id] ?? []);
 
 /** Whether a screen can be used on a connection of this engine. */
-export const worksWith = (engine: EngineInfo, screen: string) => engine.allTools || !postgresScreens.includes(screen);
+export const worksWith = (engine: EngineInfo, screen: string) =>
+  screen === "table" ? tableViews(engine).length > 0 : engine.allTools || !postgresScreens.includes(screen);
 
 /** A new connection moved to `engine`: what was left at the old engine's defaults follows. */
 export function switchEngine(profile: Profile, port: string, engine: EngineInfo): { profile: Profile; port: string } {

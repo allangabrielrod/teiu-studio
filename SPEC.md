@@ -273,7 +273,7 @@ connection
 ```
 
 The server's own databases are left out, and Users lists the accounts the user may see. A table
-only opens in the tree: the table editor is not available.
+opens on its structure: the table editor is not available.
 
 **Database selector (Done, not in the design):** the top bar picks which database of the
 server the editor runs on. Switching opens a new session, clears the results and returns
@@ -335,11 +335,19 @@ statement outside a transaction: earlier statements of a script may already be c
 Works: connecting (SSL modes and SSH tunnel), the object browser, the editor with highlighting
 and completion (names quoted with backquotes), Run with the row limit, cancel, query timeout
 and errors with a line, history, saved queries, command search (without tables), export of
-results as CSV or JSON, and the confirmation and read-only rules of [Safety](#safety).
+results as CSV or JSON, the confirmation and read-only rules of [Safety](#safety), and the table
+structure with **Add column**, which also opens from the command search.
 
 Not available, shown disabled or with a message: the query planner, the profiler, the ER
-diagram, backup and restore, the table editor and structure, import, SQL inserts in export,
-and **Format**.
+diagram, backup and restore, the table editor, import, SQL inserts in export, and **Format**.
+A table therefore opens on **Structure**, with **Data** and **Diagram** disabled.
+
+The structure needs MySQL 8.0.13 or later. **Add column** writes the type's name from a fixed
+list (with its sizes, `unsigned`, `zerofill` or the values of an `enum` or `set`, without
+backslashes), the default as a quoted value (between parentheses for text, blob and JSON
+columns) and `NULL` or `NOT NULL`. It runs on a connection of its own, so it does not join a
+transaction of the editor, and gives up after 10 seconds if the table is locked. As MySQL does,
+a `NOT NULL` column without a default fills the existing rows with an empty value.
 
 A script is split into statements by the app, so `DELIMITER` works as in the `mysql` client,
 and sent one statement at a time. As in that client, a script is not one transaction: the
