@@ -464,6 +464,24 @@ most. As with Run, the confirmation does not see inside functions.
 An index is suggested only for a sequential scan that discards at least 1,000 rows and 90% of
 what it reads, filtered by equalities joined by `AND` or by one range.
 
+With MySQL (8.3 or later) the plan is MySQL's `EXPLAIN FORMAT=JSON`, version 2, read on a
+connection of its own, in the database the editor uses. It does not see the editor's
+uncommitted changes, temporary tables or session settings.
+
+- Only a statement that reads is measured, with `EXPLAIN ANALYZE` in
+  `START TRANSACTION READ ONLY`, so the server refuses writes to tables, those without
+  transactions included.
+- `INSERT`, `REPLACE`, `UPDATE` and `DELETE` are never run: the estimated plan is shown, with
+  the expected rows instead of times, and says so. A read that writes while it runs, such as
+  through a function, is estimated too. These need a connection that can write: MySQL refuses
+  to explain a write in a read-only transaction, so a read-only one gets an error.
+- Statements with executable comments or `INTO OUTFILE`, and other kinds of statement, are
+  refused.
+- As with Run, loadable functions and what a function may change with privileges beyond
+  tables, such as `SET GLOBAL`, are not stopped.
+- The index suggestion is for a measured table scan whose filter discards at least 1,000 rows
+  and 90% of them, with the same kinds of filter.
+
 ### Profiler (`Profiler`)
 
 **Done**, not yet tried in the native window. Numbers come from `pg_stat_statements`, for the

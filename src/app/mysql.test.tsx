@@ -33,12 +33,12 @@ afterEach(() => {
 });
 
 describe("on a MySQL connection", () => {
-  it("disables the query planner", async () => {
+  it("offers the query planner", async () => {
     // Act
     await render(<Rail />);
 
     // Assert
-    expect(host.querySelector<HTMLButtonElement>('[aria-label="Query planner"]')!.disabled).toBe(true);
+    expect(host.querySelector<HTMLButtonElement>('[aria-label="Query planner"]')!.disabled).toBe(false);
   });
 
   it("offers SQL inserts to export", async () => {

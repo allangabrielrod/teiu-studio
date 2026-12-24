@@ -5,6 +5,7 @@ mod mysql_diagram;
 mod mysql_edit;
 pub mod mysql_import;
 mod mysql_profile;
+mod mysql_plan;
 mod mysql_structure;
 pub mod postgres;
 mod postgres_diagram;

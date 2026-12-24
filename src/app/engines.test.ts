@@ -51,12 +51,12 @@ describe("switchEngine", () => {
 });
 
 describe("worksWith", () => {
-  it("keeps the planner from MySQL", () => {
+  it("lets MySQL use the planner", () => {
     // Act
     const works = worksWith(mysql, "plan");
 
     // Assert
-    expect(works).toBe(false);
+    expect(works).toBe(true);
   });
 
   it("lets MySQL use the ER diagram", () => {

@@ -5,7 +5,7 @@
 
 use std::io::ErrorKind as IoErrorKind;
 use std::pin::pin;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -17,6 +17,7 @@ use tokio::sync::{Mutex, watch};
 
 use super::mysql_edit;
 use super::mysql_import;
+use super::mysql_plan;
 use super::mysql_structure;
 use super::postgres::{MAX_CELL_CHARS, ROWS_PER_EVENT, clip};
 use super::{
@@ -561,6 +562,8 @@ pub struct MySqlSession {
     /// Seconds a statement of the editor may run.
     timeout: std::sync::Mutex<Option<u32>>,
     cancel_asked: AtomicBool,
+    /// The number of the connection the planner is using, or 0.
+    planning: AtomicU32,
     /// Browsing never waits on the editor. Opened when first needed.
     catalog: Mutex<Option<Link>>,
     /// The columns of the tables opened in the table editor.
@@ -639,6 +642,7 @@ impl MySqlSession {
             server,
             timeout: Default::default(),
             cancel_asked: Default::default(),
+            planning: Default::default(),
             catalog: Default::default(),
             shapes: Default::default(),
         })
@@ -933,8 +937,61 @@ impl Session for MySqlSession {
         Ok(())
     }
 
-    async fn explain(&self, _: &str, _: ScriptSink<'_>) -> Result<serde_json::Value> {
-        Err(unavailable())
+    /// Explains on a connection of its own, so the editor's transaction is left
+    /// alone. The editor is held meanwhile, as one thing runs at a time.
+    async fn explain(&self, sql: &str, sent: ScriptSink<'_>) -> Result<serde_json::Value> {
+        let mut editor = self
+            .query
+            .try_lock()
+            .map_err(|_| DbError::new(ErrorKind::Busy, "A query is already running"))?;
+        if editor.conn.is_disconnected() {
+            return Err(DbError::new(
+                ErrorKind::Connection,
+                "The connection was lost",
+            ));
+        }
+        self.cancel_asked.store(false, Ordering::SeqCst);
+        // `USE` in the editor may have moved it to another database.
+        let database: Option<Option<String>> = editor
+            .conn
+            .query_first("SELECT DATABASE()")
+            .await
+            .map_err(db_error)?;
+        let mut link = self
+            .server
+            .open(&database.flatten().unwrap_or_default())
+            .await?;
+        let id = link.conn.id();
+        self.planning.store(id, Ordering::SeqCst);
+        let mut expired = false;
+        let result = {
+            let mut work = pin!(async {
+                if self.cancel_asked.load(Ordering::SeqCst) {
+                    return Err(DbError::new(ErrorKind::Cancelled, "Query cancelled"));
+                }
+                mysql_plan::explain(&mut link.conn, sql, self.writable(), sent).await
+            });
+            match self.applied_timeout() {
+                None => work.await,
+                Some(seconds) => tokio::select! {
+                    result = &mut work => result,
+                    () = tokio::time::sleep(Duration::from_secs(seconds.into())) => {
+                        expired = true;
+                        tokio::join!(&mut work, self.server.kill(id)).0
+                    }
+                },
+            }
+        };
+        self.planning.store(0, Ordering::SeqCst);
+        // A stopped `SLEEP` succeeds, and nothing was kept either way.
+        if !expired && !self.cancel_asked.load(Ordering::SeqCst) {
+            return result;
+        }
+        let mut error = DbError::new(ErrorKind::Cancelled, "Query cancelled");
+        if expired {
+            error.hint = Some("It ran longer than the query timeout in Settings.".to_owned());
+        }
+        Err(error)
     }
 
     async fn statement_stats(&self) -> Result<StatsSnapshot> {
@@ -947,7 +1004,10 @@ impl Session for MySqlSession {
         if self.query.try_lock().is_ok() {
             return Ok(());
         }
-        self.server.kill(self.query_id).await
+        match self.planning.load(Ordering::SeqCst) {
+            0 => self.server.kill(self.query_id).await,
+            id => self.server.kill(id).await,
+        }
     }
 
     async fn set_writable(&self, writable: bool) -> Result<()> {
