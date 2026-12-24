@@ -4,6 +4,7 @@ import { api, toDbError, type DbError, type Environment, type HostKey, type Prof
 import { walker } from "../../theme";
 import { ConnectionError } from "./ConnectionError";
 import { sshDraft, tunnelSettings, typedSecret, type SshDraft } from "./tunnel";
+import { Art } from "../../theme/Art";
 
 const engines = [["PG", "PostgreSQL"], ["MY", "MySQL"], ["MS", "SQL Server"], ["OR", "Oracle"], ["MG", "MongoDB"], ["RD", "Redis"], ["CS", "Cassandra"]];
 const sslModes: [SslMode, string][] = [["off", "Off"], ["prefer", "Prefer"], ["require", "Require"], ["verify-full", "Verify full"]];
@@ -147,7 +148,7 @@ export function ConnectionForm({ id }: { id: string | null }) {
       {busy && (
         <div className="veil wait">
           <div className="dlg" role="status" style={{ alignItems: "center", textAlign: "center", width: 300 }}>
-            <img src={walker(theme)} alt="" style={{ height: 56, imageRendering: "pixelated" }} />
+            <Art svg={walker(theme)} height={56} />
             <b>{busy}</b>
             <button className="btn bad" onClick={() => { attempt.current++; setBusy(""); }}>{t("Cancel")}</button>
           </div>

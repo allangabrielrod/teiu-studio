@@ -2,6 +2,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { mascot } from "../theme";
 import { isMac } from "./shortcuts";
 import { useApp } from "./store";
+import { Art } from "../theme/Art";
 
 /** macOS draws its own window buttons over the bar; elsewhere we draw the same ones. */
 export function TitleBar({ title }: { title: string }) {
@@ -17,7 +18,7 @@ export function TitleBar({ title }: { title: string }) {
         </span>
       )}
       <span className="tt">
-        <img src={mascot(theme)} alt="" style={{ height: 16, imageRendering: "pixelated" }} />
+        <Art svg={mascot(theme)} height={16} />
         {title}
       </span>
     </div>

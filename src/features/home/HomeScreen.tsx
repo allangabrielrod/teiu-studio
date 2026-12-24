@@ -9,6 +9,7 @@ import { useProfiler } from "../profiler/store";
 import { useSaved } from "../saved/saved";
 import { formatLastUsed, lastVerified, recentConnections, recentQueries, slowQueries, staleBackups } from "./home";
 import { readLastUsed } from "./lastUsed";
+import { Art } from "../../theme/Art";
 
 const environments = { development: "Development", staging: "Staging", production: "Production" };
 
@@ -21,7 +22,7 @@ export function HomeScreen() {
     <main className="home">
       <div className="home-body">
         <header style={{ display: "flex", alignItems: "center", gap: 20, flexWrap: "wrap" }}>
-          <img src={mascot(theme)} alt="" style={{ height: 88, imageRendering: "pixelated" }} />
+          <Art svg={mascot(theme)} height={88} />
           <div>
             <h1 style={{ margin: 0, fontSize: 40, lineHeight: "44px", letterSpacing: "-.02em" }}>Teiú Studio</h1>
             <div style={{ color: "var(--accent)", fontSize: 15, fontWeight: 700 }}>{t("connect · query · manage")}</div>

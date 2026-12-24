@@ -6,6 +6,7 @@ import { AddColumn } from "./AddColumn";
 import { tableRef, type OpenTable } from "./store";
 import { TableBanner } from "./TableBanner";
 import type { ViewProps } from "./TableScreen";
+import { Art } from "../../theme/Art";
 
 function useStructure(table: OpenTable) {
   const [structure, setStructure] = useState<TableStructure | null>(null);
@@ -63,7 +64,7 @@ export function StructureView({ table, tabs }: ViewProps) {
       )}
       {!structure ? (
         <div className="state" role="status">
-          {!error && <img className="wait" src={walker(theme)} alt="" style={{ height: 56, imageRendering: "pixelated" }} />}
+          {!error && <Art className="wait" svg={walker(theme)} height={56} />}
         </div>
       ) : (
         <div className="data grid">

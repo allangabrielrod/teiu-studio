@@ -18,8 +18,8 @@ export function themeCss(): string {
     .join("\n");
 }
 
-const mascots = import.meta.glob<string>("../assets/Logos/logo-animated/*.svg", { eager: true, query: "?url", import: "default" });
-const walkers = import.meta.glob<string>("../assets/Logos/walk/*.svg", { eager: true, query: "?url", import: "default" });
+const mascots = import.meta.glob<string>("../assets/Logos/logo-animated/*.svg", { eager: true, query: "?raw", import: "default" });
+const walkers = import.meta.glob<string>("../assets/Logos/walk/*.svg", { eager: true, query: "?raw", import: "default" });
 
 /** `teiu` also serves the light brand theme. */
 const pick = (files: Record<string, string>, folder: string, theme: string) =>

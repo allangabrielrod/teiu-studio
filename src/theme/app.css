@@ -67,7 +67,11 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 .theme-card { min-width: 0; padding: 8px; border: 2px solid var(--border-strong); border-radius: 10px; background: var(--bg); font: inherit; text-align: left; display: flex; flex-direction: column; gap: 6px; }
 .theme-card[aria-pressed="true"] { border-color: var(--accent); }
 .theme-card .preview { display: flex; gap: 10px; align-items: center; overflow: hidden; height: 84px; padding: 8px; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 6px; }
-.theme-card img { height: 46px; image-rendering: pixelated; }
+.theme-card .art { height: 46px; }
+
+/* The mascot keeps its proportions at the height given to it. */
+.art { display: inline-block; flex: none; line-height: 0; }
+.art > svg { width: auto; height: 100%; }
 .theme-card .mono { display: flex; flex-direction: column; font-size: 11px; line-height: 18px; white-space: nowrap; }
 .theme-card .caption { display: flex; justify-content: space-between; gap: 6px; font-size: 12px; }
 .theme-card .caption > span { white-space: nowrap; }
