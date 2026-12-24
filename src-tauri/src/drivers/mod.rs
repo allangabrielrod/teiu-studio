@@ -1,5 +1,6 @@
 //! Contract every database engine implements, and where an engine's driver is chosen.
 
+pub mod keys;
 pub mod mysql;
 mod mysql_diagram;
 mod mysql_edit;
@@ -12,6 +13,8 @@ mod postgres_diagram;
 mod postgres_edit;
 mod postgres_profile;
 mod postgres_structure;
+mod redis_gate;
+pub mod redis_store;
 pub mod sqlserver;
 mod sqlserver_value;
 
@@ -68,6 +71,9 @@ pub async fn connect(
         )),
         Engine::SqlServer => Ok(Arc::new(
             sqlserver::SqlServerSession::connect_with(profile, password, ssh).await?,
+        )),
+        Engine::Redis => Ok(Arc::new(
+            redis_store::RedisSession::connect_with(profile, password, ssh).await?,
         )),
         engine => Err(DbError::other("{0} is not supported yet").arg(engine.name())),
     }
@@ -487,6 +493,10 @@ pub type RowSink<'a> = &'a mut (dyn FnMut(ReadItem) -> Result<()> + Send);
 pub trait Session: Send + Sync {
     /// The engine it talks to, which decides how scripts are read.
     fn engine(&self) -> Engine;
+    /// The key operations of an engine that stores keys rather than tables.
+    fn keys(&self) -> Option<&dyn keys::KeyStore> {
+        None
+    }
     async fn children(&self, node: &NodeRef) -> Result<Vec<Node>>;
     /// Runs a script, sending at most `limit` rows of each result set.
     async fn execute(&self, sql: &str, limit: usize, sink: EventSink<'_>) -> Result<()>;

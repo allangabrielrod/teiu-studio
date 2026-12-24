@@ -88,8 +88,10 @@ export function App() {
       if (!savesQuery(e)) return;
       // The webview would otherwise offer to save the page.
       e.preventDefault();
-      const { connections, screen, deleting, askSave } = useApp.getState();
-      if (connections.length > 0 && screen.name === "workspace" && !deleting) askSave(true);
+      const { connections, activeId, screen, deleting, askSave } = useApp.getState();
+      // A key-value engine has no query to save.
+      const editor = !engineOf(connections.find((c) => c.id === activeId)).keyValue;
+      if (connections.length > 0 && screen.name === "workspace" && !deleting && editor) askSave(true);
     };
     window.addEventListener("keydown", save);
     return () => window.removeEventListener("keydown", save);
@@ -104,7 +106,7 @@ export function App() {
   const home = !welcome && screen.name === "home";
   // A table is opened from the tree and lives in the SQL workspace.
   const entry = screen.name === "form" || screen.name === "home" ? undefined : screens[screen.name === "table" ? "workspace" : screen.name];
-  const heading = screen.name === "form" ? (screen.id ? "Edit connection" : "New connection") : screen.name === "table" ? tableTitle : entry?.title;
+  const heading = screen.name === "form" ? (screen.id ? "Edit connection" : "New connection") : screen.name === "table" ? tableTitle : screen.name === "workspace" && engine.keyValue ? "Redis keys" : entry?.title;
   const title = welcome || !heading ? "Teiú Studio" : `${t(heading)} — Teiú Studio`;
 
   return (

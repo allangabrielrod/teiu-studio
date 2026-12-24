@@ -8,6 +8,11 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- Redis connections to standalone servers, with TLS and SSH tunnel, a tree of databases, key
+  prefixes and ACL users, and a keys screen that searches with `SCAN` and shows, edits,
+  expires and deletes strings, hashes, lists, sets and sorted sets. Read-only and production
+  connections cannot write, and deleting is confirmed. Sentinel and Cluster are not supported
+  yet.
 - SQL Server connections with SQL Server authentication, encryption options, named instances
   and SSH tunnel, an object browser, and a T-SQL editor with completion, `GO` batches, several
   result sets, cancel and query timeout; history, saved queries and CSV and JSON export.

@@ -1,7 +1,7 @@
 # Architecture
 
 ```
-React (src/)  ──invoke──▶  commands.rs  ──▶  Session trait  ──▶  PostgreSQL, MySQL, SQL Server
+React (src/)  ──invoke──▶  commands.rs  ──▶  Session trait  ──▶  PostgreSQL, MySQL, SQL Server, Redis
               ◀─Channel──                    (drivers/)
                            store.rs  ──▶  connections.json + system password store
                            ssh.rs    ──▶  tunnel and host key verification
@@ -262,6 +262,19 @@ splits at `GO`, and works on the tokens. Read-only is described in [SPEC.md](../
 a change there needs a way out added to the tests in `tsql/tests.rs` and
 `tests/sqlserver.rs`. The driver values arrive typed, and `drivers/sqlserver_value.rs` writes
 them as text.
+
+## Redis
+
+`drivers/redis_store.rs` uses the `redis` crate (redis-rs) for the protocol only: the app opens
+the stream itself, a socket or a channel of the SSH tunnel, adds TLS with rustls and hands it
+over, so no local port is opened. It keeps one connection for the keys screen and one for each
+other database the tree opens.
+
+A key-value engine has no scripts or tables. `Session::keys` returns its `KeyStore`
+(`drivers/keys.rs`), which the keys screen uses; the SQL methods of `Session` answer that they
+are not available. `drivers/redis_gate.rs` is the only way a command leaves the session: an
+allow-list, with writes only on a writable one. An edit watches the key, compares it with what
+was read and writes in `MULTI`.
 
 ## Adding an engine
 
