@@ -74,7 +74,8 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [x] MySQL: connection, object browser, editor, safety (#26)
 - [ ] MySQL: query planner and profiler
 - [x] MySQL: ER diagram (#117)
-- [ ] MySQL: table editor and structure
+- [x] MySQL: table editor (#116)
+- [x] MySQL: table structure and Add column (#115)
 - [x] MySQL: SQL inserts in export (#118)
 - [ ] MySQL: import, and backup and restore
 - [ ] MySQL: formatter

@@ -15,6 +15,7 @@ use mysql_async::{Column, Conn, DriverError, OptsBuilder, Row, SslOpts, Value};
 use rustls::RootCertStore;
 use tokio::sync::{Mutex, watch};
 
+use super::mysql_edit;
 use super::mysql_structure;
 use super::postgres::{MAX_CELL_CHARS, ROWS_PER_EVENT, clip};
 use super::{
@@ -279,11 +280,11 @@ const NO_TLS: &str = "no-tls";
 /// What makes a backslash an ordinary character.
 const RAW_BACKSLASH: &[&str] = &["NO_BACKSLASH_ESCAPES"];
 /// And what makes one so inside `"…"`, which would hide code from the read-only check.
-const QUOTED_NAMES: &[&str] = &["NO_BACKSLASH_ESCAPES", "ANSI_QUOTES", "ANSI"];
+pub(super) const QUOTED_NAMES: &[&str] = &["NO_BACKSLASH_ESCAPES", "ANSI_QUOTES", "ANSI"];
 
 /// The splitter and the checks take a backslash in a string to escape, so the
 /// server is told to read it so.
-async fn plain_strings(conn: &mut Conn, drop: &[&str]) -> Result<()> {
+pub(super) async fn plain_strings(conn: &mut Conn, drop: &[&str]) -> Result<()> {
     let mode: Option<String> = conn
         .query_first("SELECT @@SESSION.sql_mode")
         .await
@@ -318,7 +319,7 @@ async fn in_transaction(conn: &mut Conn) -> Result<bool> {
 
 /// Has the server read the statement without running it. It takes one statement
 /// only, whatever this side made of the script.
-async fn check_single(conn: &mut Conn, statement: &Statement) -> Result<()> {
+pub(super) async fn check_single(conn: &mut Conn, statement: &Statement) -> Result<()> {
     conn.exec_drop("SET @teiu_sql = ?", (statement.sql.as_str(),))
         .await
         .map_err(|e| script_error(e, statement))?;
@@ -561,6 +562,8 @@ pub struct MySqlSession {
     cancel_asked: AtomicBool,
     /// Browsing never waits on the editor. Opened when first needed.
     catalog: Mutex<Option<Link>>,
+    /// The columns of the tables opened in the table editor.
+    shapes: mysql_edit::Shapes,
 }
 
 impl MySqlSession {
@@ -636,6 +639,7 @@ impl MySqlSession {
             timeout: Default::default(),
             cancel_asked: Default::default(),
             catalog: Default::default(),
+            shapes: Default::default(),
         })
     }
 
@@ -674,6 +678,16 @@ impl MySqlSession {
             .iter()
             .map(|row| leaf(field(row, 0), icon, parent))
             .collect())
+    }
+
+    /// A connection of its own for the table editor, so it never joins a
+    /// transaction left open in the editor.
+    async fn open_for(&self, table: &TableRef) -> Result<Link> {
+        let database = &self.server.profile.database;
+        if table.database != *database || table.schema != *database {
+            return Err(DbError::other("This table belongs to another database"));
+        }
+        self.server.open(database).await
     }
 
     fn applied_timeout(&self) -> Option<u32> {
@@ -1015,16 +1029,32 @@ impl Session for MySqlSession {
         Ok(tables)
     }
 
-    async fn table_rows(&self, _: &TableRef, _: &str, _: usize) -> Result<TableData> {
-        Err(unavailable())
+    async fn table_rows(&self, table: &TableRef, filter: &str, limit: usize) -> Result<TableData> {
+        let mut link = self.open_for(table).await?;
+        let (data, shape) = mysql_edit::read(&mut link.conn, table, filter, limit).await?;
+        self.shapes.remember(table, shape);
+        Ok(data)
     }
 
-    fn change_statements(&self, _: &TableRef, _: &[Change]) -> Result<Vec<String>> {
-        Err(unavailable())
+    fn change_statements(&self, table: &TableRef, changes: &[Change]) -> Result<Vec<String>> {
+        mysql_edit::statements(&self.shapes.review(table)?, table, changes)
     }
 
-    async fn apply_changes(&self, _: &TableRef, _: &[Change], _: ScriptSink<'_>) -> Result<()> {
-        Err(unavailable())
+    async fn apply_changes(
+        &self,
+        table: &TableRef,
+        changes: &[Change],
+        sent: ScriptSink<'_>,
+    ) -> Result<()> {
+        if !self.writable.load(Ordering::SeqCst) {
+            return Err(DbError::new(
+                ErrorKind::ReadOnly,
+                "This connection is read-only",
+            ));
+        }
+        let shape = self.shapes.reviewed(table)?;
+        let mut link = self.open_for(table).await?;
+        mysql_edit::apply(&mut link.conn, table, &shape, changes, sent).await
     }
 
     async fn table_structure(&self, table: &TableRef) -> Result<TableStructure> {

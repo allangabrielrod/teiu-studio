@@ -16,7 +16,6 @@ vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 
 const { useApp } = await import("../../app/store");
-const { TableScreen } = await import("./TableScreen");
 const { ObjectTree } = await import("../tree/ObjectTree");
 
 const mysql: Profile = { id: "m", name: "shop", engine: "mysql", host: "localhost", port: 3306, database: "shop", user: "u", ssl: "off", environment: "development", readOnly: false };
@@ -25,7 +24,6 @@ const table = { connectionId: "m", database: "shop", schema: "shop", name: "orde
 let host: HTMLElement;
 let root: Root;
 const render = (node: React.ReactNode) => act(async () => root.render(node));
-const button = (name: string) => [...host.querySelectorAll("button")].find((b) => b.textContent === name)!;
 
 beforeEach(() => {
   api.tableRows.mockClear();
@@ -40,22 +38,6 @@ afterEach(() => {
 });
 
 describe("a table of a MySQL connection", () => {
-  it("opens on its structure", async () => {
-    // Act
-    await render(<TableScreen table={table} />);
-
-    // Assert
-    expect([api.tableStructure.mock.calls.length, api.tableRows.mock.calls.length]).toEqual([1, 0]);
-  });
-
-  it("keeps the data view disabled", async () => {
-    // Act
-    await render(<TableScreen table={table} />);
-
-    // Assert
-    expect(button("Data").disabled).toBe(true);
-  });
-
   it("is opened from the tree", async () => {
     // Arrange
     const openTable = vi.fn(async () => {});
