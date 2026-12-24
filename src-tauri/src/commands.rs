@@ -58,7 +58,7 @@ impl AppState {
             .collect()
     }
 
-    fn access(&self, passphrase: String, password: String) -> SshAccess {
+    pub(crate) fn access(&self, passphrase: String, password: String) -> SshAccess {
         SshAccess {
             passphrase,
             password,
@@ -199,7 +199,7 @@ fn ssh_password_for(state: &AppState, profile: &Profile, typed: Option<String>) 
 }
 
 /// The tunnel secrets stored for a saved connection, only those it signs in with.
-fn stored_tunnel_secrets(profile: &Profile) -> Result<(String, String)> {
+pub(crate) fn stored_tunnel_secrets(profile: &Profile) -> Result<(String, String)> {
     let read = |method, secret: fn(&str) -> Result<String>| match signing_in_with(profile, method) {
         Some(_) => secret(&profile.id),
         None => Ok(String::new()),

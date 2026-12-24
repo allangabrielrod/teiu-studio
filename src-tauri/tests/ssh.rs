@@ -12,13 +12,16 @@ use russh::keys::{Algorithm, Certificate, PrivateKey, PublicKey};
 use russh::server::{self, Auth, Msg};
 use russh::{Channel, ChannelOpenFailure};
 use rustls::server::Acceptor;
+use teiu_studio_lib::backup::{
+    self, Backup, Backups, Check, Contents, Job, Restore, ScheduleSettings, Target,
+};
 use teiu_studio_lib::drivers::postgres::PgSession;
 use teiu_studio_lib::drivers::{
     Change, ColumnDefinition, ColumnValue, DbError, Environment, ErrorKind, NodeRef, Profile,
     QueryEvent, ReadItem, Session, Ssh, SshMethod, SslMode, TableRef,
 };
 use teiu_studio_lib::import::{ImportData, split};
-use teiu_studio_lib::ssh::{self, SshAccess};
+use teiu_studio_lib::ssh::{self, Forward, SshAccess, Tunnel};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{mpsc, watch};
@@ -1285,4 +1288,311 @@ mod agent {
         // Assert
         assert_eq!(result.unwrap_err().message, "Could not reach the SSH agent");
     }
+}
+
+// Backup and restore, whose client tools reach the server through a local port.
+
+/// The sample database's own tools, run through dev/pg-tools.
+fn container_tools() -> Vec<PathBuf> {
+    let chosen = std::env::var_os("TEIU_PG_BIN")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../dev/pg-tools"));
+    vec![chosen]
+}
+
+fn not_cancelled() -> watch::Receiver<bool> {
+    watch::channel(false).1
+}
+
+fn backups_of(bastion: &Bastion) -> Backups {
+    Backups::new(bastion.dir.clone(), bastion.dir.join("backups"))
+}
+
+/// An empty database of its own: other tests change the sample one while
+/// `pg_dump` reads it.
+async fn own_database(session: &PgSession) -> String {
+    let name = format!("tunnel_{}", uuid::Uuid::new_v4().simple());
+    session.create_database(&name).await.unwrap();
+    name
+}
+
+async fn back_up_with(
+    bastion: &Bastion,
+    session: &PgSession,
+    database: &str,
+    dirs: &[PathBuf],
+    cancel: watch::Receiver<bool>,
+) -> Result<Backup, DbError> {
+    let profile = bastion.profile();
+    let job = Job {
+        profile: &profile,
+        password: "teiu",
+        database,
+        contents: Contents::Full,
+        compress: true,
+        encryption: None,
+        scheduled: false,
+    };
+    backup::back_up(&backups_of(bastion), session, job, dirs, cancel).await
+}
+
+async fn is_closed(address: std::net::SocketAddr) -> bool {
+    for _ in 0..100 {
+        if TcpStream::connect(address).await.is_err() {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    false
+}
+
+async fn forward_to(bastion: &Bastion, host: &str) -> (Tunnel, Forward) {
+    bastion.record("", &bastion.host_key);
+    let settings = bastion.profile().ssh.unwrap();
+    let tunnel = Tunnel::open(&settings, &bastion.access("")).await.unwrap();
+    let forward = tunnel.forward(host, 5432).await.unwrap();
+    (tunnel, forward)
+}
+
+#[tokio::test]
+async fn a_forward_listens_only_on_the_loopback_address() {
+    // Arrange
+    let bastion = bastion().await;
+
+    // Act
+    let (_tunnel, forward) = forward_to(&bastion, DATABASE_HOST).await;
+
+    // Assert
+    assert_eq!(forward.address().ip(), std::net::Ipv4Addr::LOCALHOST);
+}
+
+#[tokio::test]
+async fn a_dropped_forward_stops_listening() {
+    // Arrange
+    let bastion = bastion().await;
+    let (_tunnel, forward) = forward_to(&bastion, DATABASE_HOST).await;
+    let address = forward.address();
+
+    // Act
+    drop(forward);
+
+    // Assert
+    assert!(is_closed(address).await);
+}
+
+#[tokio::test]
+async fn a_dropped_forward_closes_the_connections_made_to_it() {
+    // Arrange
+    let bastion = bastion().await;
+    let (_tunnel, forward) = forward_to(&bastion, DATABASE_HOST).await;
+    let mut socket = TcpStream::connect(forward.address()).await.unwrap();
+    // The database's refusal of TLS shows that the connection is carried.
+    let ssl_request = [0, 0, 0, 8, 4, 210, 22, 47];
+    socket.write_all(&ssl_request).await.unwrap();
+    socket.read_u8().await.unwrap();
+
+    // Act
+    drop(forward);
+    let end = tokio::time::timeout(Duration::from_secs(5), socket.read(&mut [0])).await;
+
+    // Assert
+    assert!(matches!(end, Ok(Ok(0) | Err(_))));
+}
+
+#[tokio::test]
+async fn a_forward_says_why_the_tunnel_could_not_carry_a_connection() {
+    // Arrange
+    let bastion = bastion().await;
+    let (_tunnel, forward) = forward_to(&bastion, "nowhere.internal").await;
+    let mut socket = TcpStream::connect(forward.address()).await.unwrap();
+
+    // Act
+    let _ = socket.read(&mut [0]).await;
+
+    // Assert
+    let message = forward.failure().expect("no reason kept").message;
+    assert!(
+        message.contains("could not reach the database"),
+        "{message}"
+    );
+}
+
+#[tokio::test]
+async fn backs_up_through_the_tunnel() {
+    // Arrange
+    let bastion = bastion().await;
+    let session = bastion.connect_trusted().await;
+    let dirs = container_tools();
+    let source = own_database(&session).await;
+
+    // Act
+    let backup = back_up_with(&bastion, &session, &source, &dirs, not_cancelled()).await;
+
+    // Assert
+    let _ = session.drop_database(&source).await;
+    assert_eq!(backup.unwrap().check, Check::Verified);
+}
+
+#[tokio::test]
+async fn restores_through_the_tunnel() {
+    // Arrange
+    let bastion = bastion().await;
+    let session = bastion.connect_trusted().await;
+    let dirs = container_tools();
+    let source = own_database(&session).await;
+    let backup = back_up_with(&bastion, &session, &source, &dirs, not_cancelled())
+        .await
+        .unwrap();
+    let database = format!("{source}_restored");
+    let profile = bastion.profile();
+    let target = Target::New {
+        database: database.clone(),
+    };
+    let job = Restore {
+        profile: &profile,
+        password: "teiu",
+        file: Path::new(&backup.path),
+        encryption: None,
+        target: &target,
+    };
+
+    // Act
+    let result = backup::restore(&session, job, &dirs, not_cancelled()).await;
+
+    // Assert
+    let _ = session.drop_database(&database).await;
+    let _ = session.drop_database(&source).await;
+    assert!(result.is_ok(), "{result:?}");
+}
+
+/// A folder with a `pg_dump` that notes where it was told to connect, then runs
+/// `then`.
+#[cfg(unix)]
+fn noting_tool(bastion: &Bastion, then: &str) -> Vec<PathBuf> {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = bastion.dir.join("tools");
+    std::fs::create_dir_all(&dir).unwrap();
+    let noted = bastion.dir.join("noted");
+    let script = format!(
+        "#!/bin/sh\n\
+         [ \"$1\" = --version ] && {{ echo 'pg_dump (PostgreSQL) 99.0'; exit; }}\n\
+         for a in \"$@\"; do case $a in --port=*) echo \"$PGHOSTADDR:${{a#--port=}}\" > '{0}.part';; esac; done\n\
+         mv '{0}.part' '{0}'\n{then}\n",
+        noted.display()
+    );
+    let tool = dir.join("pg_dump");
+    std::fs::write(&tool, script).unwrap();
+    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+    vec![dir]
+}
+
+#[cfg(unix)]
+async fn noted_address(bastion: &Bastion) -> std::net::SocketAddr {
+    loop {
+        if let Ok(text) = std::fs::read_to_string(bastion.dir.join("noted")) {
+            return text.trim().parse().unwrap();
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_failed_tool_leaves_no_port_open() {
+    // Arrange
+    let bastion = bastion().await;
+    let session = bastion.connect_trusted().await;
+    let dirs = noting_tool(&bastion, "exit 1");
+
+    // Act
+    let _ = back_up_with(&bastion, &session, "shop_dev", &dirs, not_cancelled()).await;
+
+    // Assert
+    assert!(is_closed(noted_address(&bastion).await).await);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_cancelled_backup_leaves_no_port_open() {
+    // Arrange
+    let bastion = bastion().await;
+    let session = bastion.connect_trusted().await;
+    let dirs = noting_tool(&bastion, "exec sleep 30");
+    let (cancel, cancelled) = watch::channel(false);
+
+    // Act
+    let (result, ()) = tokio::join!(
+        back_up_with(&bastion, &session, "shop_dev", &dirs, cancelled),
+        async {
+            noted_address(&bastion).await;
+            cancel.send(true).unwrap();
+        }
+    );
+
+    // Assert
+    let address = noted_address(&bastion).await;
+    assert_eq!(
+        (result.unwrap_err().kind, is_closed(address).await),
+        (ErrorKind::Cancelled, true)
+    );
+}
+
+async fn run_scheduled(
+    bastion: &Bastion,
+    backups: &Backups,
+    database: &str,
+) -> Result<Backup, DbError> {
+    let settings = ScheduleSettings {
+        database: database.into(),
+        repeat: backup::Repeat::Daily,
+        keep: None,
+        compress: true,
+    };
+    backups.set_schedule("test", Some(settings)).unwrap();
+    let login = Ok(("teiu".into(), bastion.access("")));
+    let dirs = container_tools();
+    backup::run_scheduled(backups, &bastion.profile(), login, &dirs, not_cancelled()).await
+}
+
+#[tokio::test]
+async fn a_scheduled_backup_goes_through_the_tunnel() {
+    // Arrange
+    let bastion = bastion().await;
+    let session = bastion.connect_trusted().await;
+    let source = own_database(&session).await;
+
+    // Act
+    let backup = run_scheduled(&bastion, &backups_of(&bastion), &source).await;
+
+    // Assert
+    let _ = session.drop_database(&source).await;
+    assert_eq!(backup.unwrap().check, Check::Verified);
+}
+
+#[tokio::test]
+async fn a_scheduled_backup_fails_on_an_unknown_host_key() {
+    // Arrange
+    let bastion = bastion().await;
+    let backups = backups_of(&bastion);
+
+    // Act
+    let result = run_scheduled(&bastion, &backups, "shop_dev").await;
+
+    // Assert
+    assert_eq!(
+        (result.unwrap_err().kind, backups.list().unwrap()[0].check),
+        (ErrorKind::Ssh, Check::Failed)
+    );
+}
+
+#[tokio::test]
+async fn a_scheduled_backup_does_not_trust_an_unknown_host_key() {
+    // Arrange
+    let bastion = bastion().await;
+
+    // Act
+    let _ = run_scheduled(&bastion, &backups_of(&bastion), "shop_dev").await;
+
+    // Assert
+    assert!(!bastion.known_hosts().exists());
 }

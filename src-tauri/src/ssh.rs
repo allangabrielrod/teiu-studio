@@ -1,8 +1,11 @@
 //! SSH tunnel to a database behind another host.
 //!
-//! Each database connection is a `direct-tcpip` channel used directly as the
-//! socket, so no local port is ever opened and no other program on this computer
-//! can ride the tunnel.
+//! Each of the app's database connections is a `direct-tcpip` channel used
+//! directly as the socket, so no local port is opened for them and no other
+//! program on this computer can ride the tunnel.
+//!
+//! A program that opens its own connections, such as `pg_dump`, needs a
+//! [`Forward`]: a port on 127.0.0.1 that exists only while that program runs.
 //!
 //! The server's host key is checked against the app's own `known_hosts` and the
 //! user's. An unknown key is only recorded when the user confirms its
@@ -14,6 +17,7 @@
 
 use std::borrow::Cow;
 use std::fs;
+use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -27,6 +31,8 @@ use russh::keys::{
     Algorithm, Certificate, PrivateKey, PrivateKeyWithHashAlg, PublicKeyOrCertificate,
 };
 use russh::{AgentAuthError, ChannelOpenFailure, ChannelStream, Preferred};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::task::{JoinHandle, JoinSet};
 
 use crate::drivers::{DbError, ErrorKind, HostKey, Result, Ssh, SshMethod};
 
@@ -51,7 +57,7 @@ pub struct SshAccess {
 /// An authenticated SSH connection. It closes when dropped along with every
 /// stream opened through it.
 pub struct Tunnel {
-    handle: Handle<Verifier>,
+    handle: Arc<Handle<Verifier>>,
 }
 
 fn failed(message: &str) -> DbError {
@@ -529,7 +535,9 @@ impl Tunnel {
         tokio::time::timeout(limit, sign_in(&mut handle, &ssh.user, credential))
             .await
             .map_err(late)??;
-        Ok(Self { handle })
+        Ok(Self {
+            handle: Arc::new(handle),
+        })
     }
 
     /// Connects and checks the host key. Nothing secret is sent yet.
@@ -562,26 +570,117 @@ impl Tunnel {
 
     /// A stream to `host:port` as the SSH server sees it.
     pub async fn stream(&self, host: &str, port: u16) -> Result<ChannelStream<Msg>> {
-        let open = self
-            .handle
-            .channel_open_direct_tcpip(host, u32::from(port), "127.0.0.1", 0);
-        let channel = tokio::time::timeout(TIMEOUT, open)
+        channel(&self.handle, host, port).await
+    }
+
+    /// Listens on a port of 127.0.0.1 that leads to `host:port`, for a program
+    /// that cannot be handed a stream.
+    ///
+    /// Any user or program of this computer can connect to it until it is
+    /// dropped, and reaches the server as the SSH server would; only the server's
+    /// own authentication stands in the way. Keep it no longer than needed.
+    pub async fn forward(&self, host: &str, port: u16) -> Result<Forward> {
+        let unopened = |e| detailed("Could not open a local port for the SSH tunnel", e);
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
             .await
-            .map_err(|_| failed("The SSH tunnel did not answer in time"))?
-            .map_err(|error| match error {
-                // The tunnel works; what failed is on the database's side.
-                russh::Error::ChannelOpenFailure(ChannelOpenFailure::ConnectFailed) => {
-                    DbError::new(
-                        ErrorKind::Connection,
-                        format!("The SSH server could not reach the database at {host}:{port}"),
-                    )
-                }
-                russh::Error::ChannelOpenFailure(_) => {
-                    detailed("The SSH server does not allow the tunnel", error)
-                }
-                _ => detailed("The SSH tunnel is closed", error),
-            })?;
-        Ok(channel.into_stream())
+            .map_err(unopened)?;
+        let address = listener.local_addr().map_err(unopened)?;
+        let failure = Arc::new(Mutex::new(None));
+        let accepting = tokio::spawn(accept(
+            listener,
+            self.handle.clone(),
+            host.to_owned(),
+            port,
+            failure.clone(),
+        ));
+        Ok(Forward {
+            address,
+            failure,
+            accepting,
+        })
+    }
+}
+
+async fn channel(handle: &Handle<Verifier>, host: &str, port: u16) -> Result<ChannelStream<Msg>> {
+    let open = handle.channel_open_direct_tcpip(host, u32::from(port), "127.0.0.1", 0);
+    let channel = tokio::time::timeout(TIMEOUT, open)
+        .await
+        .map_err(|_| failed("The SSH tunnel did not answer in time"))?
+        .map_err(|error| match error {
+            // The tunnel works; what failed is on the database's side.
+            russh::Error::ChannelOpenFailure(ChannelOpenFailure::ConnectFailed) => DbError::new(
+                ErrorKind::Connection,
+                format!("The SSH server could not reach the database at {host}:{port}"),
+            ),
+            russh::Error::ChannelOpenFailure(_) => {
+                detailed("The SSH server does not allow the tunnel", error)
+            }
+            _ => detailed("The SSH tunnel is closed", error),
+        })?;
+    Ok(channel.into_stream())
+}
+
+/// Carries each connection to the listener over a channel of its own. Stopping
+/// this task closes the listener and every connection.
+async fn accept(
+    listener: TcpListener,
+    handle: Arc<Handle<Verifier>>,
+    host: String,
+    port: u16,
+    failure: Arc<Mutex<Option<DbError>>>,
+) {
+    let mut relays = JoinSet::new();
+    while let Ok((socket, _)) = listener.accept().await {
+        while relays.try_join_next().is_some() {}
+        let (handle, host, failure) = (handle.clone(), host.clone(), failure.clone());
+        relays.spawn(async move { relay(socket, &handle, &host, port, &failure).await });
+    }
+}
+
+async fn relay(
+    mut socket: TcpStream,
+    handle: &Handle<Verifier>,
+    host: &str,
+    port: u16,
+    failure: &Mutex<Option<DbError>>,
+) {
+    match channel(handle, host, port).await {
+        // A connection that breaks is reported by the program at its other end.
+        Ok(mut stream) => {
+            let _ = tokio::io::copy_bidirectional(&mut socket, &mut stream).await;
+        }
+        // Recorded before the socket closes, so it is there when the program ends.
+        Err(error) => {
+            if let Ok(mut slot) = failure.lock() {
+                slot.get_or_insert(error);
+            }
+        }
+    }
+}
+
+/// A local port that leads through a tunnel. It closes when dropped, along with
+/// the connections made to it.
+pub struct Forward {
+    address: SocketAddr,
+    failure: Arc<Mutex<Option<DbError>>>,
+    accepting: JoinHandle<()>,
+}
+
+impl Forward {
+    /// Where it listens, always on 127.0.0.1.
+    pub fn address(&self) -> SocketAddr {
+        self.address
+    }
+
+    /// Why the tunnel could not carry a connection made to it, if it could not.
+    pub fn failure(&self) -> Option<DbError> {
+        self.failure.lock().ok().and_then(|mut slot| slot.take())
+    }
+}
+
+impl Drop for Forward {
+    fn drop(&mut self) {
+        self.accepting.abort();
     }
 }
 

@@ -171,9 +171,14 @@ key is always refused. A host with no recorded key is also accepted, without tha
 when it presents a certificate signed by an authority listed for it on a `@cert-authority`
 line of those files. The certificate must be within its validity, name the SSH host exactly
 among its principals and carry no critical option, or the connection is refused. A recorded
-key is never replaced by a certificate. Backup and restore
-are not available on a tunneled connection, because `pg_dump` and `pg_restore` cannot use the
-tunnel. Errors say whether SSH or the database failed.
+key is never replaced by a certificate. Errors say whether SSH or the database failed.
+
+Backup and restore work through the tunnel. `pg_dump` and `pg_restore` connect to a random
+port of 127.0.0.1 that leads through it, open only while the tool runs. Meanwhile other users
+and programs of the computer can connect to that port and reach the database server as the SSH
+server would, so the server's own authentication is what stops them: a server that trusts the
+SSH server without a password is exposed for that long. The SSL mode and the host name the
+certificate must name are those of the connection.
 
 Every engine has a name, an environment (**Development**, Staging or Production), a
 read-only option and an SSH tunnel (host, port 22, user, and a private key file, `ssh-agent` or a password). Passwords go to
@@ -485,6 +490,8 @@ File drop uses Tauri's drag-and-drop event, not HTML5 drop.
   - It uses the password in the system password store and backs up schema and data. It is not
     encrypted, since no backup password is kept. The connection does not have to be open.
   - Every backup is verified, and a failed one is listed.
+  - Through an SSH tunnel it signs in with the stored secrets or the agent. An SSH host key
+    that is not already trusted fails the backup: nothing is trusted unattended.
   - Retention runs after a scheduled backup that did not fail. It removes only older
     backups of the same database made by the schedule, keeping the newest that did not fail
     the check. Manual backups, other files and files changed since are never removed.

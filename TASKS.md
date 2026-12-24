@@ -84,7 +84,7 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 
 ## Ideas and debts
 
-- [ ] Backup and restore through an SSH tunnel (needs a local forward for `pg_dump`)
+- [x] Backup and restore through an SSH tunnel, with a local forward for `pg_dump`
 - [x] SSH tunnel: `ssh-agent`, password sign-in, host certificates and a file picker for the key
 - [ ] SSH tunnel: keyboard-interactive sign-in and Pageant
 - [ ] Split the frontend bundle

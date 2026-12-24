@@ -13,7 +13,7 @@ use tokio::sync::{oneshot, watch};
 use crate::backup::{
     self, Backup, Backups, Contents, Job, Restore, Schedule, ScheduleSettings, Target,
 };
-use crate::commands::AppState;
+use crate::commands::{AppState, stored_tunnel_secrets};
 use crate::drivers::{DbError, ErrorKind, Result};
 use crate::store;
 
@@ -85,7 +85,7 @@ pub fn set_backup_schedule(
 }
 
 /// Makes the scheduled backup of a connection, which the interface asks for when
-/// it is due. The password comes from the system password store only.
+/// it is due. The passwords come from the system password store only.
 #[tauri::command]
 pub async fn run_scheduled_backup(
     app_state: State<'_, AppState>,
@@ -93,11 +93,15 @@ pub async fn run_scheduled_backup(
     id: String,
 ) -> Result<Backup> {
     let profile = app_state.store.get(&id)?;
+    let login = store::password(&id).and_then(|password| {
+        let (passphrase, ssh_password) = stored_tunnel_secrets(&profile)?;
+        Ok((password, app_state.access(passphrase, ssh_password)))
+    });
     let cancel = state.start().await?;
     let result = backup::run_scheduled(
         &state.backups,
         &profile,
-        store::password(&id),
+        login,
         &backup::system_dirs(),
         cancel,
     )
@@ -128,8 +132,7 @@ pub async fn choose_backup_folder(
 #[tauri::command]
 pub async fn check_backup_tools(state: State<'_, AppState>, id: String) -> Result<()> {
     let server = state.session(&id).await?.server_version().await?;
-    let profile = state.store.get(&id)?;
-    backup::check_tools(&profile, server, &backup::system_dirs())
+    backup::check_tools(server, &backup::system_dirs())
 }
 
 #[tauri::command]

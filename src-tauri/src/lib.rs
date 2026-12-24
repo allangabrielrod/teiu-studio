@@ -1,5 +1,5 @@
 mod app_icon;
-mod backup;
+pub mod backup;
 mod backup_commands;
 mod commands;
 pub mod drivers;

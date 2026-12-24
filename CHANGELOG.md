@@ -10,6 +10,8 @@ All notable changes are listed here. The format follows
 
 - SSH tunnels can sign in with the keys in `ssh-agent` or with a password, kept in the system
   password store.
+- Backup and restore, scheduled ones included, work through an SSH tunnel. `pg_dump` and
+  `pg_restore` connect to a port of 127.0.0.1 that is open only while they run.
 - **Choose a key file** opens a file dialog for the SSH private key.
 - SSH host certificates signed by an authority on a `@cert-authority` line of `known_hosts`
   are accepted.

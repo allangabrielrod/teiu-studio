@@ -122,7 +122,10 @@ of its own with the stored password. Retention happens in `backup/schedule.rs` a
 only files that `backups.json` lists as scheduled and whose size is still the one written.
 
 `cargo test` runs the tools of the sample database's container through `dev/pg-tools`, so no
-client has to be installed and its version matches the server.
+client has to be installed and its version matches the server. For a tunneled connection the
+tool must reach a port on this computer's loopback address: on Linux it runs in a container on
+the host's network, elsewhere in the sample database's container through
+`host.docker.internal`.
 
 ## Safety limits
 
@@ -142,8 +145,18 @@ guarantee.
 `ssh.rs` opens one SSH connection per session. Every database connection, including the one
 that cancels a query, is a `direct-tcpip` channel handed to the driver as its socket, so no
 local port is opened. TLS still checks the certificate against the database's host name. The
-tunnel closes when the session is dropped. `pg_dump` and `pg_restore` cannot use these
-channels, so backup and restore refuse tunneled connections.
+tunnel closes when the session is dropped.
+
+`pg_dump` and `pg_restore` open connections of their own, so backup and restore ask the
+session for a `Forward`: a listener on a random port of 127.0.0.1 that carries each connection
+over a channel of the session's SSH connection, with the host key and sign-in already checked.
+It is created just before the tool starts and dropped, with its connections, after the tool
+ends, fails or is cancelled. The tool gets `--host` with the database's name, which libpq
+checks the certificate against, and `PGHOSTADDR` and `--port` with the local end. A tunneled
+profile without a forward is refused, never connected to directly. The port is open to every
+user of the computer while it lasts; only the database's authentication protects it. A
+scheduled backup opens its own session from the stored secrets, and an unknown host key fails
+it, since nobody is there to confirm one.
 
 The session signs in with a key file, `ssh-agent` or a password. Nothing secret is sent before
 the host key is accepted. The host is checked against the `known_hosts` files: a recorded key
