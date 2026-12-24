@@ -157,7 +157,7 @@ describe("explain", () => {
 
   it("does not start while another statement of the connection runs", async () => {
     // Arrange
-    useApp.setState({ plans: { 2: { seq: 0, connectionId: "a", sql: "select 1", status: "running" } } });
+    useApp.setState({ plans: { 2: { seq: 0, connectionId: "a", sql: "select 1", status: "running", startedAt: 0 } } });
 
     // Act
     await useApp.getState().explain("select 2");

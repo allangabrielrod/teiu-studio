@@ -19,6 +19,7 @@ export interface Explain {
   connectionId: string;
   sql: string;
   status: "running" | "done" | "failed" | "confirm" | "declined";
+  startedAt: number;
   plan?: unknown;
   error?: DbError;
   risks?: Risk[];
@@ -456,7 +457,7 @@ export const useApp = create<State>()((set, get) => {
       }
       markUsed(id);
       const number = ++seq;
-      const started: Explain = { seq: number, connectionId: id, sql, status: "running" };
+      const started: Explain = { seq: number, connectionId: id, sql, status: "running", startedAt: performance.now() };
       set((s) => ({ plans: { ...s.plans, [tabId]: started } }));
       // A plan whose session was dropped meanwhile is not brought back.
       const finish = (change: Partial<Explain>) =>

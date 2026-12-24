@@ -41,6 +41,25 @@ it("shows the timing of the last run in the Profile tab", async () => {
   expect(host.textContent).toContain("First result after12 ms");
 });
 
+it("shows the Profile state for a tab without a finished run", async () => {
+  // Arrange
+  useApp.setState({
+    connections: [{ id: "a", name: "a", host: "h", port: 5432, database: "d", user: "u", ssl: "off", environment: "development", readOnly: false }],
+    activeId: "a",
+    connected: { a: true },
+    runs: {},
+    language: "en-US",
+  });
+  const host = document.body.appendChild(document.createElement("div"));
+  await act(async () => mount(host).render(<ResultsPanel mode="split" setMode={() => {}} />));
+
+  // Act
+  await act(async () => [...host.querySelectorAll("button")].find((b) => b.textContent === "Profile")!.click());
+
+  // Assert
+  expect(host.textContent).toContain("shows here after a query succeeds");
+});
+
 it("shows what to check under a failed connection", async () => {
   // Arrange
   useApp.setState({

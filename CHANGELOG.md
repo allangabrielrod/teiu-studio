@@ -8,6 +8,9 @@ All notable changes are listed here. The format follows
 
 ### Fixed
 
+- The query planner shows the elapsed time while `EXPLAIN ANALYZE` runs.
+- The Profile tab no longer shows the results when the tab has no successful run to profile.
+- The description of the latency chart, read by screen readers, says which minutes were slow.
 - The mascot keeps animating when the system pauses animated images.
 
 ## [0.1.0] - 2026-12-23

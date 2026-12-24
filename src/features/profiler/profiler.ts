@@ -59,6 +59,10 @@ export function minuteMeans(samples: Sample[], now: number): (number | null)[] {
   return calls.map((n, i) => (n ? total[i] / n : null));
 }
 
+/** Which of those minutes were slow, as how many minutes ago, oldest first. */
+export const slowMinutes = (means: (number | null)[]) =>
+  means.flatMap((ms, i) => (ms !== null && ms > SLOW_MS ? [means.length - 1 - i] : []));
+
 export const meanMs = (s: StatementStats) => s.totalMs / s.calls;
 
 export const slowest = (statements: StatementStats[]) =>

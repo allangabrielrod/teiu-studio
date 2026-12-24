@@ -121,6 +121,20 @@ describe("ProfilerScreen", () => {
     vi.useRealTimers();
   });
 
+  it("describes which minutes of the chart were slow", async () => {
+    // Arrange
+    useProfiler.setState({ target: "a/h:5432/d", samples: [{ at: Date.now() - 120_000, spanMs: 5000, calls: 1, totalMs: 80 }] });
+    snapshot.mockResolvedValue(ready("SELECT 1"));
+
+    // Act
+    await render();
+
+    // Assert
+    expect(host.querySelector('[role="img"]')!.getAttribute("aria-label")).toBe(
+      "Mean latency per minute, peaking at 80 ms. Above 40 ms: 2 min ago",
+    );
+  });
+
   it("says that it is measuring while the chart has no point", async () => {
     // Arrange
     snapshot.mockResolvedValue(ready("SELECT 1"));

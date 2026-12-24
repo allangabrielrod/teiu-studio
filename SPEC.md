@@ -261,7 +261,9 @@ Screens `Main`, `Autocomplete`, `Running`, `QueryError`, `NoRows`, `Search`.
 ### Results
 
 **Done**. The Profile tab (not designed) shows what Teiú Studio measured for the tab's last run,
-network included: total time, time to the first result, and rows shown or affected.
+network included: total time, time to the first result, and rows shown or affected. While the
+tab has no successful run (none yet, running, not confirmed or failed), the Profile tab says so
+instead of showing figures or results.
 
 The History tab lists what was run on the current connection, as in [History](#history-history).
 
@@ -352,7 +354,8 @@ Search and a filter by connection. Each entry has the query, connection, time, d
 **Done.** Opens from the rail, the editor's **Explain** button or `⌘/Ctrl E`, for the selected
 text or the whole editor. Opening runs nothing. One statement is explained at a time.
 
-**Run EXPLAIN ANALYZE** and **Back to query**. Plan steps are indented as a tree, each with
+**Run EXPLAIN ANALYZE** and **Back to query**. While it runs, the elapsed time and
+**Cancel query** are shown. Plan steps are indented as a tree, each with
 its time, share of the total and a bar. The selected step explains itself in plain words and
 may suggest an index, with **Copy to editor** and the advice to try it on a copy of the data.
 
@@ -373,7 +376,8 @@ current database. When the server does not have it, the screen says so and how t
 - **Cards:** queries per minute and mean latency over the last minute, statements whose mean
   is over 40 ms since the statistics were reset, and connections in use on the whole server.
   The design shows a median, which the statistics cannot give.
-- **Chart:** mean latency of each of the last 24 minutes, slow minutes in `danger`. It only
+- **Chart:** mean latency of each of the last 24 minutes, slow minutes in `danger`. Its
+  description for screen readers gives the peak and which minutes were above 40 ms. It only
   covers time while the screen was open and not paused.
 - **Pause** stops reading. **Record session** (not designed) compares the statistics at
   Record and at Stop and lists only what ran in between, even if the screen was left. It is
@@ -382,6 +386,9 @@ current database. When the server does not have it, the screen says so and how t
   **Explain**, which copies the query to a new tab and opens the planner. The statistics
   replace constants with `$1`, `$2`…; such a query stays in the editor to be completed.
   A recording has no max, which cannot be told for a period.
+  There is no **Explain** for a utility statement (anything that does not start with `SELECT`,
+  `WITH`, `INSERT`, `UPDATE`, `DELETE` or `MERGE`, comments aside) nor for a text too long to be
+  kept whole, which ends in `…`.
 - Figures include what every client ran, except the profiler's own statements. Passwords are
   removed from the statement texts, which are never logged.
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { StatementStats } from "../../ipc";
-import { explainable, lastMinute, minuteMeans, sample, since, slowCount, slowest } from "./profiler";
+import { explainable, lastMinute, minuteMeans, sample, since, slowCount, slowMinutes, slowest } from "./profiler";
 
 const statement = (id: string, calls: number, totalMs: number): StatementStats => ({
   id, calls, totalMs, maxMs: 0, rows: calls, query: id,
@@ -170,5 +170,23 @@ describe("explainable", () => {
 
     // Assert
     expect(kind).toBeNull();
+  });
+});
+
+describe("slowMinutes", () => {
+  it("counts back from the newest minute", () => {
+    // Act
+    const slow = slowMinutes([90, 10, 50]);
+
+    // Assert
+    expect(slow).toEqual([2, 0]);
+  });
+
+  it("leaves out minutes at the threshold or with nothing measured", () => {
+    // Act
+    const slow = slowMinutes([40, null]);
+
+    // Assert
+    expect(slow).toEqual([]);
   });
 });
