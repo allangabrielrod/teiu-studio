@@ -181,7 +181,8 @@ port of 127.0.0.1 that leads through it, open only while the tool runs. Meanwhil
 and programs of the computer can connect to that port and reach the database server as the SSH
 server would, so the server's own authentication is what stops them: a server that trusts the
 SSH server without a password is exposed for that long. The SSL mode and the host name the
-certificate must name are those of the connection.
+certificate must name are those of the connection. MySQL's tools cannot do that for
+**Verify identity**, so it is refused for backup and restore through a tunnel.
 
 Every engine has a name, an environment (**Development**, Staging or Production), a
 read-only option and an SSH tunnel (host, port 22, user, and a private key file, `ssh-agent` or a password). Passwords go to
@@ -337,11 +338,12 @@ and completion (names quoted with backquotes), Run with the row limit, cancel, q
 and errors with a line, history, saved queries, command search, the
 [table editor and structure](#table-editor-and-structure-table-structure), the
 [ER diagram](#er-diagram-diagram), export of results and tables as CSV, JSON or
-[SQL inserts](#import-and-export-transfer), and the confirmation and read-only rules of
+[SQL inserts](#import-and-export-transfer),
+[backup and restore](#backup-and-restore-backup), and the confirmation and read-only rules of
 [Safety](#safety).
 
-Not available, shown disabled or with a message: the query planner, the profiler, backup and
-restore, import, and **Format**.
+Not available, shown disabled or with a message: the query planner, the profiler, import, and
+**Format**.
 
 The structure needs MySQL 8.0.13 or later. **Add column** writes the type's name from a fixed
 list (with its sizes, `unsigned`, `zerofill` or the values of an `enum` or `set`, without
@@ -618,6 +620,35 @@ File drop uses Tauri's drag-and-drop event, not HTML5 drop.
     data-only backup adds its rows.
 - After a confirmed destructive statement, the result offers **Open backups**, also when the
   statement returns rows.
+
+#### MySQL
+
+The screen, the schedule, the retention, encryption and the confirmations are those above. The
+differences:
+
+- The installed `mysqldump` and `mysql` do the work, of the server's major version or newer.
+  `TEIU_MYSQL_BIN` names another folder. MariaDB's tools are not used, and a `mysql` client that
+  cannot turn its `system` command off does not restore.
+- A backup is plain SQL (`.sql`, `.sql.gz` when compressed, `.age` added when encrypted), with
+  routines, events and triggers, and no database name. Only InnoDB tables are copied as they
+  were at one moment.
+- The password goes to the tools in an option file only the user can read, removed as soon as
+  the tool has signed in. The user's own option and login files are not read.
+- **Check:** the file is read back to the end and must have the first and last lines of a
+  `mysqldump` file. The list says **complete**, not verified: no restore was tried.
+- **Restore** reads the whole file before changing anything. It refuses a statement that names
+  another database that exists on the server (a view or a foreign key may), switches, creates
+  or drops one, sets something for the whole server, or is not of the kinds a dump holds. This
+  guards against mistakes, not against a hostile file, whose statements run with the user's
+  rights: restore only files you trust. A backup of a database whose routines or triggers name
+  their own database can only replace that database.
+- The `mysql` client runs in binary mode with its own commands off, so a file cannot run
+  programs on the computer.
+- Replacing is **not** in one transaction: MySQL cannot undo a change to a table, so a failed
+  restore may leave the database partly restored. A file of rows alone is restored in one
+  transaction.
+- Views, triggers and routines keep their definers, which the user must be allowed to set.
+- **Verify identity** trusts the system's certificates, and is refused through an SSH tunnel.
 
 ### Command search (`Search`)
 

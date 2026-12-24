@@ -69,6 +69,8 @@ const notShown = new Set([
   // Folders where the PostgreSQL tools are looked for.
   "Program Files/PostgreSQL",
   "Program Files/pgAdmin 4",
+  // Where the MySQL tools are looked for.
+  "Program Files/MySQL",
   // Shortcut keys.
   "Shift F",
 ]);

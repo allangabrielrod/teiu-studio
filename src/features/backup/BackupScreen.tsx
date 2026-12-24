@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useActive, useApp, useDatabaseName, useT } from "../../app/store";
+import { engineOf } from "../../app/engines";
 import { api, type BackupContents, type DbError, type ScheduleSettings } from "../../ipc";
 import { usePreferences } from "../settings/preferences";
 import { Waiting } from "../transfer/Waiting";
@@ -133,6 +134,7 @@ function BackUpPanel({ databases }: { databases: string[] }) {
             <span className="mu wide">{t("Teiú Studio does not keep this password. Without it the backup cannot be restored.")}</span>
           </>
         )}
+        {engineOf(active).id === "mysql" && <span className="mu wide">{t("Only InnoDB tables are copied as they were at one moment.")}</span>}
         <button className="btn pri wide" style={{ justifyContent: "center" }} disabled={!connected || !!running || unmatched} onClick={backUp}>
           {t("Back up {0}", database)}
         </button>
@@ -210,6 +212,8 @@ function BackupList() {
   const current = useDatabaseName();
   const { backups, running } = useBackup();
   const own = backups.filter((b) => b.connectionId === active?.id);
+  /** MySQL has no tool that reads a dump back, so less is checked. */
+  const mysql = engineOf(active).id === "mysql";
 
   return (
     <section className="panel" style={{ flex: 1, minHeight: 160 }} aria-label={t("Backups")}>
@@ -231,7 +235,7 @@ function BackupList() {
                 <td>{b.database}</td>
                 <td>{t(b.contents === "full" ? "Full" : contentsNames[b.contents])}{b.scheduled && ` · ${t("Scheduled")}`}</td>
                 <td>{b.size === null ? "—" : fileSize(b.size)}</td>
-                <td><span className={`chip ${b.check === "verified" ? "on" : b.check === "failed" ? "bad" : ""}`}>{t(checks[b.check])}</span></td>
+                <td><span className={`chip ${b.check === "verified" ? "on" : b.check === "failed" ? "bad" : ""}`}>{t(mysql && b.check === "verified" ? "complete" : checks[b.check])}</span></td>
                 <td>
                   {b.path ? (
                     <button
@@ -260,6 +264,7 @@ function BackupList() {
           </tbody>
         </table>
         {own.length === 0 && <div className="state"><span className="mu">{t("No backups yet")}</span></div>}
+        {mysql && own.length > 0 && <div className="mu" style={{ padding: "8px 14px" }}>{t("Complete means that the file was read back to its end. It was not restored to test it.")}</div>}
       </div>
     </section>
   );

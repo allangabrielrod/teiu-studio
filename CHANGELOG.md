@@ -8,10 +8,13 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- Backup and restore of MySQL databases, scheduled ones included, using the installed
+  `mysqldump` and `mysql`. A restore refuses files that reach other databases, and replacing a
+  database cannot be undone if it fails halfway.
 - MySQL connections, with SSL and SSH tunnel, an object browser with stored procedures,
   functions, views and events, and an editor with completion, cancel, query timeout and
   `DELIMITER`. Read-only and production connections only run statements that read. The planner,
-  profiler, import, backup and formatter are PostgreSQL only.
+  profiler, import and formatter are PostgreSQL only.
 - ER diagram of a MySQL database, with its tables, keys and **Export PNG**.
 - MySQL tables: the structure with **Add column**, and the table editor, which reviews the SQL
   before applying it in one transaction. Tables whose engine cannot undo changes, such as

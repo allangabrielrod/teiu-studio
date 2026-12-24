@@ -25,7 +25,7 @@ const onOff: [SslMode, string][] = [["off", "Off"], ["require", "On"]];
 
 export const engines: EngineInfo[] = [
   { id: "postgres", name: "PostgreSQL", badge: "PG", port: 5432, database: "postgres", sslModes: sslModes("Verify full"), supported: true, allTools: true },
-  { id: "mysql", name: "MySQL", badge: "MY", port: 3306, database: "", sslModes: sslModes("Verify identity"), supported: true, allTools: false, screens: ["table", "structure", "diagram"] },
+  { id: "mysql", name: "MySQL", badge: "MY", port: 3306, database: "", sslModes: sslModes("Verify identity"), supported: true, allTools: false, screens: ["table", "structure", "diagram", "backup"] },
   { id: "sqlserver", name: "SQL Server", badge: "MS", port: 1433, database: "", sslModes: sslModes("Verify full"), supported: false, allTools: false },
   { id: "oracle", name: "Oracle", badge: "OR", port: 1521, database: "ORCL", sslModes: onOff, supported: false, allTools: false },
   { id: "mongodb", name: "MongoDB", badge: "MG", port: 27017, database: "admin", sslModes: onOff, supported: false, allTools: false },

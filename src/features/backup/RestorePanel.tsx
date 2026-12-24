@@ -1,12 +1,16 @@
 import { useState } from "react";
 import { useActive, useApp, useT } from "../../app/store";
 import { Modal } from "../../app/Modal";
+import { engineOf } from "../../app/engines";
 import { newDatabaseName, useBackup, type Picked } from "./backup";
 
 const full = {
   note: "What the backup holds replaces it in {0}, in one transaction. Objects created after the backup are kept.",
   warning: "The data in {0} is replaced with the data in the backup. This cannot be undone.",
 };
+
+/** MySQL cannot undo a change to a table, so only rows are restored as one. */
+const tables = "Each table in the backup is dropped and created again in {0}. Objects created after the backup are kept. MySQL cannot undo this: if the restore fails, {0} is left partly restored.";
 
 /** What restoring over a database does, by what the backup holds. */
 const effects = {
@@ -36,6 +40,9 @@ export function RestorePanel({ picked, databases }: { picked: Picked; databases:
   const blocked = active.readOnly || locked;
   const copy = newDatabaseName(picked.database, databases);
   const encryption = picked.encrypted ? password : null;
+  const mysql = engineOf(active).id === "mysql";
+  const contents = picked.contents ?? "full";
+  const note = mysql && contents !== "data" ? tables : effects[contents].note;
 
   const restore = () => {
     if (replace) setConfirming(true);
@@ -63,7 +70,8 @@ export function RestorePanel({ picked, databases }: { picked: Picked; databases:
           </label>
         )}
         <span className="mu" style={{ flex: 1, minWidth: 220 }}>
-          {replace ? t(effects[picked.contents ?? "full"].note, picked.database) : t("A new database leaves your current data untouched.")}
+          {replace ? t(note, picked.database) : t("A new database leaves your current data untouched.")}
+          {mysql && picked.source.kind === "file" && <><br />{t("The statements of the file run with your user's rights. Restore only files you trust.")}</>}
           {blocked && <><br />{active.readOnly ? t("This connection is read-only") : t("Read-only until you enable writing.")}</>}
         </span>
         {locked && !active.readOnly && connected && (
