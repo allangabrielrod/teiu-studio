@@ -181,7 +181,8 @@ port of 127.0.0.1 that leads through it, open only while the tool runs. Meanwhil
 and programs of the computer can connect to that port and reach the database server as the SSH
 server would, so the server's own authentication is what stops them: a server that trusts the
 SSH server without a password is exposed for that long. The SSL mode and the host name the
-certificate must name are those of the connection.
+certificate must name are those of the connection. MySQL's tools cannot do that for
+**Verify identity**, so it is refused for backup and restore through a tunnel.
 
 Every engine has a name, an environment (**Development**, Staging or Production), a
 read-only option and an SSH tunnel (host, port 22, user, and a private key file, `ssh-agent` or a password). Passwords go to
@@ -294,7 +295,11 @@ Screens `Main`, `Autocomplete`, `Running`, `QueryError`, `NoRows`, `Search`.
 - Toolbar: **Format** and **Run**. `⌘/Ctrl Enter` runs the selection, or the whole editor.
 - **Format** (`⌘/Ctrl Shift F`) formats the selection, or the whole editor, as one undoable
   edit, with the keyword case and tab width chosen in Settings. A script that cannot be
-  formatted without changing its meaning stays unchanged.
+  formatted without changing its meaning stays unchanged. MySQL is read with its default
+  `sql_mode` (a backslash escapes inside quotes). On MySQL only words reserved before version
+  8.0 change case, plus `end` closing a `CASE` and `offset` after a `LIMIT`, since other words
+  may be case-sensitive table names. A script with `DELIMITER` or a name that starts with a
+  digit stays unchanged.
 - Suggestions show name and type: the data type for a column, and otherwise Table, View, Schema
   or Keyword. Arrows choose, Enter or Tab inserts, Esc closes, `Ctrl Space` reopens.
 - The divider between editor and results can be dragged or moved with the arrow keys, and
@@ -334,14 +339,16 @@ statement outside a transaction: earlier statements of a script may already be c
 
 Works: connecting (SSL modes and SSH tunnel), the object browser, the editor with highlighting
 and completion (names quoted with backquotes), Run with the row limit, cancel, query timeout
-and errors with a line, history, saved queries, command search, the
+and errors with a line, history, saved queries, command search, **Format**, the query planner, the profiler, backup and restore, the
 [table editor and structure](#table-editor-and-structure-table-structure), the
-[ER diagram](#er-diagram-diagram), export of results and tables as CSV, JSON or
+[ER diagram](#er-diagram-diagram), [import](#import-and-export-transfer), export of results and tables as CSV, JSON or
 [SQL inserts](#import-and-export-transfer), and the confirmation and read-only rules of
 [Safety](#safety).
 
-Not available, shown disabled or with a message: the query planner, the profiler, backup and
-restore, import, and **Format**.
+The planner measures only statements that read; a write gets the estimated plan and is never
+run, and it needs MySQL 8.3 or later. The profiler reads `performance_schema` statement
+digests. Backup and restore use `mysqldump` and `mysql`, installed on the computer. Replacing
+a database is not atomic: a failed restore can leave it partly restored.
 
 The structure needs MySQL 8.0.13 or later. **Add column** writes the type's name from a fixed
 list (with its sizes, `unsigned`, `zerofill` or the values of an `enum` or `set`, without
@@ -460,6 +467,24 @@ most. As with Run, the confirmation does not see inside functions.
 An index is suggested only for a sequential scan that discards at least 1,000 rows and 90% of
 what it reads, filtered by equalities joined by `AND` or by one range.
 
+With MySQL (8.3 or later) the plan is MySQL's `EXPLAIN FORMAT=JSON`, version 2, read on a
+connection of its own, in the database the editor uses. It does not see the editor's
+uncommitted changes, temporary tables or session settings.
+
+- Only a statement that reads is measured, with `EXPLAIN ANALYZE` in
+  `START TRANSACTION READ ONLY`, so the server refuses writes to tables, those without
+  transactions included.
+- `INSERT`, `REPLACE`, `UPDATE` and `DELETE` are never run: the estimated plan is shown, with
+  the expected rows instead of times, and says so. A read that writes while it runs, such as
+  through a function, is estimated too. These need a connection that can write: MySQL refuses
+  to explain a write in a read-only transaction, so a read-only one gets an error.
+- Statements with executable comments or `INTO OUTFILE`, and other kinds of statement, are
+  refused.
+- As with Run, loadable functions and what a function may change with privileges beyond
+  tables, such as `SET GLOBAL`, are not stopped.
+- The index suggestion is for a measured table scan whose filter discards at least 1,000 rows
+  and 90% of them, with the same kinds of filter.
+
 ### Profiler (`Profiler`)
 
 **Done**, not yet tried in the native window. Numbers come from `pg_stat_statements`, for the
@@ -483,6 +508,18 @@ current database. When the server does not have it, the screen says so and how t
   kept whole, which ends in `…`.
 - Figures include what every client ran, except the profiler's own statements. Passwords are
   removed from the statement texts, which are never logged.
+- **MySQL** numbers come from the statement digests of `performance_schema`, which the screen
+  only reads. When `performance_schema` is off, digests are not being collected or the user may
+  not read them, it says so and what to run.
+  - The current database is the one the statement ran with as default, whatever tables it
+    names. A connection without a database shows the statements of all of them.
+  - A user who may read the digests reads those of every user. **rows** is rows sent plus
+    rows changed.
+  - Statements that no longer fit in the server's digest table are not listed or counted.
+  - Values show as `?` and lists as `(...)`. The text is cut by the server at
+    `max_digest_length`, ending in `...`.
+  - **Explain** appears once the MySQL query planner exists. The **Profile** tab and the slow
+    queries of the home screen do not depend on it.
 
 ### Table editor and structure (`Table`, `Structure`)
 
@@ -543,7 +580,8 @@ The **Diagram** view of a table comes with the MySQL table screen, which is not 
 - **Import** CSV, JSON or SQL into a table, by drag and drop or **Choose file**.
   - **Into table** lists tables, not views or materialized views.
   - Choosing or dropping a file only picks it; **Import file** starts. UTF-8, up to 100 MB.
-  - It runs in one transaction on a session of its own: an error or **Cancel** keeps nothing.
+  - It runs in one transaction on a session of its own: an error or **Cancel** keeps nothing,
+    except where MySQL cannot (below).
   - CSV: comma separated, the first line names the columns, an empty field is `NULL` and `""`
     is empty text. A `'` added by the export's formula protection is imported as it is.
   - JSON: an array of objects. A missing key takes the column's default. Nested values are
@@ -552,6 +590,14 @@ The **Diagram** view of a table comes with the MySQL table screen, which is not 
     statements are confirmed as in the editor. Transaction control (`BEGIN`, `COMMIT`,
     `ROLLBACK`, `SAVEPOINT`…), `COPY` and psql commands are refused before anything runs, so
     a plain `pg_dump` file must be made with `--inserts`, without `\` commands.
+  - MySQL: a script may use `DELIMITER`. Transaction control, `SET autocommit`,
+    `LOAD DATA LOCAL` and `mysql` client commands are refused. Statements that are not known
+    to be undone by a rollback (such as `CREATE`, `ALTER`, `DROP`, `LOCK TABLES`, `CALL`,
+    `SET GLOBAL` and executable comments, which `mysqldump` files have) and writes to tables
+    without transactions, such as MyISAM, are confirmed first. A failure after them says that
+    part of the file stayed, and up to which statement was committed. CSV and JSON are refused
+    for a table without transactions; `true` and `false` go into boolean columns as 1 and 0,
+    and binary and bit columns take hexadecimal (`0x…`).
   - Read-only connections cannot import; production needs **Enable writing**.
   - Imports are not recorded in the history. Column mapping and preview are not designed.
 - **Export** query results or a table as CSV, JSON or SQL inserts, with optional column
@@ -618,6 +664,35 @@ File drop uses Tauri's drag-and-drop event, not HTML5 drop.
     data-only backup adds its rows.
 - After a confirmed destructive statement, the result offers **Open backups**, also when the
   statement returns rows.
+
+#### MySQL
+
+The screen, the schedule, the retention, encryption and the confirmations are those above. The
+differences:
+
+- The installed `mysqldump` and `mysql` do the work, of the server's major version or newer.
+  `TEIU_MYSQL_BIN` names another folder. MariaDB's tools are not used, and a `mysql` client that
+  cannot turn its `system` command off does not restore.
+- A backup is plain SQL (`.sql`, `.sql.gz` when compressed, `.age` added when encrypted), with
+  routines, events and triggers, and no database name. Only InnoDB tables are copied as they
+  were at one moment.
+- The password goes to the tools in an option file only the user can read, removed as soon as
+  the tool has signed in. The user's own option and login files are not read.
+- **Check:** the file is read back to the end and must have the first and last lines of a
+  `mysqldump` file. The list says **complete**, not verified: no restore was tried.
+- **Restore** reads the whole file before changing anything. It refuses a statement that names
+  another database that exists on the server (a view or a foreign key may), switches, creates
+  or drops one, sets something for the whole server, or is not of the kinds a dump holds. This
+  guards against mistakes, not against a hostile file, whose statements run with the user's
+  rights: restore only files you trust. A backup of a database whose routines or triggers name
+  their own database can only replace that database.
+- The `mysql` client runs in binary mode with its own commands off, so a file cannot run
+  programs on the computer.
+- Replacing is **not** in one transaction: MySQL cannot undo a change to a table, so a failed
+  restore may leave the database partly restored. A file of rows alone is restored in one
+  transaction.
+- Views, triggers and routines keep their definers, which the user must be allowed to set.
+- **Verify identity** trusts the system's certificates, and is refused through an SSH tunnel.
 
 ### Command search (`Search`)
 

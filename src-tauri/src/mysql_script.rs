@@ -5,7 +5,7 @@
 use crate::import::Statement;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Kind {
+pub(crate) enum Kind {
     Space,
     Comment,
     /// `/*! … */` and MariaDB's `/*M! … */`, which the server runs.
@@ -31,7 +31,7 @@ fn line_end(sql: &[u8], at: usize) -> usize {
 
 /// The token starting at `at`: its kind and where it ends. A word stops where
 /// `delimiter` starts, so that `END$$` ends a statement.
-fn token(sql: &[u8], at: usize, delimiter: &[u8]) -> (Kind, usize) {
+pub(crate) fn token(sql: &[u8], at: usize, delimiter: &[u8]) -> (Kind, usize) {
     let rest = &sql[at..];
     match rest[0] {
         b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c => (Kind::Space, at + 1),
@@ -168,6 +168,15 @@ pub fn leading_words(statement: &str, count: usize) -> Vec<String> {
         .take_while(|(kind, _)| *kind == Kind::Word)
         .take(count)
         .map(|(_, text)| text.to_ascii_uppercase())
+        .collect()
+}
+
+/// Every word and name of one statement, in capitals; text and comments are left out.
+pub fn words(statement: &str) -> Vec<String> {
+    code(statement)
+        .into_iter()
+        .filter(|(kind, _)| matches!(kind, Kind::Word | Kind::Name))
+        .map(|(_, text)| text.trim_matches('`').to_uppercase())
         .collect()
 }
 

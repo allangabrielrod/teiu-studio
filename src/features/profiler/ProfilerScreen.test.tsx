@@ -70,6 +70,57 @@ describe("ProfilerScreen", () => {
     expect(host.textContent).toContain("shared_preload_libraries = 'pg_stat_statements'");
   });
 
+  const onMysql = () =>
+    useApp.setState((s) => ({ connections: s.connections.map((c) => ({ ...c, engine: "mysql" })) }));
+
+  it("says when MySQL has performance_schema turned off", async () => {
+    // Arrange
+    onMysql();
+    snapshot.mockResolvedValue({ status: "performanceSchemaOff" });
+
+    // Act
+    await render();
+
+    // Assert
+    expect(host.textContent).toContain("performance_schema is turned off on this server.");
+  });
+
+  it("says how to collect the digests when MySQL does not", async () => {
+    // Arrange
+    onMysql();
+    snapshot.mockResolvedValue({ status: "digestsOff" });
+
+    // Act
+    await render();
+
+    // Assert
+    expect(host.textContent).toContain("UPDATE performance_schema.setup_consumers");
+  });
+
+  it("says which grant lets the user read the digests", async () => {
+    // Arrange
+    onMysql();
+    snapshot.mockResolvedValue({ status: "noPrivilege" });
+
+    // Act
+    await render();
+
+    // Assert
+    expect(host.textContent).toContain("GRANT SELECT ON performance_schema.events_statements_summary_by_digest TO 'u'@'%';");
+  });
+
+  it("offers the planner for a MySQL query", async () => {
+    // Arrange
+    onMysql();
+    snapshot.mockResolvedValue(ready("SELECT 1"));
+
+    // Act
+    await render();
+
+    // Assert
+    expect([...host.querySelectorAll("button")].map((b) => b.textContent)).toContain("Explain");
+  });
+
   it("shows the connections in use", async () => {
     // Arrange
     snapshot.mockResolvedValue(ready("SELECT 1"));

@@ -8,15 +8,23 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- Import of CSV, JSON and SQL files into MySQL. A SQL script with statements that cannot be
+  undone, such as `CREATE` or `ALTER`, asks for confirmation, and a failed import says what
+  stayed in the database.
 - MySQL connections, with SSL and SSH tunnel, an object browser with stored procedures,
   functions, views and events, and an editor with completion, cancel, query timeout and
-  `DELIMITER`. Read-only and production connections only run statements that read. The planner,
-  profiler, import, backup and formatter are PostgreSQL only.
+  `DELIMITER`. Read-only and production connections only run statements that read.
+- **Format** for MySQL queries. It keeps the case of words that may be table names, and leaves
+  a script unchanged when its meaning could change.
 - ER diagram of a MySQL database, with its tables, keys and **Export PNG**.
 - MySQL tables: the structure with **Add column**, and the table editor, which reviews the SQL
   before applying it in one transaction. Tables whose engine cannot undo changes, such as
   MyISAM, are not written.
 - Query results and tables of MySQL connections can be exported as SQL inserts.
+- Query planner for MySQL. Statements that only read are measured; writes show the estimated
+  plan and are not run.
+- Profiler for MySQL, from `performance_schema` statement digests.
+- Backup and restore of MySQL databases, scheduled ones included, with `mysqldump` and `mysql`.
 - Saved queries and their folders can be renamed and deleted. Deleting a folder keeps its
   queries, in no folder.
 - SSH tunnels can sign in with the keys in `ssh-agent` or with a password, kept in the system

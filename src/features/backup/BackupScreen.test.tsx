@@ -316,3 +316,53 @@ describe("BackupScreen", () => {
     expect(host.querySelector<HTMLInputElement>('input[aria-label="Save to"]')!.closest<HTMLElement>(".field")!.style.gridColumn).toBe("1 / -1");
   });
 });
+
+describe("BackupScreen of a MySQL connection", () => {
+  const mysql: Profile = { ...connection, engine: "mysql" };
+
+  beforeEach(() => {
+    restoreBackup.mockReset().mockResolvedValue(undefined);
+    listBackups.mockReset().mockResolvedValue(listing);
+    checkBackupTools.mockReset().mockResolvedValue(undefined);
+    useBackup.setState({ backups: [], schedules: [], problem: null, running: null, picked: null, failure: null, restored: null });
+    connectTo(mysql);
+    host = document.body.appendChild(document.createElement("div"));
+    root = createRoot(host);
+  });
+
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    host.remove();
+  });
+
+  it("calls a backup that was read back complete, not verified", async () => {
+    // Act
+    await render();
+
+    // Assert
+    expect(host.querySelector("td .chip")!.textContent).toBe("complete");
+  });
+
+  it("warns that a failed replacement is left partly restored", async () => {
+    // Arrange
+    await render();
+
+    // Act
+    await chooseReplace();
+
+    // Assert
+    expect(host.textContent).toContain("is left partly restored");
+  });
+
+  it("asks for confirmation before replacing", async () => {
+    // Arrange
+    await render();
+    await chooseReplace();
+
+    // Act
+    await click("Start restore");
+
+    // Assert
+    expect(restoreBackup).not.toHaveBeenCalled();
+  });
+});

@@ -589,7 +589,7 @@ async fn import_in(client: &Client, data: &ImportData) -> Result<Imported> {
 }
 
 /// Returns once `cancel` becomes true.
-async fn asked_to_stop(cancel: &mut watch::Receiver<bool>) {
+pub(super) async fn asked_to_stop(cancel: &mut watch::Receiver<bool>) {
     // Nobody left to ask is not a request to stop.
     if cancel.wait_for(|cancelled| *cancelled).await.is_err() {
         std::future::pending::<()>().await;

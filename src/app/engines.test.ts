@@ -51,12 +51,12 @@ describe("switchEngine", () => {
 });
 
 describe("worksWith", () => {
-  it("keeps the planner from MySQL", () => {
+  it("lets MySQL use the planner", () => {
     // Act
     const works = worksWith(mysql, "plan");
 
     // Assert
-    expect(works).toBe(false);
+    expect(works).toBe(true);
   });
 
   it("lets MySQL use the ER diagram", () => {
@@ -75,9 +75,41 @@ describe("worksWith", () => {
     expect(works).toBe(true);
   });
 
+  it("lets MySQL use the formatter", () => {
+    // Act
+    const works = worksWith(mysql, "format");
+
+    // Assert
+    expect(works).toBe(true);
+  });
+
+  it("lets MySQL use the profiler", () => {
+    // Act
+    const works = worksWith(mysql, "profiler");
+
+    // Assert
+    expect(works).toBe(true);
+  });
+
+  it("lets MySQL use backup and restore", () => {
+    // Act
+    const works = worksWith(mysql, "backup");
+
+    // Assert
+    expect(works).toBe(true);
+  });
+
   it("lets MySQL use the history", () => {
     // Act
     const works = worksWith(mysql, "history");
+
+    // Assert
+    expect(works).toBe(true);
+  });
+
+  it("lets MySQL import files", () => {
+    // Act
+    const works = worksWith(mysql, "import");
 
     // Assert
     expect(works).toBe(true);

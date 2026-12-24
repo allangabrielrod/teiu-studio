@@ -77,6 +77,81 @@ describe("formatSql", () => {
   });
 });
 
+describe("formatSql for MySQL", () => {
+  const mysql = { engine: "mysql" } as const;
+
+  it("lays out a query with uppercase reserved words", () => {
+    // Act
+    const result = formatSql("select `id` from users where id=1", mysql);
+
+    // Assert
+    expect(result).toBe("SELECT\n  `id`\nFROM\n  users\nWHERE\n  id = 1");
+  });
+
+  it.each([
+    ["backquoted name", "select `a  from``b` from t", "`a  from``b`"],
+    ["string with a backslash escape", "select 'it\\'s  from'", "'it\\'s  from'"],
+    ["double-quoted string", 'select "say \\"select\\"  from"', '"say \\"select\\"  from"'],
+    ["hash comment", "select 1 # From  here\nfrom t", "# From  here\n"],
+    ["dash comment", "select 1 -- From  here\nfrom t", "-- From  here\n"],
+    ["double minus", "select 1--a", "--a"],
+    ["executable comment", "/*!40101 set @a='*' */;", "/*!40101 set @a='*' */"],
+    ["hint comment", "select /*+ max_execution_time(10) */ 1", "/*+ max_execution_time(10) */"],
+    ["user variable", "select @From:=1", "@From := 1"],
+    ["system variable", "select @@global.max_connections", "@@global.max_connections"],
+    ["user and host", "grant select on *.* to 'u'@'%'", "'u'@'%'"],
+    ["call with no space before its parenthesis", "select count(*) from t", "count(*)"],
+    ["name apart from its parenthesis", "select count (*) from t", "count ("],
+    ["table name that is a keyword elsewhere", "select * from events", "events"],
+    ["table named end", "select 1 from end", "  end"],
+    ["reserved word used after a dot", "select t.order from t", "t.order"],
+    ["null-safe operator", "select a<=>b", "a <=> b"],
+  ])("leaves a %s intact", (_name, script, kept) => {
+    // Act
+    const result = formatSql(script, mysql);
+
+    // Assert
+    expect(result).toContain(kept);
+  });
+
+  it.each([
+    ["the end of a CASE", "select case when 1 then 2 end", "END"],
+    ["the offset of a LIMIT", "select 1 limit 2 offset 3", "OFFSET"],
+  ])("uppercases %s", (_name, script, word) => {
+    // Act
+    const result = formatSql(script, mysql);
+
+    // Assert
+    expect(result).toContain(word);
+  });
+
+  it.each([
+    ["a DELIMITER command", "delimiter $$\nselect 1$$"],
+    ["a client command", "select 1\\G"],
+    ["an unterminated string", "select 'a\\'"],
+    ["an unterminated backquote", "select `a"],
+    ["an unterminated comment", "select 1 /* a"],
+    ["an executable comment with a quoted end", "/*! select '*/' */"],
+    ["a name that starts with a digit", "select 1abc from t"],
+  ])("refuses %s", (_name, script) => {
+    // Act
+    const result = formatSql(script, mysql);
+
+    // Assert
+    expect(result).toBeNull();
+  });
+});
+
+describe("formatSql for an engine without a dialect", () => {
+  it("refuses the script", () => {
+    // Act
+    const result = formatSql("select 1", { engine: "oracle" });
+
+    // Assert
+    expect(result).toBeNull();
+  });
+});
+
 describe("formatChange", () => {
   it("formats only the selection", () => {
     // Arrange

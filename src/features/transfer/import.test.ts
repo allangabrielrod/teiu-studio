@@ -36,6 +36,17 @@ describe("useImport", () => {
     expect(useImport.getState().file).toEqual(file);
   });
 
+  it("lets the file go when part of it stayed, so it is not imported twice", async () => {
+    // Arrange
+    importFile.mockRejectedValue({ kind: "sql", message: "x", detail: null, hint: null, line: null, partial: true });
+
+    // Act
+    await useImport.getState().start("c", target);
+
+    // Assert
+    expect(useImport.getState().file).toBeNull();
+  });
+
   it("reports the rows imported", async () => {
     // Act
     await useImport.getState().start("c", target);

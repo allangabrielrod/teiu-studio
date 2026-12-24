@@ -1,0 +1,66 @@
+#!/bin/sh
+# For `cargo test`: runs the client tool of the same name in a container, so no
+# MySQL client has to be installed.
+tool=$(basename "$0")
+compose="$(dirname "$0")/../docker-compose.yml"
+
+case "$1" in
+  --version | --help) exec docker compose -f "$compose" exec -T mysql "$tool" "$@" ;;
+esac
+
+# The files the app gives the tool are on this computer: their contents go to the
+# container in the environment, which keeps the password off every command line.
+TEIU_OPTIONS=
+TEIU_ROOTS=
+port=
+for arg in "$@"; do
+  shift
+  case $arg in
+    --defaults-file=*) TEIU_OPTIONS=$(cat "${arg#*=}") || exit 1 ;;
+    --ssl-ca=*) TEIU_ROOTS=$(cat "${arg#*=}") || exit 1 ;;
+    *)
+      case $arg in --port=*) port=${arg#*=} ;; esac
+      set -- "$@" "$arg"
+      ;;
+  esac
+done
+export TEIU_OPTIONS TEIU_ROOTS
+
+inside='
+tool=$1
+shift
+dir=$(mktemp -d) && trap "rm -rf $dir" EXIT
+printf "%s\n" "$TEIU_OPTIONS" >"$dir/options.cnf"
+if [ -n "$TEIU_ROOTS" ]; then
+  printf "%s\n" "$TEIU_ROOTS" >"$dir/roots.pem"
+  set -- "--ssl-ca=$dir/roots.pem" "$@"
+fi
+unset TEIU_OPTIONS TEIU_ROOTS
+"$tool" "--defaults-file=$dir/options.cnf" "$@"
+'
+
+# The port published on this computer is 3306 inside the sample database's container.
+if [ "$port" = 53306 ]; then
+  for arg in "$@"; do
+    shift
+    case $arg in --port=53306) arg=--port=3306 ;; esac
+    set -- "$@" "$arg"
+  done
+# Any other one is the local end of a tunnel, which listens only on this
+# computer's 127.0.0.1.
+elif [ "$(uname)" = Linux ]; then
+  exec docker run --rm -i --network host -e TEIU_OPTIONS -e TEIU_ROOTS \
+    --entrypoint sh mysql:8.4 -c "$inside" sh "$tool" "$@"
+else
+  # In a virtual machine, as Docker Desktop and Colima run, this name leads there.
+  inside='
+  host=$(getent hosts host.docker.internal | cut -d" " -f1)
+  for arg in "$@"; do
+    shift
+    case $arg in --host=127.0.0.1) arg=--host=$host ;; esac
+    set -- "$@" "$arg"
+  done
+  '"$inside"
+fi
+exec docker compose -f "$compose" exec -T -e TEIU_OPTIONS -e TEIU_ROOTS mysql \
+  sh -c "$inside" sh "$tool" "$@"
