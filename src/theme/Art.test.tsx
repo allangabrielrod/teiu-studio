@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { loadArt, mascot, walker } from ".";
 import { Art } from "./Art";
 
@@ -36,6 +36,19 @@ describe("mascot art", () => {
 
     // Assert
     expect(host.querySelector("svg animate")).not.toBeNull();
+  });
+
+  it("resumes an animation the system paused", async () => {
+    // Arrange
+    const resume = vi.fn();
+    Object.assign(SVGElement.prototype, { unpauseAnimations: resume });
+    onTestFinished(() => void Reflect.deleteProperty(SVGElement.prototype, "unpauseAnimations"));
+
+    // Act
+    await render(mascot("teiu"));
+
+    // Assert
+    expect(resume).toHaveBeenCalled();
   });
 
   it("does not load the mascot as an image", async () => {
