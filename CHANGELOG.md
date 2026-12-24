@@ -21,6 +21,8 @@ All notable changes are listed here. The format follows
   column run, including failed runs.
 - **Into table** of an import no longer lists views and materialized views.
 - **Open backups** is also offered after a destructive statement that returns rows.
+- Editor suggestions say whether a name is a table, view, schema or keyword, as columns already
+  showed their data type. A name with a dot in it is suggested whole.
 
 ## [0.1.0] - 2026-12-23
 

@@ -1,6 +1,7 @@
 /** Strings the app has that the design catalogs do not: [pt-BR, es, zh-CN]. */
 export const extra: Record<string, [string, string, string]> = {
   "Rows kept from each query result. The SQL is not changed.": ["Linhas mantidas de cada resultado de consulta. O SQL não é alterado.", "Filas que se conservan de cada resultado de consulta. El SQL no se modifica.", "每个查询结果保留的行数。SQL 不会被修改。"],
+  "Keyword": ["Palavra-chave", "Palabra clave", "关键字"],
   "Recent connections": ["Conexões recentes", "Conexiones recientes", "最近的连接"],
   "1 slow query on {0}": ["1 consulta lenta em {0}", "1 consulta lenta en {0}", "{0} 上有 1 个慢查询"],
   "{1} slow queries on {0}": ["{1} consultas lentas em {0}", "{1} consultas lentas en {0}", "{0} 上有 {1} 个慢查询"],

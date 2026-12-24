@@ -59,6 +59,7 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [x] Backup preferences
 - [x] Format query
 - [x] Workspace gaps: column types in suggestions, connection hint, new tab shortcut
+- [x] Table, view, schema and keyword types in suggestions (#81)
 - [x] Object browser remembers open nodes and the last database of each connection
 - [x] SSH tunnel for connections
 - [x] Planner and profiler polish: elapsed time, empty Profile tab and chart description

@@ -1,12 +1,13 @@
 import { acceptCompletion, autocompletion, closeBrackets, completionKeymap, type Completion } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
-import { PostgreSQL, sql } from "@codemirror/lang-sql";
+import { PostgreSQL, sql, type SQLNamespace } from "@codemirror/lang-sql";
 import { bracketMatching, HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { Compartment, EditorState, Prec } from "@codemirror/state";
 import { drawSelection, EditorView, highlightSpecialChars, keymap, lineNumbers } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 import { useEffect, useRef } from "react";
 import { useApp } from "../../app/store";
+import { translate, type Language } from "../../i18n";
 import type { TableColumns } from "../../ipc";
 import { usePreferences, type Preferences } from "../settings/preferences";
 import { formatKey } from "./format";
@@ -30,15 +31,33 @@ const preferences = (values: Preferences) => [editorSettings(values), autocomple
  */
 const states = new Map<number, EditorState>();
 
-function columnSuggestion({ name, dataType }: TableColumns["columns"][number]): Completion {
-  const option = { label: name, type: "property", detail: dataType };
-  // Inserted quoted when PostgreSQL would otherwise read another name.
-  return /^[a-z_][a-z_\d]*$/.test(name) ? option : { ...option, apply: `"${name.replace(/"/g, '""')}"` };
+/** Inserted quoted when PostgreSQL would otherwise read another name. */
+function nameSuggestion(label: string, type: string, detail: string): Completion {
+  const option = { label, type, detail };
+  return /^[a-z_][a-z_\d]*$/.test(label) ? option : { ...option, apply: `"${label.replace(/"/g, '""')}"` };
 }
 
-export function sqlSupport(tables: TableColumns[]) {
-  const schema = Object.fromEntries(tables.map((t) => [`${t.schema}.${t.table}`, t.columns.map(columnSuggestion)]));
-  return sql({ dialect: PostgreSQL, schema, defaultSchema: "public", upperCaseKeywords: true });
+/** lang-sql reads an unescaped dot in a name as a separator. */
+const namespaceKey = (name: string) => name.replace(/\./g, "\\.");
+
+export function sqlSupport(tables: TableColumns[], locale: Language = "en-US") {
+  const namespace = (name: string, detail: string, children: SQLNamespace) =>
+    [namespaceKey(name), { self: nameSuggestion(name, "type", translate(locale, detail)), children }] as const;
+  // lang-sql always suggests the default schema, so it is described even when it has no tables.
+  const schemas = new Set(["public", ...tables.map((t) => t.schema)]);
+  const schema = Object.fromEntries([...schemas].map((name) => {
+    const relations = tables.filter((t) => t.schema === name).map((t) =>
+      namespace(t.table, t.view ? "View" : "Table", t.columns.map((c) => nameSuggestion(c.name, "property", c.dataType))));
+    return namespace(name, "Schema", Object.fromEntries(relations));
+  }));
+  return sql({
+    dialect: PostgreSQL,
+    schema,
+    defaultSchema: "public",
+    upperCaseKeywords: true,
+    // The boost is lang-sql's own: names come before keywords.
+    keywordCompletion: (label, type) => ({ label, type, detail: translate(locale, "Keyword"), boost: -1 }),
+  });
 }
 
 /** The selected text, or the whole script. */
@@ -50,6 +69,7 @@ export function textToRun(view: EditorView): string {
 export function SqlEditor({ tables, viewRef }: { tables: TableColumns[]; viewRef: React.RefObject<EditorView | null> }) {
   const tabId = useApp((s) => s.tabId);
   const values = usePreferences((s) => s.values);
+  const locale = useApp((s) => s.language);
   const host = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -93,8 +113,8 @@ export function SqlEditor({ tables, viewRef }: { tables: TableColumns[]; viewRef
   }, [tabId, viewRef]);
 
   useEffect(() => {
-    viewRef.current?.dispatch({ effects: language.reconfigure(sqlSupport(tables)) });
-  }, [tables, tabId, viewRef]);
+    viewRef.current?.dispatch({ effects: language.reconfigure(sqlSupport(tables, locale)) });
+  }, [tables, locale, tabId, viewRef]);
 
   // A tab kept from before has the preferences it was created with.
   useEffect(() => {
