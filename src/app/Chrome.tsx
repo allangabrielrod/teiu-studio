@@ -3,6 +3,7 @@ import { DatabaseSelect } from "./DatabaseSelect";
 import { Icon } from "./icons";
 import { modKey } from "./platform";
 import { screens } from "./screens";
+import { engineOf } from "./engines";
 import { useActive, useApp, useT } from "./store";
 import { version } from "../../package.json";
 import { Art } from "../theme/Art";
@@ -24,7 +25,7 @@ export function TopBar() {
       {active && (
         <>
           <span className="mu">/</span>
-          <span>PostgreSQL · {active.name}</span>
+          <span>{engineOf(active).name} · {active.name}</span>
           <span className="mu">/</span>
           <DatabaseSelect key={active.id} connectionId={active.id} />
           <span className={`chip ${active.environment === "production" ? "bad" : ""}`}>{t(environments[active.environment])}</span>

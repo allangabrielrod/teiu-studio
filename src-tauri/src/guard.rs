@@ -9,9 +9,25 @@ use sqlparser::ast::{
     AlterColumnOperation, AlterTableOperation, FromTable, MergeAction, Statement, TableFactor,
     visit_statements,
 };
-use sqlparser::dialect::PostgreSqlDialect;
+use sqlparser::dialect::{Dialect, MySqlDialect, PostgreSqlDialect};
 use sqlparser::parser::Parser;
 use sqlparser::tokenizer::{Token, Tokenizer};
+
+use crate::drivers::Engine;
+
+/// How scripts of `engine` are read. Engines without a driver yet run nothing.
+fn dialect(engine: Engine) -> &'static dyn Dialect {
+    match engine {
+        Engine::Mysql => &MySqlDialect {},
+        _ => &PostgreSqlDialect {},
+    }
+}
+
+/// Whether part of what the server runs is written as a comment: MySQL executes
+/// what `/*! … */` holds, which no dialect here reads.
+fn hides_code(engine: Engine, sql: &str) -> bool {
+    engine == Engine::Mysql && sql.contains("/*!")
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -99,9 +115,8 @@ fn risk_of(statement: &Statement) -> Option<Risk> {
     }
 }
 
-fn mentions_destructive_command(sql: &str) -> bool {
-    let dialect = PostgreSqlDialect {};
-    let Ok(tokens) = Tokenizer::new(&dialect, sql).tokenize() else {
+fn mentions_destructive_command(engine: Engine, sql: &str) -> bool {
+    let Ok(tokens) = Tokenizer::new(dialect(engine), sql).tokenize() else {
         return true;
     };
     tokens.iter().any(|token| match token {
@@ -113,19 +128,27 @@ fn mentions_destructive_command(sql: &str) -> bool {
 }
 
 /// How many statements the script holds, or `None` if it cannot be parsed.
-pub fn statement_count(sql: &str) -> Option<usize> {
-    Parser::parse_sql(&PostgreSqlDialect {}, sql)
+pub fn statement_count(engine: Engine, sql: &str) -> Option<usize> {
+    if hides_code(engine, sql) {
+        return None;
+    }
+    Parser::parse_sql(dialect(engine), sql)
         .ok()
         .map(|statements| statements.len())
 }
 
-pub fn analyze(sql: &str) -> Vec<Risk> {
-    let Ok(statements) = Parser::parse_sql(&PostgreSqlDialect {}, sql) else {
-        return if mentions_destructive_command(sql) {
-            vec![Risk {
-                kind: RiskKind::Unknown,
-                object: None,
-            }]
+pub fn analyze(engine: Engine, sql: &str) -> Vec<Risk> {
+    let unknown = || Risk {
+        kind: RiskKind::Unknown,
+        object: None,
+    };
+    // Asked about even when it looks harmless, since it cannot be read.
+    if hides_code(engine, sql) {
+        return vec![unknown()];
+    }
+    let Ok(statements) = Parser::parse_sql(dialect(engine), sql) else {
+        return if mentions_destructive_command(engine, sql) {
+            vec![unknown()]
         } else {
             Vec::new()
         };
@@ -143,7 +166,10 @@ mod tests {
     use super::*;
 
     fn kinds(sql: &str) -> Vec<RiskKind> {
-        analyze(sql).into_iter().map(|r| r.kind).collect()
+        analyze(Engine::Postgres, sql)
+            .into_iter()
+            .map(|r| r.kind)
+            .collect()
     }
 
     #[test]
@@ -185,7 +211,7 @@ mod tests {
     #[test]
     fn names_the_table_at_risk() {
         // Act
-        let risks = analyze("DELETE FROM public.orders");
+        let risks = analyze(Engine::Postgres, "DELETE FROM public.orders");
 
         // Assert
         assert_eq!(risks[0].object.as_deref(), Some("public.orders"));
@@ -311,9 +337,45 @@ mod tests {
     #[test]
     fn counts_the_statements_of_a_script() {
         // Act
-        let count = statement_count("SELECT ';'; DELETE FROM orders;");
+        let count = statement_count(Engine::Postgres, "SELECT ';'; DELETE FROM orders;");
 
         // Assert
         assert_eq!(count, Some(2));
+    }
+
+    #[test]
+    fn asks_about_a_statement_hidden_in_a_mysql_executable_comment() {
+        // Act
+        let found = analyze(Engine::Mysql, "SELECT 1 /*! ; DROP TABLE orders */");
+
+        // Assert
+        assert_eq!(found[0].kind, RiskKind::Unknown);
+    }
+
+    #[test]
+    fn reads_the_same_comment_as_a_comment_for_postgres() {
+        // Act
+        let found = analyze(Engine::Postgres, "SELECT 1 /*! ; DROP TABLE orders */");
+
+        // Assert
+        assert_eq!(found, Vec::new());
+    }
+
+    #[test]
+    fn reads_backquoted_names_of_mysql() {
+        // Act
+        let found = analyze(Engine::Mysql, "DELETE FROM `order items`");
+
+        // Assert
+        assert_eq!(found[0].kind, RiskKind::DeleteAll);
+    }
+
+    #[test]
+    fn does_not_count_the_statements_of_a_script_with_hidden_code() {
+        // Act
+        let count = statement_count(Engine::Mysql, "SELECT 1 /*! ; SELECT 2 */");
+
+        // Assert
+        assert_eq!(count, None);
     }
 }

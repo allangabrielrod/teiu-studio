@@ -144,6 +144,7 @@ mod tests {
             name: "shop_dev".into(),
             host: "localhost".into(),
             port: 5432,
+            engine: Default::default(),
             database: "shop_dev".into(),
             user: "app".into(),
             ssl: SslMode::Prefer,

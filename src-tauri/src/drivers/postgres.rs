@@ -6,6 +6,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
+
+use crate::drivers::Engine;
 use futures_util::TryStreamExt;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::{aws_lc_rs, verify_tls12_signature, verify_tls13_signature};
@@ -807,6 +809,10 @@ const IN_TABLE: &str = "(SELECT c.oid FROM pg_class c JOIN pg_namespace n ON n.o
 
 #[async_trait]
 impl Session for PgSession {
+    fn engine(&self) -> Engine {
+        Engine::Postgres
+    }
+
     async fn children(&self, at: &NodeRef) -> Result<Vec<Node>> {
         let database = at.database.as_deref();
         let schema = at.schema.as_deref().unwrap_or("");
@@ -1412,6 +1418,7 @@ mod tests {
             name: "shop_dev".into(),
             host: "127.0.0.1".into(),
             port: 55432,
+            engine: Default::default(),
             database: "shop_dev".into(),
             user: "teiu".into(),
             ssl: SslMode::Prefer,

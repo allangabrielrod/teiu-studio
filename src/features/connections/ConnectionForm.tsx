@@ -1,13 +1,12 @@
 import { useRef, useState } from "react";
 import { useApp, useT } from "../../app/store";
-import { api, toDbError, type DbError, type Environment, type HostKey, type Profile, type SshMethod, type SslMode } from "../../ipc";
+import { api, toDbError, type DbError, type Environment, type HostKey, type Profile, type SshMethod } from "../../ipc";
 import { walker } from "../../theme";
+import { engineOf, engines, switchEngine } from "../../app/engines";
 import { ConnectionError } from "./ConnectionError";
 import { sshDraft, tunnelSettings, typedSecret, type SshDraft } from "./tunnel";
 import { Art } from "../../theme/Art";
 
-const engines = [["PG", "PostgreSQL"], ["MY", "MySQL"], ["MS", "SQL Server"], ["OR", "Oracle"], ["MG", "MongoDB"], ["RD", "Redis"], ["CS", "Cassandra"]];
-const sslModes: [SslMode, string][] = [["off", "Off"], ["prefer", "Prefer"], ["require", "Require"], ["verify-full", "Verify full"]];
 const signIns: [SshMethod, string][] = [["key", "Private key"], ["agent", "SSH agent"], ["password", "Password"]];
 const environments: [Environment, string][] = [["development", "Development"], ["staging", "Staging"], ["production", "Production"]];
 
@@ -29,6 +28,15 @@ export function ConnectionForm({ id }: { id: string | null }) {
   const [busy, setBusy] = useState("");
   /** Raised by Cancel, so a late answer is ignored. */
   const attempt = useRef(0);
+
+  const engine = engineOf(profile);
+
+  const pickEngine = (next: (typeof engines)[number]) => {
+    const moved = switchEngine(profile, port, next);
+    setProfile(moved.profile);
+    setPort(moved.port);
+    setResult(null);
+  };
 
   const set = <K extends keyof Profile>(key: K, value: Profile[K]) => {
     setProfile((p) => ({ ...p, [key]: value }));
@@ -107,15 +115,24 @@ export function ConnectionForm({ id }: { id: string | null }) {
       <div style={{ display: "flex", gap: 10, flex: 1, minHeight: 0 }}>
         <section className="panel" style={{ width: 260, padding: 8, gap: 4 }}>
           <div className="cap">{t("Database type")}</div>
-          {engines.map(([code, name], i) => (
-            <button key={code} className="type-button" aria-pressed={i === 0} disabled={i !== 0} title={i === 0 ? undefined : t("Only PostgreSQL for now.")}>
-              <span className={`ic srv db-${code}`} aria-hidden="true" />
-              {name}
+          {/* A saved connection keeps its engine. */}
+          {engines.map((option) => (
+            <button
+              type="button"
+              key={option.id}
+              className="type-button"
+              aria-pressed={option.id === engine.id}
+              disabled={!option.supported || (!!id && option.id !== engine.id)}
+              title={option.supported ? undefined : t("Not supported yet.")}
+              onClick={() => pickEngine(option)}
+            >
+              <span className={`ic srv db-${option.badge}`} aria-hidden="true" />
+              {option.name}
             </button>
           ))}
         </section>
         <section className="panel" style={{ flex: 1 }}>
-          <div className="bar"><b>PostgreSQL</b></div>
+          <div className="bar"><b>{engine.name}</b></div>
           <form className="form-grid" onSubmit={(e) => { e.preventDefault(); void submit(true); }}>
             {text("Connection name", profile.name, (v) => set("name", v), { placeholder: profile.database, autoFocus: true })}
             {text("Host", profile.host, (v) => set("host", v), { required: true })}
@@ -123,7 +140,7 @@ export function ConnectionForm({ id }: { id: string | null }) {
             {text("Database", profile.database, (v) => set("database", v), { required: true })}
             {text("User", profile.user, (v) => set("user", v), { required: true })}
             {text("Password", password, setPassword, { type: "password", placeholder: id ? t("Saved. Leave blank to keep it") : "" })}
-            {pills("SSL mode", sslModes, profile.ssl, (v) => set("ssl", v))}
+            {pills("SSL mode", engine.sslModes, profile.ssl, (v) => set("ssl", v))}
             {profile.ssl === "require" && <div className="mu wide">{t("Require does not check the server certificate. Use Verify full to check it.")}</div>}
             {pills("Environment", environments, profile.environment, (v) => set("environment", v))}
             <label className="check wide">

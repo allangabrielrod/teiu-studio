@@ -70,6 +70,7 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 
 ## Phase 3 — More engines
 
+- [x] Engine in the profile, one place that chooses the driver, per-engine form and dialect (#25)
 - [ ] MySQL
 - [ ] SQL Server (check the state of the Rust drivers first)
 - [ ] Oracle (check the state of the Rust drivers first)

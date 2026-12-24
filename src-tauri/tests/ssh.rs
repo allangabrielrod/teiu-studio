@@ -225,6 +225,7 @@ impl Bastion {
             name: "shop_dev".into(),
             host: DATABASE_HOST.into(),
             port: 5432,
+            engine: Default::default(),
             database: "shop_dev".into(),
             user: "teiu".into(),
             ssl: SslMode::Prefer,

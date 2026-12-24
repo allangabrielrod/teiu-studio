@@ -4,6 +4,7 @@ import { api, toDbError, type Profile, type DbError, type TreeNode } from "../..
 import { tableKey } from "../table/store";
 import { nodeKey, useTreeMemory } from "./memory";
 import { errorMessage } from "../../app/errors";
+import { engineOf } from "../../app/engines";
 
 const server = { kind: "server" };
 
@@ -68,7 +69,7 @@ function Server({ profile, onMenu }: { profile: Profile; onMenu(id: string, e: R
           {shown ? "▾" : "▸"}
         </button>
         <button className="label" onClick={connect}>
-          <span className="ic srv db-PG" role="img" aria-label="PostgreSQL" />
+          <span className={`ic srv db-${engineOf(profile).badge}`} role="img" aria-label={engineOf(profile).name} />
           <span className="nm">{profile.name}</span>
         </button>
         <button className="more" aria-label={profile.name} title={t("Connection options")} onClick={(e) => onMenu(profile.id, e)}>⋯</button>

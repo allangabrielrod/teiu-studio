@@ -1,4 +1,5 @@
-//! Contract every database engine implements. Only PostgreSQL exists today.
+//! Contract every database engine implements, and where an engine's driver is chosen.
+//! Only PostgreSQL has one today.
 
 pub mod postgres;
 mod postgres_diagram;
@@ -6,12 +7,57 @@ mod postgres_edit;
 mod postgres_profile;
 mod postgres_structure;
 
-use crate::ssh::Forward;
+use std::sync::Arc;
+
+use crate::ssh::{Forward, SshAccess};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 
 use crate::import::{ImportData, Imported};
+
+/// The database product a connection talks to.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Engine {
+    /// Profiles saved without an engine are PostgreSQL ones.
+    #[default]
+    Postgres,
+    Mysql,
+    SqlServer,
+    Oracle,
+    MongoDb,
+    Redis,
+    Cassandra,
+}
+
+impl Engine {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Postgres => "PostgreSQL",
+            Self::Mysql => "MySQL",
+            Self::SqlServer => "SQL Server",
+            Self::Oracle => "Oracle",
+            Self::MongoDb => "MongoDB",
+            Self::Redis => "Redis",
+            Self::Cassandra => "Cassandra",
+        }
+    }
+}
+
+/// Opens a session with the driver of the profile's engine.
+pub async fn connect(
+    profile: Profile,
+    password: String,
+    ssh: &SshAccess,
+) -> Result<Arc<dyn Session>> {
+    match profile.engine {
+        Engine::Postgres => Ok(Arc::new(
+            postgres::PgSession::connect_with(profile, password, ssh).await?,
+        )),
+        engine => Err(DbError::other("{0} is not supported yet").arg(engine.name())),
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -65,6 +111,8 @@ pub struct Profile {
     #[serde(default)]
     pub id: String,
     pub name: String,
+    #[serde(default)]
+    pub engine: Engine,
     pub host: String,
     pub port: u16,
     pub database: String,
@@ -399,6 +447,8 @@ pub type RowSink<'a> = &'a mut (dyn FnMut(ReadItem) -> Result<()> + Send);
 
 #[async_trait]
 pub trait Session: Send + Sync {
+    /// The engine it talks to, which decides how scripts are read.
+    fn engine(&self) -> Engine;
     async fn children(&self, node: &NodeRef) -> Result<Vec<Node>>;
     /// Runs a script, sending at most `limit` rows of each result set.
     async fn execute(&self, sql: &str, limit: usize, sink: EventSink<'_>) -> Result<()>;
@@ -463,4 +513,40 @@ pub trait Session: Send + Sync {
     async fn create_database(&self, name: &str) -> Result<()>;
     /// Drops a database, closing its sessions. Needs a writable session.
     async fn drop_database(&self, name: &str) -> Result<()>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn profile(engine: &str) -> Profile {
+        serde_json::from_value(serde_json::json!({
+            "name": "shop", "engine": engine, "host": "localhost", "port": 1, "database": "shop",
+            "user": "teiu", "ssl": "off", "environment": "development", "readOnly": false
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn reads_a_profile_saved_without_an_engine_as_postgres() {
+        // Arrange
+        let saved = r#"{"name":"shop","host":"localhost","port":5432,"database":"shop",
+            "user":"teiu","ssl":"off","environment":"development","readOnly":false}"#;
+
+        // Act
+        let profile: Profile = serde_json::from_str(saved).unwrap();
+
+        // Assert
+        assert_eq!(profile.engine, Engine::Postgres);
+    }
+
+    #[tokio::test]
+    async fn refuses_to_connect_an_engine_without_a_driver() {
+        // Act
+        let result = connect(profile("mysql"), String::new(), &SshAccess::default()).await;
+
+        // Assert
+        let error = result.err().unwrap();
+        assert_eq!(error.values.args, ["MySQL"]);
+    }
 }

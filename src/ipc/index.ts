@@ -17,9 +17,13 @@ export interface Ssh {
   keyFile: string;
 }
 
+export type Engine = "postgres" | "mysql" | "sqlserver" | "oracle" | "mongodb" | "redis" | "cassandra";
+
 export interface Profile {
   id: string;
   name: string;
+  /** Absent means PostgreSQL. */
+  engine?: Engine;
   host: string;
   port: number;
   database: string;

@@ -1,0 +1,51 @@
+import { describe, expect, it } from "vitest";
+import type { Profile } from "../ipc";
+import { engineOf, engines, switchEngine } from "./engines";
+
+const mysql = engines.find((e) => e.id === "mysql")!;
+const redis = engines.find((e) => e.id === "redis")!;
+const profile: Profile = { id: "", name: "", host: "localhost", port: 5432, database: "postgres", user: "", ssl: "prefer", environment: "development", readOnly: false };
+
+describe("engineOf", () => {
+  it("reads a profile without an engine as PostgreSQL", () => {
+    // Act
+    const engine = engineOf(profile);
+
+    // Assert
+    expect(engine.id).toBe("postgres");
+  });
+});
+
+describe("switchEngine", () => {
+  it("moves a default port to the new engine's", () => {
+    // Act
+    const next = switchEngine(profile, "5432", mysql);
+
+    // Assert
+    expect(next.port).toBe("3306");
+  });
+
+  it("keeps a port the user typed", () => {
+    // Act
+    const next = switchEngine(profile, "6000", mysql);
+
+    // Assert
+    expect(next.port).toBe("6000");
+  });
+
+  it("keeps a database name the user typed", () => {
+    // Act
+    const next = switchEngine({ ...profile, database: "shop" }, "5432", mysql);
+
+    // Assert
+    expect(next.profile.database).toBe("shop");
+  });
+
+  it("turns encryption off when the new engine has no such mode", () => {
+    // Act
+    const next = switchEngine(profile, "5432", redis);
+
+    // Assert
+    expect(next.profile.ssl).toBe("off");
+  });
+});

@@ -10,7 +10,7 @@ use tauri_plugin_dialog::DialogExt;
 use tokio::sync::{Mutex, oneshot, watch};
 
 use crate::backup_commands::BackupState;
-use crate::drivers::postgres::PgSession;
+use crate::drivers;
 use crate::drivers::{
     Change, ColumnDefinition, DbError, ErrorKind, HostKey, Node, NodeRef, Profile, QueryEvent,
     Result, SchemaDiagram, ScriptSink, Session, Ssh, SshMethod, StatsSnapshot, TableColumns,
@@ -249,15 +249,24 @@ pub async fn test_connection(
         passphrase_for(&state, &profile, passphrase)?,
         ssh_password_for(&state, &profile, ssh_password)?,
     );
-    PgSession::connect_with(profile, password, &access)
-        .await
-        .map(drop)
+    drivers::connect(profile, password, &access).await.map(drop)
 }
 
 /// Records an SSH host key whose fingerprint the user confirmed.
 #[tauri::command]
 pub fn trust_host_key(state: State<'_, AppState>, host_key: HostKey) -> Result<()> {
     ssh::trust(&host_key, &state.known_hosts, &state.trusted_hosts())
+}
+
+/// A connection's engine is chosen once: its secrets, history and saved queries
+/// belong to that kind of server.
+fn keeps_engine(old: Option<&Profile>, new: &Profile) -> Result<()> {
+    match old {
+        Some(old) if old.engine != new.engine => Err(DbError::other(
+            "The database type of a saved connection cannot change",
+        )),
+        _ => Ok(()),
+    }
 }
 
 /// `None` keeps a stored secret; an empty string removes it.
@@ -273,6 +282,7 @@ pub async fn save_connection(
         "" => None,
         id => Some(state.store.get(id)?),
     };
+    keeps_engine(old.as_ref(), &profile)?;
     let typed = Secrets {
         password,
         passphrase,
@@ -350,8 +360,8 @@ pub async fn connect(
     }
     let (passphrase, ssh_password) = stored_tunnel_secrets(&profile)?;
     let access = state.access(passphrase, ssh_password);
-    let session = PgSession::connect_with(profile, store::password(&id)?, &access).await?;
-    state.sessions.lock().await.insert(id, Arc::new(session));
+    let session = drivers::connect(profile, store::password(&id)?, &access).await?;
+    state.sessions.lock().await.insert(id, session);
     Ok(())
 }
 
@@ -402,7 +412,7 @@ pub enum RunOutcome {
 
 /// The destructive statements of a script, to be confirmed before it runs.
 async fn pending_risks(session: &dyn Session, sql: &str) -> Vec<PendingRisk> {
-    with_rows(session, guard::analyze(sql)).await
+    with_rows(session, guard::analyze(session.engine(), sql)).await
 }
 
 /// Adds the estimate of the rows each statement would touch.
@@ -473,7 +483,7 @@ async fn explain_checked(
     confirmed: bool,
     sent: ScriptSink<'_>,
 ) -> Result<ExplainOutcome> {
-    if guard::statement_count(sql).is_some_and(|count| count != 1) {
+    if guard::statement_count(session.engine(), sql).is_some_and(|count| count != 1) {
         return Err(DbError::new(
             ErrorKind::Sql,
             "The planner explains one statement at a time. Select the one to explain.",
@@ -787,7 +797,7 @@ async fn script_risks(
     let mut risky = Vec::new();
     let mut found = Vec::new();
     for statement in statements {
-        let risks = guard::analyze(&statement.sql);
+        let risks = guard::analyze(session.engine(), &statement.sql);
         if !risks.is_empty() {
             risky.push(format!("{};", statement.sql));
             found.extend(risks);
@@ -1051,6 +1061,7 @@ async fn add_column_recorded(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::drivers::postgres::PgSession;
     use crate::drivers::{ColumnValue, Environment, SslMode};
     use crate::history::History;
     use crate::store::Store;
@@ -1062,6 +1073,7 @@ mod tests {
             name: "shop_dev".into(),
             host: "127.0.0.1".into(),
             port: 55432,
+            engine: Default::default(),
             database: "shop_dev".into(),
             user: "teiu".into(),
             ssl: SslMode::Prefer,
@@ -1388,6 +1400,7 @@ mod tests {
                 name: "shop_dev".into(),
                 host: "127.0.0.1".into(),
                 port: 55432,
+                engine: Default::default(),
                 database: "shop_dev".into(),
                 user: "teiu".into(),
                 ssl: SslMode::Prefer,
@@ -1579,6 +1592,7 @@ mod destination_tests {
             name: "shop".into(),
             host: "db.internal".into(),
             port: 5432,
+            engine: Default::default(),
             database: "shop".into(),
             user: "app".into(),
             ssl: SslMode::Prefer,
@@ -1801,5 +1815,40 @@ mod destination_tests {
 
         // Assert
         assert_eq!(changes.passphrase, None);
+    }
+}
+
+#[cfg(test)]
+mod engine_tests {
+    use super::keeps_engine;
+    use crate::drivers::{Engine, Profile};
+
+    fn profile(engine: Engine) -> Profile {
+        let saved = r#"{"name":"shop","host":"localhost","port":5432,"database":"shop",
+            "user":"teiu","ssl":"off","environment":"development","readOnly":false}"#;
+        let mut profile: Profile = serde_json::from_str(saved).unwrap();
+        profile.engine = engine;
+        profile
+    }
+
+    #[test]
+    fn refuses_to_change_the_engine_of_a_saved_connection() {
+        // Arrange
+        let old = profile(Engine::Postgres);
+
+        // Act
+        let result = keeps_engine(Some(&old), &profile(Engine::Mysql));
+
+        // Assert
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn lets_a_new_connection_choose_its_engine() {
+        // Act
+        let result = keeps_engine(None, &profile(Engine::Mysql));
+
+        // Assert
+        assert!(result.is_ok());
     }
 }
