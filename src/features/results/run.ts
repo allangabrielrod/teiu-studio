@@ -8,7 +8,7 @@ export interface Run {
   status: "running" | "done" | "failed" | "confirm" | "declined";
   columns: string[] | null;
   rows: Cell[][];
-  /** Positions of the columns that hold binary data; only MySQL says it. */
+  /** Positions of the columns that hold binary data; only MySQL and SQL Server say it. */
   binary: number[];
   affected: number;
   truncated: boolean;

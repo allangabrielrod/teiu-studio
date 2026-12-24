@@ -15,6 +15,7 @@ use mssql_tds::connection::tds_client::{ExecuteOptions, ResultSet, StatementResu
 use mssql_tds::connection_provider::tds_connection_provider::TdsConnectionProvider;
 use mssql_tds::core::{CancelHandle, EncryptionSetting};
 use mssql_tds::datatypes::column_values::ColumnValues;
+use mssql_tds::datatypes::sqldatatypes::TdsDataType;
 use mssql_tds::error::Error;
 use tokio::sync::{Mutex, watch};
 
@@ -25,6 +26,7 @@ use super::{
     Profile, QueryEvent, ReadItem, Result, RowSink, SchemaDiagram, ScriptSink, Session, SslMode,
     StatsSnapshot, TableColumns, TableData, TableRef, TableStructure,
 };
+use super::{sqlserver_diagram, sqlserver_export};
 use crate::import::{ImportData, Imported};
 use crate::ssh::{Forward, SshAccess, Tunnel};
 use crate::tsql::{self, Batch};
@@ -157,11 +159,11 @@ fn first(rows: &[Vec<Option<String>>]) -> &str {
 }
 
 /// A string literal. T-SQL reads nothing but a doubled quote as special.
-fn literal(value: &str) -> String {
+pub(super) fn literal(value: &str) -> String {
     format!("N'{}'", value.replace('\'', "''"))
 }
 
-fn quote(name: &str) -> String {
+pub(super) fn quote(name: &str) -> String {
     format!("[{}]", name.replace(']', "]]"))
 }
 
@@ -306,6 +308,27 @@ async fn emit_rows(
             .map(|c| c.column_name.clone())
             .collect(),
     });
+    // Which columns SQL inserts write as `0x…` and not as text.
+    let binary: Vec<usize> = client
+        .get_metadata()
+        .iter()
+        .enumerate()
+        .filter(|(_, column)| {
+            matches!(
+                column.data_type,
+                TdsDataType::Binary
+                    | TdsDataType::VarBinary
+                    | TdsDataType::BigBinary
+                    | TdsDataType::BigVarBinary
+                    | TdsDataType::Image
+                    | TdsDataType::Udt
+            )
+        })
+        .map(|(at, _)| at)
+        .collect();
+    if !binary.is_empty() {
+        sink(QueryEvent::BinaryColumns { columns: binary });
+    }
     let mut rows = Vec::new();
     let mut count = 0;
     let (mut truncated, mut clipped) = (false, false);
@@ -391,7 +414,7 @@ fn leaf(label: String, icon: &'static str, parent: &NodeRef) -> Node {
 }
 
 /// The type of `c`, a row of `sys.columns` or `sys.parameters`, with its size.
-fn type_of(database: &str) -> String {
+pub(super) fn type_of(database: &str) -> String {
     format!(
         "(SELECT t.name + CASE \
            WHEN t.name IN ('varchar', 'char', 'varbinary', 'binary') \
@@ -453,7 +476,7 @@ impl SqlServerSession {
     }
 
     /// Runs a query of the app's own.
-    async fn catalog(&self, sql: &str) -> Result<Vec<Vec<Option<String>>>> {
+    pub(super) async fn catalog(&self, sql: &str) -> Result<Vec<Vec<Option<String>>>> {
         let mut slot = self.catalog.lock().await;
         if slot.as_ref().is_none_or(Link::is_dead) {
             *slot = Some(self.server.open(&self.server.profile.database).await?);
@@ -470,6 +493,44 @@ impl SqlServerSession {
             .filter_map(|row| row.into_iter().next().flatten())
             .map(|label| leaf(label, icon, parent))
             .collect())
+    }
+
+    /// Reads the `select` columns of every row, on a connection of its own.
+    /// `then` is passed on after the column names.
+    async fn read_columns(
+        &self,
+        select: &str,
+        schema: &str,
+        table: &str,
+        then: Option<ReadItem>,
+        sink: RowSink<'_>,
+        cancel: watch::Receiver<bool>,
+    ) -> Result<()> {
+        let mut link = self.server.open(&self.server.profile.database).await?;
+        let sql = format!("SELECT {select} FROM {}.{}", quote(schema), quote(table));
+        let client = &mut link.client;
+        if client.execute(sql, ()).await.map_err(db_error)? != StatementResult::Rows {
+            return Err(DbError::other("The table returned no columns"));
+        }
+        sink(ReadItem::Columns(
+            client
+                .get_metadata()
+                .iter()
+                .map(|c| c.column_name.clone())
+                .collect(),
+        ))?;
+        if let Some(then) = then {
+            sink(then)?;
+        }
+        while let Some(row) = client.next_row().await.map_err(db_error)? {
+            // Dropping the connection stops the server from sending the rest.
+            if *cancel.borrow() {
+                return Err(DbError::new(ErrorKind::Cancelled, "Export cancelled"));
+            }
+            let cells = row.iter().map(|v| text(v, usize::MAX)).collect();
+            sink(ReadItem::Row(cells))?;
+        }
+        client.close_query().await.map_err(db_error)
     }
 
     /// Runs one batch once, stopping it at the query timeout.
@@ -906,8 +967,8 @@ impl Session for SqlServerSession {
         Err(unavailable())
     }
 
-    async fn schema_diagram(&self, _: &str, _: &str) -> Result<SchemaDiagram> {
-        Err(unavailable())
+    async fn schema_diagram(&self, database: &str, schema: &str) -> Result<SchemaDiagram> {
+        sqlserver_diagram::read(self, database, schema).await
     }
 
     fn add_column_statement(&self, _: &TableRef, _: &ColumnDefinition) -> Result<String> {
@@ -930,28 +991,26 @@ impl Session for SqlServerSession {
         sink: RowSink<'_>,
         cancel: watch::Receiver<bool>,
     ) -> Result<()> {
-        let mut link = self.server.open(&self.server.profile.database).await?;
-        let sql = format!("SELECT * FROM {}.{}", quote(schema), quote(table));
-        let client = &mut link.client;
-        if client.execute(sql, ()).await.map_err(db_error)? != StatementResult::Rows {
-            return Err(DbError::other("The table returned no columns"));
-        }
-        sink(ReadItem::Columns(
-            client
-                .get_metadata()
-                .iter()
-                .map(|c| c.column_name.clone())
-                .collect(),
-        ))?;
-        while let Some(row) = client.next_row().await.map_err(db_error)? {
-            // Dropping the connection stops the server from sending the rest.
-            if *cancel.borrow() {
-                return Err(DbError::new(ErrorKind::Cancelled, "Export cancelled"));
-            }
-            let cells = row.iter().map(|v| text(v, usize::MAX)).collect();
-            sink(ReadItem::Row(cells))?;
-        }
-        client.close_query().await.map_err(db_error)
+        self.read_columns("*", schema, table, None, sink, cancel)
+            .await
+    }
+
+    async fn read_table_for_inserts(
+        &self,
+        schema: &str,
+        table: &str,
+        sink: RowSink<'_>,
+        cancel: watch::Receiver<bool>,
+    ) -> Result<()> {
+        let plan = sqlserver_export::insert_plan(self, schema, table).await?;
+        let columns = ReadItem::InsertColumns {
+            binary: plan.binary,
+            utc: false,
+            needs_names: plan.needs_names,
+            identity: plan.identity,
+        };
+        self.read_columns(&plan.select, schema, table, Some(columns), sink, cancel)
+            .await
     }
 
     async fn import(&self, _: &ImportData, _: watch::Receiver<bool>) -> Result<Imported> {

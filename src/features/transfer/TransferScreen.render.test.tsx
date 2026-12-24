@@ -11,6 +11,7 @@ vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 
 const { TransferScreen } = await import("./TransferScreen");
+const { useApp } = await import("../../app/store");
 
 const roots: Root[] = [];
 const mount = (host: Element) => {
@@ -34,5 +35,21 @@ describe("TransferScreen", () => {
 
     // Assert
     expect(host.textContent).toContain("Choose file");
+  });
+
+  it("offers SQL inserts for a SQL Server connection", async () => {
+    // Arrange
+    useApp.setState({
+      connections: [{ id: "s", name: "shop", engine: "sqlserver", host: "h", port: 1, database: "shop_dev", user: "u", ssl: "off", environment: "development", readOnly: false }],
+      activeId: "s",
+    });
+    const host = document.body.appendChild(document.createElement("div"));
+    const root = mount(host);
+
+    // Act
+    await act(async () => root.render(<TransferScreen />));
+
+    // Assert
+    expect(host.textContent).toContain("SQL inserts");
   });
 });
