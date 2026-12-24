@@ -4,6 +4,7 @@ pub mod mysql;
 mod mysql_diagram;
 mod mysql_edit;
 pub mod mysql_import;
+mod mysql_profile;
 mod mysql_structure;
 pub mod postgres;
 mod postgres_diagram;
@@ -420,6 +421,12 @@ pub enum StatsSnapshot {
     NotInstalled,
     /// It has, but the server did not load the library.
     NotLoaded,
+    /// MySQL was started without `performance_schema`.
+    PerformanceSchemaOff,
+    /// MySQL has it, but does not collect statement digests.
+    DigestsOff,
+    /// The user may not read the statement digests.
+    NoPrivilege,
     Ready {
         statements: Vec<StatementStats>,
         /// Statements this role is not allowed to read.

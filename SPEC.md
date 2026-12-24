@@ -487,6 +487,18 @@ current database. When the server does not have it, the screen says so and how t
   kept whole, which ends in `…`.
 - Figures include what every client ran, except the profiler's own statements. Passwords are
   removed from the statement texts, which are never logged.
+- **MySQL** numbers come from the statement digests of `performance_schema`, which the screen
+  only reads. When `performance_schema` is off, digests are not being collected or the user may
+  not read them, it says so and what to run.
+  - The current database is the one the statement ran with as default, whatever tables it
+    names. A connection without a database shows the statements of all of them.
+  - A user who may read the digests reads those of every user. **rows** is rows sent plus
+    rows changed.
+  - Statements that no longer fit in the server's digest table are not listed or counted.
+  - Values show as `?` and lists as `(...)`. The text is cut by the server at
+    `max_digest_length`, ending in `...`.
+  - **Explain** appears once the MySQL query planner exists. The **Profile** tab and the slow
+    queries of the home screen do not depend on it.
 
 ### Table editor and structure (`Table`, `Structure`)
 

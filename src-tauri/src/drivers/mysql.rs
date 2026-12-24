@@ -22,7 +22,7 @@ use super::postgres::{MAX_CELL_CHARS, ROWS_PER_EVENT, clip};
 use super::{
     Change, ColumnDefinition, ColumnType, DbError, Engine, ErrorKind, EventSink, Node, NodeRef,
     Profile, QueryEvent, ReadItem, Result, RowSink, SchemaDiagram, ScriptSink, Session, SslMode,
-    StatsSnapshot, TableColumns, TableData, TableRef, TableStructure, mysql_diagram,
+    StatsSnapshot, TableColumns, TableData, TableRef, TableStructure, mysql_diagram, mysql_profile,
 };
 use crate::import::{ImportData, Imported, Statement};
 use crate::mysql_script;
@@ -938,7 +938,7 @@ impl Session for MySqlSession {
     }
 
     async fn statement_stats(&self) -> Result<StatsSnapshot> {
-        Err(unavailable())
+        mysql_profile::snapshot(self).await
     }
 
     async fn cancel(&self) -> Result<()> {

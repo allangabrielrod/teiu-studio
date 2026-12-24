@@ -1,14 +1,21 @@
 import { useEffect } from "react";
 import { clockTime } from "../../app/dates";
+import { engineOf, worksWith } from "../../app/engines";
 import { useActive, useApp, useDatabaseName, useT } from "../../app/store";
 import type { StatementStats } from "../../ipc";
 import { Failure, Waiting } from "../results/ResultsPanel";
-import { CHART_MINUTES, SLOW_MS, explainable, formatMs, lastMinute, meanMs, minuteMeans, since, slowCount, slowMinutes, slowest } from "./profiler";
+import { CHART_MINUTES, SLOW_MS, explainable, formatMs, lastMinute, meanMs, minuteMeans, runnable, since, slowCount, slowMinutes, slowest } from "./profiler";
 import { POLL_MS, useProfiler } from "./store";
 import { errorMessage } from "../../app/errors";
 
 const PRELOAD = "shared_preload_libraries = 'pg_stat_statements'";
 const CREATE = "CREATE EXTENSION pg_stat_statements;";
+
+const SCHEMA_ON = "[mysqld]\nperformance_schema = ON";
+const CONSUMERS_ON =
+  "UPDATE performance_schema.setup_consumers SET enabled = 'YES'\nWHERE name IN ('global_instrumentation', 'statements_digest');";
+const grant = (user: string) =>
+  `GRANT SELECT ON performance_schema.events_statements_summary_by_digest TO '${user.replace(/\\/g, "\\\\").replace(/'/g, "''")}'@'%';`;
 
 export function ProfilerScreen() {
   const t = useT();
@@ -66,7 +73,10 @@ function Profile({ id, target }: { id: string; target: string }) {
       </main>
     );
   }
-  if (snapshot.status !== "ready") return <Unavailable installed={snapshot.status === "notLoaded"} id={id} />;
+  if (snapshot.status === "notInstalled" || snapshot.status === "notLoaded") {
+    return <Unavailable installed={snapshot.status === "notLoaded"} id={id} />;
+  }
+  if (snapshot.status !== "ready") return <NoDigests reason={snapshot.status} id={id} />;
 
   return (
     <main className="main">
@@ -99,6 +109,35 @@ function Unavailable({ installed, id }: { installed: boolean; id: string }) {
           )}
           <div style={{ display: "flex", gap: 8 }}>
             {!installed && <button className="btn" onClick={() => copyToEditor(CREATE)}>{t("Copy to editor")}</button>}
+            <button className="btn pri" onClick={() => void poll(id)}>{t("Check again")}</button>
+          </div>
+        </div>
+      </section>
+    </main>
+  );
+}
+
+/** What to do on a MySQL server whose statement digests cannot be read. */
+function NoDigests({ reason, id }: { reason: "performanceSchemaOff" | "digestsOff" | "noPrivilege"; id: string }) {
+  const t = useT();
+  const { copyToEditor } = useApp();
+  const user = useActive()?.user ?? "";
+  const poll = useProfiler((s) => s.poll);
+  const [problem, remedy, code] = {
+    performanceSchemaOff: ["performance_schema is turned off on this server.", "Add this to the server's configuration file and restart the server:", SCHEMA_ON],
+    digestsOff: ["The server is not collecting statement digests.", "Run this with a user allowed to change the Performance Schema settings:", CONSUMERS_ON],
+    noPrivilege: ["Your user is not allowed to read the statement digests.", "Ask an administrator to run this, with the host of your account:", grant(user)],
+  }[reason];
+  return (
+    <main className="main">
+      <section className="panel" style={{ flex: 1 }}>
+        <div className="state">
+          <b>{t("The profiler needs the statement digests of performance_schema")}</b>
+          <span>{t(problem)}</span>
+          <span className="mu">{t(remedy)}</span>
+          <pre className="mono" style={{ margin: 0 }}>{code}</pre>
+          <div style={{ display: "flex", gap: 8 }}>
+            {reason !== "performanceSchemaOff" && <button className="btn" onClick={() => copyToEditor(code)}>{t("Copy to editor")}</button>}
             <button className="btn pri" onClick={() => void poll(id)}>{t("Check again")}</button>
           </div>
         </div>
@@ -260,13 +299,14 @@ function StatementTable({ statements, withMax }: { statements: StatementStats[];
 /** Opens the planner on a new tab holding the statement. Nothing runs. */
 function ExplainLink({ query }: { query: string }) {
   const t = useT();
-  const kind = explainable(query);
-  if (!kind) return null;
+  const engine = engineOf(useActive());
+  const kind = explainable(query, engine.id);
+  if (!kind || !worksWith(engine, "plan")) return null;
   const explain = () => {
     const app = useApp.getState();
-    app.copyToEditor(query);
+    app.copyToEditor(runnable(query, engine.id));
     if (kind === "ready") app.show({ name: "plan" });
-    else app.notify("Replace $1, $2… with values, then explain.");
+    else app.notify(engine.id === "mysql" ? "Replace ? and ... with values, then explain." : "Replace $1, $2… with values, then explain.");
   };
   return <button className="link" onClick={explain}>{t("Explain")}</button>;
 }

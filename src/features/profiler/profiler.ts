@@ -1,5 +1,5 @@
-/** Turns cumulative `pg_stat_statements` snapshots into figures over time. */
-import type { StatementStats } from "../../ipc";
+/** Turns cumulative statement statistics snapshots into figures over time. */
+import type { Engine, StatementStats } from "../../ipc";
 
 export const SLOW_MS = 40;
 export const CHART_MINUTES = 24;
@@ -74,10 +74,16 @@ export const slowCount = (statements: StatementStats[]) =>
 export const formatMs = (ms: number) => `${ms.toFixed(ms >= 10 ? 0 : ms >= 1 ? 1 : 2)} ms`;
 
 /** How the planner can take a statement: as it is, after values are filled in, or not at all. */
-export function explainable(query: string): "ready" | "needsValues" | null {
+export function explainable(query: string, engine: Engine = "postgres"): "ready" | "needsValues" | null {
   const text = query.replace(/^(\s|\/\*[\s\S]*?\*\/|--[^\n]*\n)+/, "");
   // A cut statement is no longer the statement.
-  if (!/^(select|with|insert|update|delete|merge)\b/i.test(text) || text.endsWith("…")) return null;
-  // The statistics replace constants with $1, $2…, which have no value to run with.
-  return /\$\d/.test(text) ? "needsValues" : "ready";
+  const mysql = engine === "mysql";
+  // A cut statement is no longer the statement. MySQL marks its own cut with "...".
+  if (!/^(select|with|insert|update|delete|merge)\b/i.test(text) || text.endsWith("…") || (mysql && text.endsWith("..."))) return null;
+  // The statistics replace constants with $1, $2… (MySQL: ? and ...), which have no value to run with.
+  return (mysql ? /\?|\(\.\.\.\)/ : /\$\d/).test(text) ? "needsValues" : "ready";
 }
+
+/** A MySQL digest writes `COUNT ( * )`, which the server refuses with that space. */
+export const runnable = (query: string, engine: Engine) =>
+  engine === "mysql" ? query.replace(/\b([A-Z_0-9]+) \(/g, "$1(") : query;

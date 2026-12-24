@@ -111,6 +111,9 @@ leaving out its own statements. The interface derives per-minute figures from th
 between two snapshots, and a recorded session is the difference between the ones taken at
 Record and at Stop.
 
+`mysql_profile.rs` does the same from `events_statements_summary_by_digest`, leaving out its own
+statements by an alias, since the server drops comments from a digest.
+
 ## Exporting
 
 `export_data` opens the save dialog itself, so the interface never chooses a path. Rows of a
