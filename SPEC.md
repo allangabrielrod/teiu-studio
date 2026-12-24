@@ -544,6 +544,16 @@ The **Diagram** view of a table comes with the MySQL table screen, which is not 
   - CSV values that a spreadsheet would run as a formula get a leading `'`, unless
     **Protect spreadsheet formulas** is turned off.
   - The file replaces an existing one only when complete.
+  - MySQL's SQL inserts use backquotes. They replay the same under any `sql_mode`: text with a
+    backslash or a control character is written as `_utf8mb4 X'…'`, and binary and `BIT`
+    values as `X'…'`. The file starts with `SET NAMES utf8mb4`.
+  - A MySQL table also sets `sql_mode` (strict, and keeping a 0 in `AUTO_INCREMENT`) and, when
+    it has `TIMESTAMP` columns, the time zone to UTC, and puts both back at the end. Generated
+    columns are left out and invisible ones included, so such a table needs column names.
+    `FLOAT` values are read in full. Foreign keys stay checked: rows of a self-referencing
+    table may need reordering.
+  - A MySQL query result holds what the grid got: `FLOAT` values are rounded as shown, times
+    are in the editor session's time zone, and a binary value that was cut refuses the export.
 
 File drop uses Tauri's drag-and-drop event, not HTML5 drop.
 

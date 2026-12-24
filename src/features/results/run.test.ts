@@ -43,6 +43,30 @@ describe("applyEvent", () => {
   });
 });
 
+describe("applyEvent with binary columns", () => {
+  it("remembers which columns of the result are binary", () => {
+    // Arrange
+    const start = applyEvent(startRun(1, "c", "select 1", 0), { type: "columns", names: ["a", "b"] });
+
+    // Act
+    const run = applyEvent(start, { type: "binaryColumns", columns: [1] });
+
+    // Assert
+    expect(run.binary).toEqual([1]);
+  });
+
+  it("forgets them for the next result of the script", () => {
+    // Arrange
+    const first = applyEvent(startRun(1, "c", "select 1", 0), { type: "binaryColumns", columns: [0] });
+
+    // Act
+    const run = applyEvent(first, { type: "columns", names: ["a"] });
+
+    // Assert
+    expect(run.binary).toEqual([]);
+  });
+});
+
 describe("applyEvent with a cut value", () => {
   it("remembers that the result holds a cut value", () => {
     // Arrange

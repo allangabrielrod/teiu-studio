@@ -118,6 +118,9 @@ query result come from the interface. A table is read by `read_table` on a sessi
 own, inside `BEGIN READ ONLY`. The file is written under a temporary name and renamed when
 complete.
 
+SQL inserts of a MySQL table come from `read_table_for_inserts`, which also says which columns
+are binary; for a query result the interface learns that from the run and sends it back.
+
 `export_diagram` does the same for the ER diagram: the interface draws the PNG on a canvas and
 sends its bytes, and Rust asks where to write them.
 

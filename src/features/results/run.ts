@@ -8,6 +8,8 @@ export interface Run {
   status: "running" | "done" | "failed" | "confirm" | "declined";
   columns: string[] | null;
   rows: Cell[][];
+  /** Positions of the columns that hold binary data; only MySQL says it. */
+  binary: number[];
   affected: number;
   truncated: boolean;
   /** Some value was too long to be kept whole. */
@@ -25,7 +27,7 @@ export interface Run {
 export function startRun(seq: number, connectionId: string, sql: string, startedAt: number): Run {
   return {
     seq, connectionId, sql, startedAt,
-    status: "running", columns: null, rows: [], affected: 0, truncated: false, clipped: false, elapsedMs: 0, firstMs: null, error: null, risks: [], destructive: false,
+    status: "running", columns: null, rows: [], binary: [], affected: 0, truncated: false, clipped: false, elapsedMs: 0, firstMs: null, error: null, risks: [], destructive: false,
   };
 }
 
@@ -33,7 +35,9 @@ export function startRun(seq: number, connectionId: string, sql: string, started
 export function applyEvent(run: Run, event: QueryEvent): Run {
   switch (event.type) {
     case "columns":
-      return { ...run, columns: event.names, rows: [], truncated: false, clipped: false };
+      return { ...run, columns: event.names, rows: [], binary: [], truncated: false, clipped: false };
+    case "binaryColumns":
+      return { ...run, binary: event.columns };
     case "rows":
       return { ...run, rows: run.rows.concat(event.rows) };
     case "statementEnd":

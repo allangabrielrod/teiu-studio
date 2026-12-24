@@ -37,12 +37,12 @@ describe("on a MySQL connection", () => {
     expect(host.querySelector<HTMLButtonElement>('[aria-label="Query planner"]')!.disabled).toBe(true);
   });
 
-  it("offers no SQL inserts to export", async () => {
+  it("offers SQL inserts to export", async () => {
     // Act
     await render(<TransferScreen />);
 
     // Assert
-    expect(host.querySelector('option[value="sql"]')).toBeNull();
+    expect(host.querySelector('option[value="sql"]')).not.toBeNull();
   });
 
   it("says that import does not work", async () => {
