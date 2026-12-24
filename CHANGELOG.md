@@ -6,6 +6,10 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-24
+
+SSH and backup over a tunnel, saved query management and many fixes.
+
 ### Added
 
 - Saved queries and their folders can be renamed and deleted. Deleting a folder keeps its
@@ -38,6 +42,13 @@ All notable changes are listed here. The format follows
 - Labels, error hints and error messages that stayed in English are translated, including
   those about import files, the PostgreSQL client tools and SSH tunnels. A duplicated
   connection is named in the current language.
+
+### Known limitations
+
+- SSH keyboard-interactive sign-in and Pageant are not supported.
+- During a backup or restore over SSH, other processes on the computer can use the forwarded
+  port while the tool runs.
+- Not tested by hand on Windows or Linux, and TLS connections were not tested against a server.
 
 ## [0.1.0] - 2026-12-23
 
