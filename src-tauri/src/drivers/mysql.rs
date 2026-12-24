@@ -15,11 +15,13 @@ use mysql_async::{Column, Conn, DriverError, OptsBuilder, Row, SslOpts, Value};
 use rustls::RootCertStore;
 use tokio::sync::{Mutex, watch};
 
+use super::mysql_edit;
+use super::mysql_structure;
 use super::postgres::{MAX_CELL_CHARS, ROWS_PER_EVENT, clip};
 use super::{
     Change, ColumnDefinition, ColumnType, DbError, Engine, ErrorKind, EventSink, Node, NodeRef,
     Profile, QueryEvent, ReadItem, Result, RowSink, SchemaDiagram, ScriptSink, Session, SslMode,
-    StatsSnapshot, TableColumns, TableData, TableRef, TableStructure,
+    StatsSnapshot, TableColumns, TableData, TableRef, TableStructure, mysql_diagram,
 };
 use crate::import::{ImportData, Imported, Statement};
 use crate::mysql_script;
@@ -51,7 +53,7 @@ mod code {
 }
 
 /// Turns a driver error into the app's error. None of them carries the password.
-fn db_error(error: mysql_async::Error) -> DbError {
+pub(super) fn db_error(error: mysql_async::Error) -> DbError {
     let mysql_async::Error::Server(server) = &error else {
         let mut message = error.to_string();
         let mut source = std::error::Error::source(&error);
@@ -278,11 +280,11 @@ const NO_TLS: &str = "no-tls";
 /// What makes a backslash an ordinary character.
 const RAW_BACKSLASH: &[&str] = &["NO_BACKSLASH_ESCAPES"];
 /// And what makes one so inside `"…"`, which would hide code from the read-only check.
-const QUOTED_NAMES: &[&str] = &["NO_BACKSLASH_ESCAPES", "ANSI_QUOTES", "ANSI"];
+pub(super) const QUOTED_NAMES: &[&str] = &["NO_BACKSLASH_ESCAPES", "ANSI_QUOTES", "ANSI"];
 
 /// The splitter and the checks take a backslash in a string to escape, so the
 /// server is told to read it so.
-async fn plain_strings(conn: &mut Conn, drop: &[&str]) -> Result<()> {
+pub(super) async fn plain_strings(conn: &mut Conn, drop: &[&str]) -> Result<()> {
     let mode: Option<String> = conn
         .query_first("SELECT @@SESSION.sql_mode")
         .await
@@ -317,7 +319,7 @@ async fn in_transaction(conn: &mut Conn) -> Result<bool> {
 
 /// Has the server read the statement without running it. It takes one statement
 /// only, whatever this side made of the script.
-async fn check_single(conn: &mut Conn, statement: &Statement) -> Result<()> {
+pub(super) async fn check_single(conn: &mut Conn, statement: &Statement) -> Result<()> {
     conn.exec_drop("SET @teiu_sql = ?", (statement.sql.as_str(),))
         .await
         .map_err(|e| script_error(e, statement))?;
@@ -346,7 +348,20 @@ fn text(value: &Value, column: &Column, bytes: usize) -> Option<String> {
         Value::Bytes(raw) => raw,
         other => return Some(other.as_sql(true)),
     };
-    let binary = column.character_set() == BINARY
+    match std::str::from_utf8(raw) {
+        Ok(text) if !is_binary(column) => Some(text.to_owned()),
+        _ => {
+            let mut hex = String::from("0x");
+            for byte in raw.iter().take(bytes) {
+                hex.push_str(&format!("{byte:02X}"));
+            }
+            Some(hex)
+        }
+    }
+}
+
+fn is_binary(column: &Column) -> bool {
+    column.character_set() == BINARY
         && matches!(
             column.column_type(),
             MyType::MYSQL_TYPE_STRING
@@ -359,17 +374,13 @@ fn text(value: &Value, column: &Column, bytes: usize) -> Option<String> {
                 | MyType::MYSQL_TYPE_BIT
                 | MyType::MYSQL_TYPE_GEOMETRY
                 | MyType::MYSQL_TYPE_VECTOR
-        );
-    match std::str::from_utf8(raw) {
-        Ok(text) if !binary => Some(text.to_owned()),
-        _ => {
-            let mut hex = String::from("0x");
-            for byte in raw.iter().take(bytes) {
-                hex.push_str(&format!("{byte:02X}"));
-            }
-            Some(hex)
-        }
-    }
+        )
+}
+
+fn binary_columns(columns: &[Column]) -> Vec<usize> {
+    (0..columns.len())
+        .filter(|&at| is_binary(&columns[at]))
+        .collect()
 }
 
 /// Runs one statement, passing what it returns to `sink`. Rows past the limit are
@@ -396,6 +407,10 @@ async fn stream(
             sink(QueryEvent::Columns {
                 names: columns.iter().map(|c| c.name_str().into_owned()).collect(),
             });
+            let binary = binary_columns(&columns);
+            if !binary.is_empty() {
+                sink(QueryEvent::BinaryColumns { columns: binary });
+            }
             let mut rows = Vec::new();
             let mut count = 0;
             let outcome = loop {
@@ -471,7 +486,7 @@ async fn guarded(
     result.and(ended)
 }
 
-fn quote(name: &str) -> String {
+pub(super) fn quote(name: &str) -> String {
     format!("`{}`", name.replace('`', "``"))
 }
 
@@ -527,7 +542,7 @@ fn leaf(label: String, icon: &'static str, parent: &NodeRef) -> Node {
 }
 
 /// The text of a catalog value; the server calls some of these binary.
-fn field(row: &Row, at: usize) -> String {
+pub(super) fn field(row: &Row, at: usize) -> String {
     match row.as_ref(at) {
         Some(Value::Bytes(raw)) => String::from_utf8_lossy(raw).into_owned(),
         Some(Value::NULL) | None => String::new(),
@@ -547,6 +562,8 @@ pub struct MySqlSession {
     cancel_asked: AtomicBool,
     /// Browsing never waits on the editor. Opened when first needed.
     catalog: Mutex<Option<Link>>,
+    /// The columns of the tables opened in the table editor.
+    shapes: mysql_edit::Shapes,
 }
 
 impl MySqlSession {
@@ -554,6 +571,50 @@ impl MySqlSession {
     /// unless opened with [`MySqlSession::connect_with`].
     pub async fn connect(profile: Profile, password: String) -> Result<Self> {
         Self::connect_with(profile, password, &SshAccess::default()).await
+    }
+
+    /// Sends every row of `sql` to `sink`, in a read-only transaction. With
+    /// `inserts`, says after the column names what SQL inserts need to know.
+    async fn read_rows(
+        &self,
+        mut link: Link,
+        sql: String,
+        inserts: Option<(bool, bool)>,
+        sink: RowSink<'_>,
+        cancel: watch::Receiver<bool>,
+    ) -> Result<()> {
+        let cancelled = || DbError::new(ErrorKind::Cancelled, "Export cancelled");
+        link.conn
+            .query_drop("START TRANSACTION READ ONLY")
+            .await
+            .map_err(db_error)?;
+        let id = link.conn.id();
+        let mut result = link.conn.query_iter(sql).await.map_err(db_error)?;
+        let columns = result.columns_ref().to_vec();
+        sink(ReadItem::Columns(
+            columns.iter().map(|c| c.name_str().into_owned()).collect(),
+        ))?;
+        if let Some((utc, needs_names)) = inserts {
+            sink(ReadItem::InsertColumns {
+                binary: binary_columns(&columns),
+                utc,
+                needs_names,
+            })?;
+        }
+        while let Some(row) = result.next().await.map_err(db_error)? {
+            if *cancel.borrow() {
+                // Otherwise the rest would still be sent.
+                self.server.kill(id).await?;
+                return Err(cancelled());
+            }
+            let cells = columns
+                .iter()
+                .enumerate()
+                .map(|(at, column)| text(row.as_ref(at)?, column, usize::MAX))
+                .collect();
+            sink(ReadItem::Row(cells))?;
+        }
+        Ok(())
     }
 
     pub async fn connect_with(profile: Profile, password: String, ssh: &SshAccess) -> Result<Self> {
@@ -578,11 +639,12 @@ impl MySqlSession {
             timeout: Default::default(),
             cancel_asked: Default::default(),
             catalog: Default::default(),
+            shapes: Default::default(),
         })
     }
 
     /// Runs a query of the app's own, on a connection that cannot write.
-    async fn catalog(&self, sql: &str, args: &[&str]) -> Result<Vec<Row>> {
+    pub(super) async fn catalog(&self, sql: &str, args: &[&str]) -> Result<Vec<Row>> {
         let mut slot = self.catalog.lock().await;
         if slot.as_ref().is_none_or(|l| l.conn.is_disconnected()) {
             let mut link = self.server.open(&self.server.profile.database).await?;
@@ -616,6 +678,16 @@ impl MySqlSession {
             .iter()
             .map(|row| leaf(field(row, 0), icon, parent))
             .collect())
+    }
+
+    /// A connection of its own for the table editor, so it never joins a
+    /// transaction left open in the editor.
+    async fn open_for(&self, table: &TableRef) -> Result<Link> {
+        let database = &self.server.profile.database;
+        if table.database != *database || table.schema != *database {
+            return Err(DbError::other("This table belongs to another database"));
+        }
+        self.server.open(database).await
     }
 
     fn applied_timeout(&self) -> Option<u32> {
@@ -957,37 +1029,61 @@ impl Session for MySqlSession {
         Ok(tables)
     }
 
-    async fn table_rows(&self, _: &TableRef, _: &str, _: usize) -> Result<TableData> {
-        Err(unavailable())
+    async fn table_rows(&self, table: &TableRef, filter: &str, limit: usize) -> Result<TableData> {
+        let mut link = self.open_for(table).await?;
+        let (data, shape) = mysql_edit::read(&mut link.conn, table, filter, limit).await?;
+        self.shapes.remember(table, shape);
+        Ok(data)
     }
 
-    fn change_statements(&self, _: &TableRef, _: &[Change]) -> Result<Vec<String>> {
-        Err(unavailable())
+    fn change_statements(&self, table: &TableRef, changes: &[Change]) -> Result<Vec<String>> {
+        mysql_edit::statements(&self.shapes.review(table)?, table, changes)
     }
 
-    async fn apply_changes(&self, _: &TableRef, _: &[Change], _: ScriptSink<'_>) -> Result<()> {
-        Err(unavailable())
+    async fn apply_changes(
+        &self,
+        table: &TableRef,
+        changes: &[Change],
+        sent: ScriptSink<'_>,
+    ) -> Result<()> {
+        if !self.writable.load(Ordering::SeqCst) {
+            return Err(DbError::new(
+                ErrorKind::ReadOnly,
+                "This connection is read-only",
+            ));
+        }
+        let shape = self.shapes.reviewed(table)?;
+        let mut link = self.open_for(table).await?;
+        mysql_edit::apply(&mut link.conn, table, &shape, changes, sent).await
     }
 
-    async fn table_structure(&self, _: &TableRef) -> Result<TableStructure> {
-        Err(unavailable())
+    async fn table_structure(&self, table: &TableRef) -> Result<TableStructure> {
+        mysql_structure::read(self, table).await
     }
 
-    async fn schema_diagram(&self, _: &str, _: &str) -> Result<SchemaDiagram> {
-        Err(unavailable())
+    async fn schema_diagram(&self, _: &str, schema: &str) -> Result<SchemaDiagram> {
+        mysql_diagram::read(self, schema).await
     }
 
-    fn add_column_statement(&self, _: &TableRef, _: &ColumnDefinition) -> Result<String> {
-        Err(unavailable())
+    fn add_column_statement(&self, table: &TableRef, column: &ColumnDefinition) -> Result<String> {
+        mysql_structure::add_column(table, column)
     }
 
     async fn add_column(
         &self,
-        _: &TableRef,
-        _: &ColumnDefinition,
-        _: ScriptSink<'_>,
+        table: &TableRef,
+        column: &ColumnDefinition,
+        sent: ScriptSink<'_>,
     ) -> Result<()> {
-        Err(unavailable())
+        if !self.writable() {
+            return Err(DbError::new(
+                ErrorKind::ReadOnly,
+                "This connection is read-only",
+            ));
+        }
+        let sql = mysql_structure::add_column(table, column)?;
+        let mut link = self.server.open(&self.server.profile.database).await?;
+        mysql_structure::run(&mut link.conn, &sql, sent).await
     }
 
     async fn read_table(
@@ -997,33 +1093,61 @@ impl Session for MySqlSession {
         sink: RowSink<'_>,
         cancel: watch::Receiver<bool>,
     ) -> Result<()> {
-        let cancelled = || DbError::new(ErrorKind::Cancelled, "Export cancelled");
+        let link = self.server.open(&self.server.profile.database).await?;
+        let sql = format!("SELECT * FROM {}.{}", quote(schema), quote(table));
+        self.read_rows(link, sql, None, sink, cancel).await
+    }
+
+    async fn read_table_for_inserts(
+        &self,
+        schema: &str,
+        table: &str,
+        sink: RowSink<'_>,
+        cancel: watch::Receiver<bool>,
+    ) -> Result<()> {
         let mut link = self.server.open(&self.server.profile.database).await?;
+        // `TIMESTAMP` values are written in UTC, so they mean the same anywhere.
         link.conn
-            .query_drop("START TRANSACTION READ ONLY")
+            .query_drop("SET SESSION time_zone = '+00:00'")
             .await
             .map_err(db_error)?;
-        let sql = format!("SELECT * FROM {}.{}", quote(schema), quote(table));
-        let id = link.conn.id();
-        let mut result = link.conn.query_iter(sql).await.map_err(db_error)?;
-        let columns = result.columns_ref().to_vec();
-        sink(ReadItem::Columns(
-            columns.iter().map(|c| c.name_str().into_owned()).collect(),
-        ))?;
-        while let Some(row) = result.next().await.map_err(db_error)? {
-            if *cancel.borrow() {
-                // Otherwise the rest would still be sent.
-                self.server.kill(id).await?;
-                return Err(cancelled());
+        let columns: Vec<Row> = link
+            .conn
+            .exec(
+                "SELECT column_name, data_type, extra, generation_expression \
+                 FROM information_schema.columns \
+                 WHERE table_schema = ? AND table_name = ? ORDER BY ordinal_position",
+                (schema, table),
+            )
+            .await
+            .map_err(db_error)?;
+        let (mut selected, mut utc, mut needs_names) = (Vec::new(), false, false);
+        for row in &columns {
+            let (name, data_type) = (quote(&field(row, 0)), field(row, 1));
+            // The server computes these, and refuses a value for them.
+            if !field(row, 3).is_empty() {
+                needs_names = true;
+                continue;
             }
-            let cells = columns
-                .iter()
-                .enumerate()
-                .map(|(at, column)| text(row.as_ref(at)?, column, usize::MAX))
-                .collect();
-            sink(ReadItem::Row(cells))?;
+            // `SELECT *` would leave an invisible column out.
+            needs_names |= field(row, 2).contains("INVISIBLE");
+            utc |= data_type == "timestamp";
+            // A `FLOAT` as text is rounded; as a double it reads back the same.
+            selected.push(if data_type == "float" {
+                format!("{name} + 0E0 AS {name}")
+            } else {
+                name
+            });
         }
-        Ok(())
+        // Without columns to name, the server says what is wrong with the table.
+        let selected = if selected.is_empty() {
+            "*".to_owned()
+        } else {
+            selected.join(", ")
+        };
+        let sql = format!("SELECT {selected} FROM {}.{}", quote(schema), quote(table));
+        self.read_rows(link, sql, Some((utc, needs_names)), sink, cancel)
+            .await
     }
 
     async fn import(&self, _: &ImportData, _: watch::Receiver<bool>) -> Result<Imported> {

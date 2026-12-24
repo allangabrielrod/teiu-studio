@@ -273,7 +273,7 @@ connection
 ```
 
 The server's own databases are left out, and Users lists the accounts the user may see. A table
-only opens in the tree: the table editor is not available.
+opens in the table editor.
 
 **Database selector (Done, not in the design):** the top bar picks which database of the
 server the editor runs on. Switching opens a new session, clears the results and returns
@@ -334,12 +334,21 @@ statement outside a transaction: earlier statements of a script may already be c
 
 Works: connecting (SSL modes and SSH tunnel), the object browser, the editor with highlighting
 and completion (names quoted with backquotes), Run with the row limit, cancel, query timeout
-and errors with a line, history, saved queries, command search (without tables), export of
-results as CSV or JSON, and the confirmation and read-only rules of [Safety](#safety).
+and errors with a line, history, saved queries, command search, the
+[table editor and structure](#table-editor-and-structure-table-structure), the
+[ER diagram](#er-diagram-diagram), export of results and tables as CSV, JSON or
+[SQL inserts](#import-and-export-transfer), and the confirmation and read-only rules of
+[Safety](#safety).
 
-Not available, shown disabled or with a message: the query planner, the profiler, the ER
-diagram, backup and restore, the table editor and structure, import, SQL inserts in export,
-and **Format**.
+Not available, shown disabled or with a message: the query planner, the profiler, backup and
+restore, import, and **Format**.
+
+The structure needs MySQL 8.0.13 or later. **Add column** writes the type's name from a fixed
+list (with its sizes, `unsigned`, `zerofill` or the values of an `enum` or `set`, without
+backslashes), the default as a quoted value (between parentheses for text, blob and JSON
+columns) and `NULL` or `NOT NULL`. It runs on a connection of its own, so it does not join a
+transaction of the editor, and gives up after 10 seconds if the table is locked. As MySQL does,
+a `NOT NULL` column without a default fills the existing rows with an empty value.
 
 A script is split into statements by the app, so `DELIMITER` works as in the `mysql` client,
 and sent one statement at a time. As in that client, a script is not one transaction: the
@@ -488,6 +497,17 @@ current database. When the server does not have it, the screen says so and how t
     connections cannot edit; production needs **Enable writing** to apply.
   - A row is matched by its primary key and by the values loaded for the changed columns (all
     of them for a delete), so a change made by someone else since the load is not overwritten.
+  - With MySQL the database is the schema, and in addition:
+    - The filter cannot write a file on the server or hold an executable comment. It is stopped
+      after 30 seconds.
+    - Binary, geometry and bit values are shown and typed in hexadecimal (`0x0A1B`).
+    - Apply turns on strict mode, so a value that does not fit is refused instead of cut.
+    - A table whose engine cannot undo changes, such as MyISAM, can be read, but its changes
+      are refused at **Review changes**. A trigger that writes to such a table is not undone.
+    - `FLOAT` values are compared as the rounded text shown, so a change smaller than that
+      text shows is not noticed.
+    - If the columns of the table changed since the load, nothing is applied until it is
+      loaded again.
 - **Structure** (**Done**): columns with type, nullability, default and key, indexes with their columns
   and uniqueness, and **Add column**.
   - A column is marked unique only when it is unique by itself; composite keys show in Indexes.
@@ -504,11 +524,15 @@ One schema at a time: a box per table with columns, types and PK/FK marks, lines
 keys, **Auto arrange** and **Export PNG**. It opens from the rail, with a schema selector, or
 as the **Diagram** view of a table, which points that table out.
 
+MySQL has no schemas below a database, so the diagram from the rail is of the current database,
+picked in the top bar, with no schema selector. A connection without a database asks for one.
+The **Diagram** view of a table comes with the MySQL table screen, which is not available yet.
+
 - Tables can be dragged; **Auto arrange** puts them back, referenced tables to the left.
   Positions are not remembered after leaving the screen.
 - Zoom goes from 25% to 200%; larger schemas are scrolled.
 - Partitions are shown as their parent table. Views are left out. A foreign key to another
-  schema keeps its **FK** mark but has no line.
+  schema (in MySQL, another database) keeps its **FK** mark but has no line.
 - The PNG holds the whole schema in the current theme and arrangement, at up to twice the
   size on screen. The save dialog chooses where it goes.
 
@@ -541,6 +565,16 @@ as the **Diagram** view of a table, which points that table out.
   - CSV values that a spreadsheet would run as a formula get a leading `'`, unless
     **Protect spreadsheet formulas** is turned off.
   - The file replaces an existing one only when complete.
+  - MySQL's SQL inserts use backquotes. They replay the same under any `sql_mode`: text with a
+    backslash or a control character is written as `_utf8mb4 X'…'`, and binary and `BIT`
+    values as `X'…'`. The file starts with `SET NAMES utf8mb4`.
+  - A MySQL table also sets `sql_mode` (strict, and keeping a 0 in `AUTO_INCREMENT`) and, when
+    it has `TIMESTAMP` columns, the time zone to UTC, and puts both back at the end. Generated
+    columns are left out and invisible ones included, so such a table needs column names.
+    `FLOAT` values are read in full. Foreign keys stay checked: rows of a self-referencing
+    table may need reordering.
+  - A MySQL query result holds what the grid got: `FLOAT` values are rounded as shown, times
+    are in the editor session's time zone, and a binary value that was cut refuses the export.
 
 File drop uses Tauri's drag-and-drop event, not HTML5 drop.
 

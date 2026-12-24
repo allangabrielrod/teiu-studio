@@ -14,6 +14,7 @@ fn options(format: Format) -> ExportOptions {
         format,
         column_names: true,
         guard_formulas: true,
+        engine: Default::default(),
     }
 }
 
@@ -105,6 +106,7 @@ fn results() -> ExportSource {
         name: "query_1.sql".into(),
         columns: vec!["n".into()],
         rows: vec![vec![Some("1".into())]],
+        binary: Vec::new(),
     }
 }
 

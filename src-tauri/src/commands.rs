@@ -651,14 +651,10 @@ pub async fn export_data(
     state: State<'_, AppState>,
     id: String,
     source: ExportSource,
-    options: ExportOptions,
+    mut options: ExportOptions,
     started: Channel<bool>,
 ) -> Result<Option<Exported>> {
-    // SQL inserts are written with PostgreSQL's quoting.
-    let engine = state.store.get(&id)?.engine;
-    if matches!(options.format, export::Format::Sql) && engine != Engine::Postgres {
-        return Err(DbError::other("This is not available for {0} yet").arg(engine.name()));
-    }
+    options.engine = state.store.get(&id)?.engine;
     // Rows already on screen can be saved after the session is gone.
     let session = match source {
         ExportSource::Table { .. } => Some(state.session(&id).await?),

@@ -118,6 +118,9 @@ query result come from the interface. A table is read by `read_table` on a sessi
 own, inside `BEGIN READ ONLY`. The file is written under a temporary name and renamed when
 complete.
 
+SQL inserts of a MySQL table come from `read_table_for_inserts`, which also says which columns
+are binary; for a query result the interface learns that from the run and sends it back.
+
 `export_diagram` does the same for the ER diagram: the interface draws the PNG on a canvas and
 sends its bytes, and Rust asks where to write them.
 
@@ -211,6 +214,13 @@ The driver takes no stream, so a tunneled connection goes through `Tunnel::forwa
 port of 127.0.0.1 that accepts one connection. TLS checks the certificate against the
 database's host name. The driver is told not to move to the server's local socket.
 
+`mysql_edit.rs` is the table editor. It reads with the filter on a connection of its own, in a
+read-only transaction, after the server has prepared the whole query as one statement. The
+statements of a change need each column's type, so the session keeps the columns of the tables
+it loaded; apply reads them again inside its transaction and refuses if they differ. Each row
+is selected `FOR UPDATE` before it is changed, since an update that changes nothing counts no
+row.
+
 ## Adding an engine
 
 1. Implement `Session` in `src-tauri/src/drivers/`, and open it in `drivers::connect`, the only
@@ -219,6 +229,6 @@ database's host name. The driver is told not to move to the server's local socke
 3. Set `supported` for the engine in `src/app/engines.ts`, which holds its port, default database
    and SSL modes, and add its editor dialect in `SqlEditor.tsx`.
 4. Say which screens work with it (`allTools` and `worksWith` in `engines.ts`) and disable the
-   others: SQL inserts, import, the formatter, the planner, the table editor, the diagram, the
-   profiler and backup are written for PostgreSQL.
+   others: import, the formatter, the planner, the profiler and backup are written for
+   PostgreSQL.
 5. Add tests against a real server in `dev/docker-compose.yml`.

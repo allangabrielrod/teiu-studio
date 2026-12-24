@@ -1,6 +1,9 @@
 //! Contract every database engine implements, and where an engine's driver is chosen.
 
 pub mod mysql;
+mod mysql_diagram;
+mod mysql_edit;
+mod mysql_structure;
 pub mod postgres;
 mod postgres_diagram;
 mod postgres_edit;
@@ -222,6 +225,11 @@ pub enum QueryEvent {
     Columns {
         names: Vec<String>,
     },
+    /// Which of those columns hold binary data, shown in hexadecimal. Only
+    /// MySQL sends it, for results that have such columns.
+    BinaryColumns {
+        columns: Vec<usize>,
+    },
     Rows {
         rows: Vec<Vec<Option<String>>>,
     },
@@ -237,6 +245,16 @@ pub enum QueryEvent {
 pub enum ReadItem {
     Columns(Vec<String>),
     Row(Vec<Option<String>>),
+    /// What MySQL's SQL inserts need to know, sent after the column names.
+    InsertColumns {
+        /// Positions of the columns whose values are binary.
+        binary: Vec<usize>,
+        /// Some column is a `TIMESTAMP`, and was read in UTC.
+        utc: bool,
+        /// The table has generated or invisible columns, so the inserts
+        /// cannot do without column names.
+        needs_names: bool,
+    },
 }
 
 /// Where a node sits in the object tree.
@@ -502,6 +520,17 @@ pub trait Session: Send + Sync {
         sink: RowSink<'_>,
         cancel: watch::Receiver<bool>,
     ) -> Result<()>;
+    /// As `read_table`, with the columns and values that SQL inserts can give
+    /// back to the server.
+    async fn read_table_for_inserts(
+        &self,
+        schema: &str,
+        table: &str,
+        sink: RowSink<'_>,
+        cancel: watch::Receiver<bool>,
+    ) -> Result<()> {
+        self.read_table(schema, table, sink, cancel).await
+    }
     /// Imports rows or runs a script in one transaction of a session of its
     /// own. Nothing is kept if it fails or `cancel` becomes true first.
     async fn import(&self, data: &ImportData, cancel: watch::Receiver<bool>) -> Result<Imported>;

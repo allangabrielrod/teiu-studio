@@ -1,22 +1,31 @@
 import { useEffect, useState } from "react";
-import { useApp, useDatabaseName, useT } from "../../app/store";
+import { useActive, useApp, useDatabaseName, useT } from "../../app/store";
+import { engineOf } from "../../app/engines";
 import { api, toDbError, type DbError } from "../../ipc";
 import { Diagram } from "./Diagram";
 import { errorMessage } from "../../app/errors";
 
-/** The diagram of a schema of the active connection's database. */
+/**
+ * The diagram of a schema of the active connection's database, or of the whole
+ * database for MySQL, which has nothing below it.
+ */
 export function DiagramScreen() {
   const t = useT();
   const id = useApp((s) => s.activeId);
   const connected = useApp((s) => !!(s.activeId && s.connected[s.activeId]));
   const database = useDatabaseName();
+  const schemaless = engineOf(useActive()).id === "mysql";
   return (
     <main className="main">
       <section className="panel" style={{ flex: 1 }}>
-        {id && connected ? (
-          <SchemaPicker key={JSON.stringify([id, database])} connectionId={id} database={database} />
-        ) : (
+        {!id || !connected ? (
           <div className="state"><span className="mu">{t("Not connected: no schema to show")}</span></div>
+        ) : !schemaless ? (
+          <SchemaPicker key={JSON.stringify([id, database])} connectionId={id} database={database} />
+        ) : database ? (
+          <Diagram key={JSON.stringify([id, database])} connectionId={id} database={database} schema={database} lead={<b>{database}</b>} />
+        ) : (
+          <div className="state"><span className="mu">{t("Choose a database to see its diagram")}</span></div>
         )}
       </section>
     </main>

@@ -11,7 +11,7 @@ use serde::Deserialize;
 use tokio::sync::watch;
 
 use crate::drivers::postgres::qualified_name;
-use crate::drivers::{DbError, ErrorKind, ReadItem, Result, Session};
+use crate::drivers::{DbError, Engine, ErrorKind, ReadItem, Result, Session};
 
 /// The table that inserts go into when the rows come from a query.
 const QUERY_TABLE: &str = "exported_rows";
@@ -49,6 +49,10 @@ pub struct ExportOptions {
     pub column_names: bool,
     /// CSV only: keeps spreadsheets from reading a value as a formula.
     pub guard_formulas: bool,
+    /// Whose SQL the inserts are written in. Set from the connection, never by
+    /// the interface.
+    #[serde(skip)]
+    pub engine: Engine,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -59,6 +63,9 @@ pub enum ExportSource {
         name: String,
         columns: Vec<String>,
         rows: Vec<Vec<Option<String>>>,
+        /// Positions of the columns that hold binary data as hexadecimal text.
+        #[serde(default)]
+        binary: Vec<usize>,
     },
     /// Every row of a table or view, read from the server.
     Table { schema: String, table: String },
@@ -154,6 +161,40 @@ fn sql_literal(value: Option<&str>) -> String {
     }
 }
 
+fn mysql_identifier(name: &str) -> String {
+    format!("`{}`", name.replace('`', "``"))
+}
+
+/// A value that reads the same under any `sql_mode`. Text with a backslash or a
+/// control character is written as its bytes, so nothing in it is ever escaped.
+fn mysql_literal(value: Option<&str>) -> String {
+    match value {
+        None => "NULL".into(),
+        Some(v) if v.contains(|c: char| c == '\\' || c.is_control()) => {
+            let hex: String = v.bytes().map(|byte| format!("{byte:02X}")).collect();
+            format!("_utf8mb4 X'{hex}'")
+        }
+        Some(v) => format!("'{}'", v.replace('\'', "''")),
+    }
+}
+
+/// A binary value, which arrives as `0x…`.
+fn mysql_binary(value: Option<&str>) -> Result<String> {
+    let Some(value) = value else {
+        return Ok("NULL".into());
+    };
+    value
+        .strip_prefix("0x")
+        .filter(|hex| hex.len() % 2 == 0 && hex.bytes().all(|b| b.is_ascii_hexdigit()))
+        .map(|hex| format!("X'{hex}'"))
+        .ok_or_else(|| {
+            DbError::new(
+                ErrorKind::Other,
+                "A binary value of this result was cut. To export it whole, choose the table as the source",
+            )
+        })
+}
+
 /// Writes one result, row by row.
 pub struct Exporter<W: Write> {
     out: W,
@@ -163,6 +204,10 @@ pub struct Exporter<W: Write> {
     /// What precedes the values of each row, set from the column names.
     keys: Vec<String>,
     insert: String,
+    /// Positions of MySQL's binary columns.
+    binary: Vec<usize>,
+    /// What closes the SQL file.
+    footer: &'static str,
     rows: u64,
 }
 
@@ -174,6 +219,8 @@ impl<W: Write> Exporter<W> {
             target,
             keys: Vec::new(),
             insert: String::new(),
+            binary: Vec::new(),
+            footer: "",
             rows: 0,
         }
     }
@@ -205,11 +252,52 @@ impl<W: Write> Exporter<W> {
                             "SQL inserts need columns with different names",
                         ));
                     }
-                    let quoted: Vec<_> = names.iter().map(|n| sql_identifier(n)).collect();
+                    let identifier = match self.options.engine {
+                        Engine::Mysql => mysql_identifier,
+                        _ => sql_identifier,
+                    };
+                    let quoted: Vec<_> = names.iter().map(|n| identifier(n)).collect();
                     columns = format!(" ({})", quoted.join(", "));
                 }
                 self.insert = format!("INSERT INTO {}{columns} VALUES", self.target);
+                if self.options.engine == Engine::Mysql {
+                    // The file is UTF-8, whatever the client that replays it assumes.
+                    writeln!(self.out, "SET NAMES utf8mb4;").map_err(io_error)?;
+                }
             }
+        }
+        Ok(())
+    }
+
+    /// Positions of the columns whose values are binary, for MySQL's inserts.
+    pub fn binary_columns(&mut self, columns: Vec<usize>) {
+        self.binary = columns;
+    }
+
+    /// Prepares MySQL's inserts of a whole table, after [`Exporter::columns`].
+    /// The replaying session keeps a 0 in an `AUTO_INCREMENT` column and, with
+    /// `utc`, reads times as they were written; its settings are put back.
+    pub fn table_settings(&mut self, utc: bool, needs_names: bool) -> Result<()> {
+        if needs_names && !self.options.column_names {
+            return Err(DbError::new(
+                ErrorKind::Other,
+                "Include column names to export a table with generated or invisible columns",
+            ));
+        }
+        writeln!(
+            self.out,
+            "SET @teiu_sql_mode = @@sql_mode;\n\
+             SET sql_mode = 'NO_AUTO_VALUE_ON_ZERO,STRICT_ALL_TABLES';"
+        )
+        .map_err(io_error)?;
+        self.footer = "SET sql_mode = @teiu_sql_mode;\n";
+        if utc {
+            writeln!(
+                self.out,
+                "SET @teiu_time_zone = @@time_zone;\nSET time_zone = '+00:00';"
+            )
+            .map_err(io_error)?;
+            self.footer = "SET sql_mode = @teiu_sql_mode;\nSET time_zone = @teiu_time_zone;\n";
         }
         Ok(())
     }
@@ -239,7 +327,19 @@ impl<W: Write> Exporter<W> {
                 write!(self.out, "{separator}\n  {body}")
             }
             Format::Sql => {
-                let literals: Vec<_> = values.map(sql_literal).collect();
+                let literals = match self.options.engine {
+                    Engine::Mysql => values
+                        .enumerate()
+                        .map(|(at, v)| {
+                            if self.binary.contains(&at) {
+                                mysql_binary(v)
+                            } else {
+                                Ok(mysql_literal(v))
+                            }
+                        })
+                        .collect::<Result<Vec<_>>>()?,
+                    _ => values.map(sql_literal).collect(),
+                };
                 writeln!(self.out, "{} ({});", self.insert, literals.join(", "))
             }
         }
@@ -253,6 +353,7 @@ impl<W: Write> Exporter<W> {
         if self.options.format == Format::Json {
             writeln!(self.out, "\n]").map_err(io_error)?;
         }
+        write!(self.out, "{}", self.footer).map_err(io_error)?;
         self.out.flush().map_err(io_error)?;
         Ok(self.rows)
     }
@@ -289,8 +390,14 @@ pub async fn export(
     let cancelled = || DbError::new(ErrorKind::Cancelled, "Export cancelled");
 
     let rows = match source {
-        ExportSource::Results { columns, rows, .. } => {
+        ExportSource::Results {
+            columns,
+            rows,
+            binary,
+            ..
+        } => {
             let mut exporter = Exporter::new(out, options, QUERY_TABLE.into());
+            exporter.binary_columns(binary);
             exporter.columns(&columns)?;
             for row in &rows {
                 if *cancel.borrow() {
@@ -303,14 +410,34 @@ pub async fn export(
         ExportSource::Table { schema, table } => {
             let session =
                 session.ok_or_else(|| DbError::new(ErrorKind::Connection, "Not connected"))?;
-            let mut exporter = Exporter::new(out, options, qualified_name(&schema, &table));
+            let target = match options.engine {
+                Engine::Mysql => {
+                    format!("{}.{}", mysql_identifier(&schema), mysql_identifier(&table))
+                }
+                _ => qualified_name(&schema, &table),
+            };
+            let mut exporter = Exporter::new(out, options, target);
             let mut sink = |data| match data {
                 ReadItem::Columns(names) => exporter.columns(&names),
                 ReadItem::Row(cells) => exporter.row(&cells),
+                ReadItem::InsertColumns {
+                    binary,
+                    utc,
+                    needs_names,
+                } => {
+                    exporter.binary_columns(binary);
+                    exporter.table_settings(utc, needs_names)
+                }
             };
-            session
-                .read_table(&schema, &table, &mut sink, cancel.clone())
-                .await?;
+            if options.format == Format::Sql {
+                session
+                    .read_table_for_inserts(&schema, &table, &mut sink, cancel.clone())
+                    .await?;
+            } else {
+                session
+                    .read_table(&schema, &table, &mut sink, cancel.clone())
+                    .await?;
+            }
             exporter.finish()?
         }
     };
