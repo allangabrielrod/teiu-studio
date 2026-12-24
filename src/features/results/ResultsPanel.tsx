@@ -48,7 +48,7 @@ export function ResultsPanel({ mode, setMode }: { mode: Mode; setMode(mode: Mode
         <button className="btn" aria-pressed={mode === "hidden"} onClick={() => toggle("hidden")}>{t(mode === "hidden" ? "Show" : "Hide")}</button>
       </div>
       {mode !== "hidden" && active && (view === "history" ? <ConnectionHistory connectionId={active.id} />
-        : view === "profile" && run?.status === "done" ? <RunProfile run={run} />
+        : view === "profile" ? <RunProfile run={run} />
         : <Body run={run} />)}
       {run?.status === "confirm" && (
         <ConfirmDialog sql={run.sql} risks={run.risks} onConfirm={() => void execute(run.sql, true)} onCancel={decline} />
@@ -87,7 +87,7 @@ function Body({ run }: { run: Run | undefined }) {
 
   switch (run.status) {
     case "running":
-      return <Running run={run} />;
+      return <Running startedAt={run.startedAt} onCancel={() => void useApp.getState().cancel()} />;
     case "confirm":
     case "declined":
       return <div className="state"><span className="mu">{t("Nothing was run.")}</span></div>;
@@ -125,9 +125,9 @@ export function Waiting({ label, children }: { label: string; children?: React.R
   );
 }
 
-function Running({ run }: { run: Run }) {
+/** A statement on the server: the elapsed time and a way to cancel it. */
+export function Running({ startedAt, onCancel }: { startedAt: number; onCancel(): void }) {
   const t = useT();
-  const cancel = useApp((s) => s.cancel);
   const [now, setNow] = useState(() => performance.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(performance.now()), 100);
@@ -135,8 +135,8 @@ function Running({ run }: { run: Run }) {
   }, []);
   return (
     <Waiting label={t("Running query…")}>
-      <span className="mu">{(Math.max(0, now - run.startedAt) / 1000).toFixed(1)} s</span>
-      <button className="btn bad" onClick={() => void cancel()}>{t("Cancel query")}</button>
+      <span className="mu">{(Math.max(0, now - startedAt) / 1000).toFixed(1)} s</span>
+      <button className="btn bad" onClick={onCancel}>{t("Cancel query")}</button>
     </Waiting>
   );
 }
