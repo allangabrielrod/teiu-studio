@@ -30,6 +30,10 @@ export function ConnectionForm({ id }: { id: string | null }) {
   const attempt = useRef(0);
 
   const engine = engineOf(profile);
+  const sqlServer = engine.id === "sqlserver";
+  // A named instance is stored as SQL Server writes it, `server\instance`.
+  const [server, instance = ""] = sqlServer ? profile.host.split(/\\(.*)/) : [profile.host];
+  const setServer = (name: string, instanceName: string) => set("host", instanceName ? `${name}\\${instanceName}` : name);
 
   const pickEngine = (next: (typeof engines)[number]) => {
     const moved = switchEngine(profile, port, next);
@@ -135,13 +139,38 @@ export function ConnectionForm({ id }: { id: string | null }) {
           <div className="bar"><b>{engine.name}</b></div>
           <form className="form-grid" onSubmit={(e) => { e.preventDefault(); void submit(true); }}>
             {text("Connection name", profile.name, (v) => set("name", v), { placeholder: profile.database, autoFocus: true })}
-            {text("Host", profile.host, (v) => set("host", v), { required: true })}
+            {sqlServer
+              ? text("Server", server, (v) => setServer(v, instance), { required: true })
+              : text("Host", profile.host, (v) => set("host", v), { required: true })}
             {text("Port", port, setPort, { required: true, type: "number", min: 1, max: 65535 })}
+            {sqlServer && text("Instance name", instance, (v) => setServer(server, v))}
             {text("Database", profile.database, (v) => set("database", v), { required: true })}
             {text("User", profile.user, (v) => set("user", v), { required: true })}
             {text("Password", password, setPassword, { type: "password", placeholder: id ? t("Saved. Leave blank to keep it") : "" })}
-            {pills("SSL mode", engine.sslModes, profile.ssl, (v) => set("ssl", v))}
-            {profile.ssl === "require" && <div className="mu wide">{t("Require does not check the server certificate. Use {0} to check it.", t(engine.sslModes.find(([mode]) => mode === "verify-full")?.[1] ?? "Verify full"))}</div>}
+            {instance && <div className="mu wide">{t("The server is asked for the port of a named instance, so Port is not used.")}</div>}
+            {sqlServer && (
+              <div className="field wide">
+                {t("Authentication")}
+                <div style={{ display: "flex", gap: 6 }} role="group" aria-label={t("Authentication")}>
+                  <button type="button" className="pill on" aria-pressed="true">{t("SQL Server")}</button>
+                  {["Windows", "Microsoft Entra ID"].map((name) => (
+                    <button type="button" key={name} className="pill" aria-pressed="false" disabled title={t("Not supported yet.")}>{t(name)}</button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {sqlServer
+              ? pills("Encryption", engine.sslModes, profile.ssl === "prefer" ? "require" : profile.ssl, (v) => set("ssl", v))
+              : pills("SSL mode", engine.sslModes, profile.ssl, (v) => set("ssl", v))}
+            {sqlServer && (profile.ssl === "prefer" || profile.ssl === "require") && (
+              <label className="check wide">
+                <input type="checkbox" checked={profile.ssl === "prefer"} onChange={(e) => set("ssl", e.target.checked ? "prefer" : "require")} />
+                {t("Trust server certificate")}
+              </label>
+            )}
+            {sqlServer && profile.ssl === "prefer" && <div className="mu wide">{t("The server's certificate is not checked. Use it only with a server you reach safely.")}</div>}
+            {sqlServer && profile.ssl === "off" && <div className="mu wide">{t("Optional encrypts the sign-in only, unless the server requires more, and does not check the certificate.")}</div>}
+            {!sqlServer && profile.ssl === "require" && <div className="mu wide">{t("Require does not check the server certificate. Use {0} to check it.", t(engine.sslModes.find(([mode]) => mode === "verify-full")?.[1] ?? "Verify full"))}</div>}
             {pills("Environment", environments, profile.environment, (v) => set("environment", v))}
             <label className="check wide">
               <input type="checkbox" checked={profile.readOnly} onChange={(e) => set("readOnly", e.target.checked)} />

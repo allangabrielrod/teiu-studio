@@ -100,11 +100,11 @@ describe("Settings", () => {
     expect(html).not.toContain("Not available yet");
   });
 
-  it("claims only the database that is supported", () => {
+  it("claims only the databases that are supported", () => {
     // Act
     const html = render("about");
 
     // Assert
-    expect(html).not.toMatch(/SQL Server|Oracle|MongoDB|Redis|Cassandra/);
+    expect(html).not.toMatch(/Oracle|MongoDB|Redis|Cassandra/);
   });
 });

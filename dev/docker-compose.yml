@@ -43,3 +43,31 @@ services:
       test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-u", "teiu", "-pteiu"]
       interval: 2s
       retries: 90
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    # There is no ARM image; other computers run it under emulation.
+    platform: linux/amd64
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Developer
+      MSSQL_SA_PASSWORD: Teiu-studio-1
+      # Small on purpose: it runs beside the other two.
+      MSSQL_MEMORY_LIMIT_MB: "1536"
+    # The image runs no scripts of its own, so the seed waits for the server here.
+    command:
+      - bash
+      - -c
+      - >
+        (until /opt/mssql-tools18/bin/sqlcmd -C -b -l 2 -U sa -P "$$MSSQL_SA_PASSWORD" -i /seed.sql;
+        do sleep 3; done > /tmp/seed.log 2>&1) & exec /opt/mssql/bin/sqlservr
+    ports:
+      - "127.0.0.1:51433:1433"
+    volumes:
+      - ./seed-sqlserver.sql:/seed.sql:ro
+    healthcheck:
+      # The seed creates this view last.
+      test:
+        - CMD-SHELL
+        - /opt/mssql-tools18/bin/sqlcmd -C -b -l 2 -U teiu -P teiu -d shop_dev -Q "SELECT TOP 1 * FROM dbo.seeded"
+      interval: 5s
+      retries: 90

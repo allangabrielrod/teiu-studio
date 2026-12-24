@@ -35,7 +35,7 @@ A desktop tool to connect, query and manage SQL and NoSQL databases.
 - **Tagline:** connect · query · manage.
 - **Voice:** short and plain. Buttons name the action: "Run", "Save and connect".
 - **Databases:** PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Redis and Cassandra.
-  PostgreSQL exists today, and [MySQL in part](#mysql).
+  PostgreSQL exists today, and [MySQL](#mysql) and [SQL Server](#sql-server) in part.
 - **Account:** none. Everything stays on the user's computer.
 
 ## Platforms and window
@@ -159,7 +159,7 @@ or reads a password.
 
 ### New and edit connection
 
-**Partial**: PostgreSQL and MySQL.
+**Partial**: PostgreSQL, MySQL and SQL Server.
 
 The SSH tunnel signs in with a private key (typed or picked with **Choose a key file**), with
 the keys in `ssh-agent`, or with a password; the design has none of these choices. The key's
@@ -192,7 +192,7 @@ the system password store.
 |---|---|---|---|
 | PostgreSQL | 5432 | host, database (`postgres`), user, password | SSL: Prefer, Off, Require, Verify full |
 | MySQL | 3306 | host, database, user, password | SSL: Prefer, Off, Require, Verify identity |
-| SQL Server | 1433 | server, database, user, password | designed in `Connect.dc.html` |
+| SQL Server | 1433 | server, instance name, database (`master`), user, password | Authentication: SQL Server (Windows and Microsoft Entra ID are planned). Encryption: Mandatory, Optional, Strict; Trust server certificate |
 | Oracle | 1521 | host, service name or SID (`ORCL`), wallet folder, user, password | Connect by: Service name, SID, TNS. Role: Default, SYSDBA, SYSOPER |
 | MongoDB | 27017 | connection string (optional), host, auth database (`admin`), replica set, user, password | TLS: Off, On |
 | Redis | 6379 | host, database number (`0`), user (optional), password | Mode: Standalone, Sentinel, Cluster. TLS: Off, On |
@@ -211,6 +211,12 @@ Editing keeps the engine fixed. An empty password keeps the stored one. A stored
 only reused for the host, port, user and SSH tunnel (host, port, user, way of signing in) it
 was saved for. An SSH password is only reused for the SSH host, port and user it was saved
 for.
+
+For SQL Server, Optional encrypts the sign-in and, unless the server requires more, nothing
+else, without checking the certificate. Mandatory encrypts and checks the certificate unless
+**Trust server certificate** is on. Strict (TDS 8.0, SQL Server 2022) always checks it. With
+an instance name, the server's SQL Browser gives the port and the Port field is not used; a
+named instance cannot be reached through an SSH tunnel.
 
 ### Connection menu
 
@@ -365,6 +371,24 @@ statement; other errors give the line where the statement starts. The app turns 
 shown in hexadecimal. `LOAD DATA LOCAL` is refused. The query timeout applies to each
 statement, and is enforced by asking the server to stop it.
 
+## SQL Server
+
+**Partial.** Connections with SQL Server authentication, the object browser, the editor,
+history, saved queries, CSV and JSON export and safety are done. The table editor and
+structure, the ER diagram, import, SQL inserts, the formatter, the planner, the profiler and
+backup are planned, and disabled.
+
+The tree shows the server's databases (system ones only when connected to) and logins; a
+database has its schemas and users; a schema has tables, views, stored procedures, functions,
+sequences, synonyms and types; a table has columns, constraints, indexes and triggers.
+
+The editor uses T-SQL highlighting and suggests the columns of the connection's database, with
+`dbo` as the default schema. A script runs one batch at a time, split at lines with `GO`
+(`GO 5` repeats the batch); `GO` inside a string or comment does not split. Every result set
+runs, and the grid shows the last one. It stops at the first batch with an error, whose line is
+counted from the start of the script. As in the server, statements after a failed one of the
+same batch may still run. Cancel and the query timeout stop the running batch.
+
 ## Safety
 
 **Done.** A change to this section needs tests.
@@ -401,6 +425,25 @@ It guards against mistakes, not against intent.
   function would write. `CALL` and `SET` are refused. Outside this are the server's loadable
   functions and what a function may change with privileges beyond tables, such as
   `SET GLOBAL`. The real guarantee is again a database user without write permission.
+
+- SQL Server has no read-only session or transaction. While read-only, every batch of a script
+  is checked before any runs: it must be queries (`SELECT`, `WITH`) or `USE`, begin again as
+  one after each `;`, and name no command that writes, changes the session or reaches another
+  server anywhere outside strings, quoted names and comments, since T-SQL needs no `;`.
+  `SELECT … INTO`, `NEXT VALUE FOR`, `EXEC`, `SET`, `DECLARE`, transaction commands and
+  `OPENQUERY`/`OPENROWSET` are among those refused, and so are characters the server might read
+  otherwise (unusual blanks, letters outside Latin-1 in unquoted names, unfinished strings or
+  comments). A column named after such a command, such as `get`, must be bracketed. Each batch
+  also runs inside a transaction that is always rolled back. Disabling writing opens a new
+  connection.
+- Outside this are what a rollback cannot undo and a query can still reach: CLR functions with
+  external access, and reads that take locks while they run. It is a guard against mistakes and
+  casual attempts, not proof. The real guarantee is a login with only read permission.
+
+For SQL Server, `DROP`, `TRUNCATE`, a `DELETE` or `UPDATE` without `WHERE`, a `MERGE` that
+deletes, `RESTORE`, and dynamic SQL whose text names a destructive command are confirmed. A
+statement ends at `;` or where the next one begins. Text built at run time, such as
+`'DR' + 'OP'`, is not seen.
 
 ## Other screens
 

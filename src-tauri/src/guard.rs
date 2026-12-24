@@ -15,6 +15,7 @@ use sqlparser::tokenizer::{Token, Tokenizer};
 
 use crate::drivers::Engine;
 use crate::mysql_script;
+use crate::tsql;
 
 /// How scripts of `engine` are read. Engines without a driver yet run nothing.
 fn dialect(engine: Engine) -> &'static dyn Dialect {
@@ -167,7 +168,7 @@ fn risks_of(engine: Engine, sql: &str) -> Vec<Risk> {
 
 /// How many statements the script holds, or `None` if it cannot be parsed.
 pub fn statement_count(engine: Engine, sql: &str) -> Option<usize> {
-    if hides_code(engine, sql) {
+    if engine == Engine::SqlServer || hides_code(engine, sql) {
         return None;
     }
     Parser::parse_sql(dialect(engine), sql)
@@ -176,6 +177,10 @@ pub fn statement_count(engine: Engine, sql: &str) -> Option<usize> {
 }
 
 pub fn analyze(engine: Engine, sql: &str) -> Vec<Risk> {
+    // T-SQL needs no `;` between statements, which the parser here expects.
+    if engine == Engine::SqlServer {
+        return tsql::risks(sql);
+    }
     // MySQL is split as the driver splits it, `DELIMITER` included.
     if engine == Engine::Mysql {
         return mysql_script::split(sql)
@@ -556,5 +561,14 @@ mod tests {
 
         // Assert
         assert_eq!(risks[0].object.as_deref(), Some("`o`"));
+    }
+
+    #[test]
+    fn reads_tsql_statements_that_need_no_semicolon() {
+        // Act
+        let found = analyze(Engine::SqlServer, "SELECT 1 DELETE FROM orders");
+
+        // Assert
+        assert_eq!(found[0].kind, RiskKind::DeleteAll);
     }
 }

@@ -13,6 +13,7 @@ mod redact;
 mod saved;
 pub mod ssh;
 mod store;
+mod tsql;
 
 use tauri::{DragDropEvent, Manager, WindowEvent};
 

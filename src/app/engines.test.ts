@@ -4,6 +4,7 @@ import { engineOf, engines, switchEngine, worksWith } from "./engines";
 
 const mysql = engines.find((e) => e.id === "mysql")!;
 const redis = engines.find((e) => e.id === "redis")!;
+const sqlServer = engines.find((e) => e.id === "sqlserver")!;
 const profile: Profile = { id: "", name: "", host: "localhost", port: 5432, database: "postgres", user: "", ssl: "prefer", environment: "development", readOnly: false };
 
 describe("engineOf", () => {
@@ -47,6 +48,24 @@ describe("switchEngine", () => {
 
     // Assert
     expect(next.profile.ssl).toBe("off");
+  });
+});
+
+describe("switchEngine to SQL Server", () => {
+  it("starts with mandatory encryption that checks the certificate", () => {
+    // Act
+    const next = switchEngine(profile, "5432", sqlServer);
+
+    // Assert
+    expect(next.profile.ssl).toBe("require");
+  });
+
+  it("goes back to Prefer when leaving it", () => {
+    // Act
+    const next = switchEngine({ ...profile, engine: "sqlserver", ssl: "require" }, "1433", engines[0]);
+
+    // Assert
+    expect(next.profile.ssl).toBe("prefer");
   });
 });
 
