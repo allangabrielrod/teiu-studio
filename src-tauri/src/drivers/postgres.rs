@@ -27,7 +27,7 @@ use super::{
 };
 use super::{postgres_diagram, postgres_edit, postgres_profile, postgres_structure};
 use crate::import::{self, ImportData, Imported};
-use crate::ssh::{SshAccess, Tunnel};
+use crate::ssh::{Forward, SshAccess, Tunnel};
 
 const ROWS_PER_EVENT: usize = 200;
 const MAX_CELL_CHARS: usize = 10_000;
@@ -1366,6 +1366,16 @@ impl Session for PgSession {
 
     fn writable(&self) -> bool {
         self.writable.load(Ordering::SeqCst)
+    }
+
+    async fn forward(&self) -> Result<Option<Forward>> {
+        match &self.tunnel {
+            Some(tunnel) => tunnel
+                .forward(&self.profile.host, self.profile.port)
+                .await
+                .map(Some),
+            None => Ok(None),
+        }
     }
 
     async fn create_database(&self, name: &str) -> Result<()> {

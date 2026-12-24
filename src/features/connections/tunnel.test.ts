@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { sshDraft, tunnelSettings, typedSecret } from "./tunnel";
 
-const draft = { host: " bastion ", port: "2222", user: "deploy", keyFile: "~/.ssh/id" };
+const draft = { host: " bastion ", port: "2222", user: "deploy", method: "key" as const, keyFile: "~/.ssh/id" };
 
 describe("tunnelSettings", () => {
   it("saves no tunnel when the option is off", () => {
@@ -17,7 +17,15 @@ describe("tunnelSettings", () => {
     const settings = tunnelSettings(true, draft);
 
     // Assert
-    expect(settings).toEqual({ host: "bastion", port: 2222, user: "deploy", keyFile: "~/.ssh/id" });
+    expect(settings).toEqual({ host: "bastion", port: 2222, user: "deploy", method: "key", keyFile: "~/.ssh/id" });
+  });
+
+  it("saves no key file when signing in with the agent", () => {
+    // Act
+    const settings = tunnelSettings(true, { ...draft, method: "agent" });
+
+    // Assert
+    expect(settings?.keyFile).toBe("");
   });
 });
 

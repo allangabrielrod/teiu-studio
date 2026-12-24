@@ -158,16 +158,30 @@ or reads a password.
 
 **Partial**: PostgreSQL only.
 
-The SSH tunnel signs in with a private key; its passphrase, which the design has no field for,
-goes to the system password store. The server's host key must be in the app's own
-`known_hosts` or in `~/.ssh/known_hosts`. An unknown key is recorded only after the user
-confirms its fingerprint, and a changed or revoked key is always refused. Backup and restore
-are not available on a tunneled connection, because `pg_dump` and `pg_restore` cannot use the
-tunnel. Errors say whether
-SSH or the database failed.
+The SSH tunnel signs in with a private key (typed or picked with **Choose a key file**), with
+the keys in `ssh-agent`, or with a password; the design has none of these choices. The key's
+passphrase and the SSH password go to the system password store. On macOS and Linux the agent
+is the one in `SSH_AUTH_SOCK`; on Windows it is the OpenSSH agent service (not Pageant). The
+password is sent with SSH's `password` method, so a server that only offers
+keyboard-interactive is not supported.
+
+The server's host key must be in the app's own `known_hosts` or in `~/.ssh/known_hosts`. An
+unknown key is recorded only after the user confirms its fingerprint, and a changed or revoked
+key is always refused. A host with no recorded key is also accepted, without that question,
+when it presents a certificate signed by an authority listed for it on a `@cert-authority`
+line of those files. The certificate must be within its validity, name the SSH host exactly
+among its principals and carry no critical option, or the connection is refused. A recorded
+key is never replaced by a certificate. Errors say whether SSH or the database failed.
+
+Backup and restore work through the tunnel. `pg_dump` and `pg_restore` connect to a random
+port of 127.0.0.1 that leads through it, open only while the tool runs. Meanwhile other users
+and programs of the computer can connect to that port and reach the database server as the SSH
+server would, so the server's own authentication is what stops them: a server that trusts the
+SSH server without a password is exposed for that long. The SSL mode and the host name the
+certificate must name are those of the connection.
 
 Every engine has a name, an environment (**Development**, Staging or Production), a
-read-only option and an SSH tunnel (host, port 22, user, private key file). Passwords go to
+read-only option and an SSH tunnel (host, port 22, user, and a private key file, `ssh-agent` or a password). Passwords go to
 the system password store.
 
 | Engine | Port | Fields | Options (default first) |
@@ -184,7 +198,9 @@ Actions: **Test connection** (success, or the address that did not answer and wh
 **Save and connect**, **Cancel**.
 
 Editing keeps the engine fixed. An empty password keeps the stored one. A stored password is
-only reused for the host, port, user and SSH tunnel (host, port, user) it was saved for.
+only reused for the host, port, user and SSH tunnel (host, port, user, way of signing in) it
+was saved for. An SSH password is only reused for the SSH host, port and user it was saved
+for.
 
 ### Connection menu
 
@@ -492,6 +508,8 @@ File drop uses Tauri's drag-and-drop event, not HTML5 drop.
   - It uses the password in the system password store and backs up schema and data. It is not
     encrypted, since no backup password is kept. The connection does not have to be open.
   - Every backup is verified, and a failed one is listed.
+  - Through an SSH tunnel it signs in with the stored secrets or the agent. An SSH host key
+    that is not already trusted fails the backup: nothing is trusted unattended.
   - Retention runs after a scheduled backup that did not fail. It removes only older
     backups of the same database made by the schedule, keeping the newest that did not fail
     the check. Manual backups, other files and files changed since are never removed.
@@ -628,7 +646,7 @@ access. Passwords and connection settings are never exposed.
 **Done** for what exists.
 
 - Connections are a JSON file in the app's data folder, without passwords.
-- Passwords and SSH key passphrases live only in the macOS Keychain, Windows Credential Manager or the Linux keyring.
+- Passwords, SSH passwords and SSH key passphrases live only in the macOS Keychain, Windows Credential Manager or the Linux keyring.
   They are never written to files, logs or error messages, and never sent back to the
   interface.
 - Only the Rust side talks to databases; the interface calls it through `src/ipc`.

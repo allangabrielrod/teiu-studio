@@ -6,6 +6,7 @@ mod postgres_edit;
 mod postgres_profile;
 mod postgres_structure;
 
+use crate::ssh::Forward;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
@@ -29,6 +30,19 @@ pub enum Environment {
     Production,
 }
 
+/// How to sign in to the SSH server.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SshMethod {
+    /// A private key file. Profiles saved without a method use it.
+    #[default]
+    Key,
+    /// The keys held by `ssh-agent`.
+    Agent,
+    /// A password, kept only in the system password store.
+    Password,
+}
+
 /// The SSH server a connection goes through.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -36,7 +50,11 @@ pub struct Ssh {
     pub host: String,
     pub port: u16,
     pub user: String,
-    /// Path of the private key file. Its passphrase is never part of the profile.
+    #[serde(default)]
+    pub method: SshMethod,
+    /// Path of the private key file, used by [`SshMethod::Key`]. Its passphrase
+    /// is never part of the profile.
+    #[serde(default)]
     pub key_file: String,
 }
 
@@ -415,6 +433,9 @@ pub trait Session: Send + Sync {
     async fn server_version(&self) -> Result<u32>;
     /// Whether writing is enabled.
     fn writable(&self) -> bool;
+    /// A local port that leads to this session's server through its tunnel, for a
+    /// client tool that opens connections of its own. `None` without a tunnel.
+    async fn forward(&self) -> Result<Option<Forward>>;
     /// Creates an empty database on the same server. Needs a writable session.
     async fn create_database(&self, name: &str) -> Result<()>;
     /// Drops a database, closing its sessions. Needs a writable session.

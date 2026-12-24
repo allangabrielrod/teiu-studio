@@ -170,7 +170,7 @@ function SchedulePanel({ databases }: { databases: string[] }) {
       <div style={{ padding: 14, display: "flex", flexDirection: "column", gap: 12 }}>
         <label className="field">
           {t("Repeat")}
-          <select value={saved?.repeat ?? "off"} disabled={!active || (!!active.ssh && !saved)} onChange={(e) => repeat(e.target.value)}>
+          <select value={saved?.repeat ?? "off"} disabled={!active} onChange={(e) => repeat(e.target.value)}>
             <option value="off">{t("Off")}</option>
             <option value="daily">{t("Every day at 02:00")}</option>
             <option value="weekly">{t("Every week")}</option>

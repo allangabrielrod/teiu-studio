@@ -1,11 +1,26 @@
 #!/bin/sh
-# For `cargo test`: runs the client tool of the same name inside the sample
-# database's container, so no PostgreSQL client has to be installed.
-# The port published on this computer is 5432 inside the container.
+# For `cargo test`: runs the client tool of the same name in a container, so no
+# PostgreSQL client has to be installed.
+tool=$(basename "$0")
+compose="$(dirname "$0")/../docker-compose.yml"
+
+# PGHOSTADDR is set for a tunneled connection: the tool must reach a port that
+# listens only on this computer's 127.0.0.1.
+if [ -n "$PGHOSTADDR" ]; then
+  if [ "$(uname)" = Linux ]; then
+    exec docker run --rm -i --network host \
+      -e PGPASSWORD -e PGSSLMODE -e PGHOSTADDR postgres:17-alpine "$tool" "$@"
+  fi
+  # In a virtual machine, as Docker Desktop and Colima run, this name leads there.
+  exec docker compose -f "$compose" exec -T -e PGPASSWORD -e PGSSLMODE postgres \
+    sh -c 'PGHOSTADDR=$(getent hosts host.docker.internal | cut -d" " -f1) exec "$0" "$@"' \
+    "$tool" "$@"
+fi
+
+# The port published on this computer is 5432 inside the sample database's container.
 for arg in "$@"; do
   shift
   case $arg in --port=55432) arg=--port=5432 ;; esac
   set -- "$@" "$arg"
 done
-exec docker compose -f "$(dirname "$0")/../docker-compose.yml" exec -T \
-  -e PGPASSWORD -e PGSSLMODE postgres "$(basename "$0")" "$@"
+exec docker compose -f "$compose" exec -T -e PGPASSWORD -e PGSSLMODE postgres "$tool" "$@"

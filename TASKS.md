@@ -31,7 +31,8 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
   store while the app is in the background
 - [ ] Native window on macOS, including the position of the window buttons
 - [ ] TLS connections (`Require` and `Verify full`) against a server with TLS
-- [ ] SSH tunnel on Windows and Linux
+- [ ] SSH tunnel on Windows and Linux, including the agent
+- [ ] The key file dialog and SSH password storage in the native window
 - [ ] The app running on Windows and Linux
 - [ ] Renaming and deleting saved queries and folders in the native window
 - [ ] The themed icon in the macOS dock, the Windows taskbar and Linux desktops
@@ -89,6 +90,7 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 
 ## Ideas and debts
 
-- [ ] Backup and restore through an SSH tunnel (needs a local forward for `pg_dump`)
-- [ ] SSH tunnel: `ssh-agent`, password sign-in, host certificates and a file picker for the key
+- [x] Backup and restore through an SSH tunnel, with a local forward for `pg_dump`
+- [x] SSH tunnel: `ssh-agent`, password sign-in, host certificates and a file picker for the key
+- [ ] SSH tunnel: keyboard-interactive sign-in and Pageant
 - [x] Split the frontend bundle: screens, the editor and the mascot art load when first used

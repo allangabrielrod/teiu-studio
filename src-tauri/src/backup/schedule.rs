@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::drivers::postgres::PgSession;
+use crate::ssh::SshAccess;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -128,11 +129,13 @@ fn remove_file_of(backup: &Backup) -> bool {
 
 /// Makes the backup of the schedule of `profile`, then removes the old ones if the
 /// new one is good. It opens a session of its own, so the connection need not be
-/// open. `password` is the stored one, or why it could not be read.
+/// open. `login` is the stored database password and what opens the tunnel, or why
+/// they could not be read. Nobody is asked anything: an SSH host key that is not
+/// already trusted fails the backup.
 pub async fn run_scheduled(
     backups: &Backups,
     profile: &Profile,
-    password: Result<String>,
+    login: Result<(String, SshAccess)>,
     dirs: &[PathBuf],
     cancel: watch::Receiver<bool>,
 ) -> Result<Backup> {
@@ -142,7 +145,7 @@ pub async fn run_scheduled(
         .find(|s| s.connection_id == profile.id)
         .ok_or_else(|| DbError::other("This connection has no scheduled backup"))?
         .settings;
-    let result = scheduled(backups, profile, password, &settings, dirs, cancel).await;
+    let result = scheduled(backups, profile, login, &settings, dirs, cancel).await;
     // Recorded after the attempt, so one cut short by closing the app runs again.
     backups.ran(&profile.id)?;
     let backup = result?;
@@ -157,17 +160,15 @@ pub async fn run_scheduled(
 async fn scheduled(
     backups: &Backups,
     profile: &Profile,
-    password: Result<String>,
+    login: Result<(String, SshAccess)>,
     settings: &ScheduleSettings,
     dirs: &[PathBuf],
     cancel: watch::Receiver<bool>,
 ) -> Result<Backup> {
-    // Refused before connecting, and not listed, as a manual backup is.
-    check_direct(profile)?;
     let mut target = profile.clone();
     target.database.clone_from(&settings.database);
-    let connected = match password {
-        Ok(password) => PgSession::connect(target, password.clone())
+    let connected = match login {
+        Ok((password, access)) => PgSession::connect_with(target, password.clone(), &access)
             .await
             .map(|session| (session, password)),
         Err(error) => Err(error),
