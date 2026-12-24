@@ -46,6 +46,7 @@ fn tunneled() -> Profile {
             host: "bastion".into(),
             port: 22,
             user: "deploy".into(),
+            method: Default::default(),
             key_file: "~/.ssh/id_ed25519".into(),
         }),
         ..profile()

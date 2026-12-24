@@ -47,6 +47,7 @@ pub fn run() {
             commands::list_connections,
             commands::test_connection,
             commands::trust_host_key,
+            commands::pick_key_file,
             commands::save_connection,
             commands::duplicate_connection,
             commands::delete_connection,

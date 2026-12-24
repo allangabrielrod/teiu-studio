@@ -13,8 +13,8 @@ use crate::backup_commands::BackupState;
 use crate::drivers::postgres::PgSession;
 use crate::drivers::{
     Change, ColumnDefinition, DbError, ErrorKind, HostKey, Node, NodeRef, Profile, QueryEvent,
-    Result, SchemaDiagram, Session, StatsSnapshot, TableColumns, TableData, TableRef,
-    TableStructure,
+    Result, SchemaDiagram, Session, Ssh, SshMethod, StatsSnapshot, TableColumns, TableData,
+    TableRef, TableStructure,
 };
 use crate::export::{self, ExportOptions, ExportSource};
 use crate::guard::{self, Risk, RiskKind};
@@ -58,9 +58,11 @@ impl AppState {
             .collect()
     }
 
-    fn access(&self, passphrase: String) -> SshAccess {
+    fn access(&self, passphrase: String, password: String) -> SshAccess {
         SshAccess {
             passphrase,
+            password,
+            agent: ssh::default_agent(),
             known_hosts: self.trusted_hosts(),
         }
     }
@@ -96,13 +98,13 @@ impl AppState {
 }
 
 /// Whether a password saved for `saved` may be sent where `next` points: same
-/// server, user and tunnel, with encryption no weaker. The tunnel decides which
-/// machine `host` names.
+/// server, user, tunnel and way of signing in to it, with encryption no weaker.
+/// The tunnel decides which machine `host` names.
 fn same_destination(saved: &Profile, next: &Profile) -> bool {
     let tunnel = |p: &Profile| {
         p.ssh
             .as_ref()
-            .map(|s| (s.host.clone(), s.port, s.user.clone()))
+            .map(|s| (s.host.clone(), s.port, s.user.clone(), s.method))
     };
     saved.host == next.host
         && saved.port == next.port
@@ -111,9 +113,52 @@ fn same_destination(saved: &Profile, next: &Profile) -> bool {
         && next.ssl >= saved.ssl
 }
 
+/// The SSH settings of a profile that signs in with `method`.
+fn signing_in_with(profile: &Profile, method: SshMethod) -> Option<&Ssh> {
+    profile.ssh.as_ref().filter(|s| s.method == method)
+}
+
 /// A passphrase belongs to its key file and is never sent anywhere.
 fn same_key(saved: &Profile, next: &Profile) -> bool {
-    matches!((&saved.ssh, &next.ssh), (Some(a), Some(b)) if a.key_file == b.key_file)
+    let key = |p| signing_in_with(p, SshMethod::Key).map(|s| &s.key_file);
+    key(saved).is_some() && key(saved) == key(next)
+}
+
+/// Whether the SSH password saved for `saved` belongs to the login of `next`.
+fn same_login(saved: &Profile, next: &Profile) -> bool {
+    let login = |p| {
+        signing_in_with(p, SshMethod::Password).map(|s| (s.host.clone(), s.port, s.user.clone()))
+    };
+    login(saved).is_some() && login(saved) == login(next)
+}
+
+/// One value for each secret a connection can have.
+#[derive(Debug, Default, PartialEq)]
+struct Secrets {
+    password: Option<String>,
+    passphrase: Option<String>,
+    ssh_password: Option<String>,
+}
+
+/// What saving `next` over `old` does to each stored secret: `None` keeps it,
+/// an empty string removes it. A secret that was saved for another destination,
+/// key or way of signing in is removed.
+fn secret_changes(old: Option<&Profile>, next: &Profile, typed: Secrets) -> Secrets {
+    let tunnel = |typed: Option<String>, method, same: fn(&Profile, &Profile) -> bool| {
+        let had = old.is_some_and(|o| signing_in_with(o, method).is_some());
+        if signing_in_with(next, method).is_none() {
+            return had.then(String::new);
+        }
+        typed.or_else(|| old.is_some_and(|o| !same(o, next)).then(String::new))
+    };
+    Secrets {
+        password: typed.password.or_else(|| {
+            old.is_some_and(|o| !same_destination(o, next))
+                .then(String::new)
+        }),
+        passphrase: tunnel(typed.passphrase, SshMethod::Key, same_key),
+        ssh_password: tunnel(typed.ssh_password, SshMethod::Password, same_login),
+    }
 }
 
 /// The password to use for `profile`: the typed one, or the stored one.
@@ -128,7 +173,7 @@ fn password_for(state: &AppState, profile: &Profile, typed: Option<String>) -> R
 }
 
 fn passphrase_for(state: &AppState, profile: &Profile, typed: Option<String>) -> Result<String> {
-    if profile.ssh.is_none() {
+    if signing_in_with(profile, SshMethod::Key).is_none() {
         return Ok(String::new());
     }
     if let Some(passphrase) = typed {
@@ -138,6 +183,52 @@ fn passphrase_for(state: &AppState, profile: &Profile, typed: Option<String>) ->
         return Ok(String::new());
     }
     store::passphrase(&profile.id)
+}
+
+fn ssh_password_for(state: &AppState, profile: &Profile, typed: Option<String>) -> Result<String> {
+    if signing_in_with(profile, SshMethod::Password).is_none() {
+        return Ok(String::new());
+    }
+    if let Some(password) = typed {
+        return Ok(password);
+    }
+    if profile.id.is_empty() || !same_login(&state.store.get(&profile.id)?, profile) {
+        return Ok(String::new());
+    }
+    store::ssh_password(&profile.id)
+}
+
+/// The tunnel secrets stored for a saved connection, only those it signs in with.
+fn stored_tunnel_secrets(profile: &Profile) -> Result<(String, String)> {
+    let read = |method, secret: fn(&str) -> Result<String>| match signing_in_with(profile, method) {
+        Some(_) => secret(&profile.id),
+        None => Ok(String::new()),
+    };
+    Ok((
+        read(SshMethod::Key, store::passphrase)?,
+        read(SshMethod::Password, store::ssh_password)?,
+    ))
+}
+
+/// Asks for a private key file; `None` if the dialog was dismissed.
+#[tauri::command]
+pub async fn pick_key_file(app: AppHandle) -> Result<Option<String>> {
+    let (chosen, choice) = oneshot::channel();
+    let mut dialog = app.dialog().file();
+    // Keys usually live in a hidden folder, which dialogs do not show.
+    if let Some(folder) = std::env::home_dir().map(|h| h.join(".ssh"))
+        && folder.is_dir()
+    {
+        dialog = dialog.set_directory(folder);
+    }
+    dialog.pick_file(move |path| {
+        let _ = chosen.send(path);
+    });
+    let Some(path) = choice.await.map_err(DbError::other)? else {
+        return Ok(None);
+    };
+    let path = path.into_path().map_err(DbError::other)?;
+    Ok(Some(path.display().to_string()))
 }
 
 #[tauri::command]
@@ -151,9 +242,13 @@ pub async fn test_connection(
     profile: Profile,
     password: Option<String>,
     passphrase: Option<String>,
+    ssh_password: Option<String>,
 ) -> Result<()> {
     let password = password_for(&state, &profile, password)?;
-    let access = state.access(passphrase_for(&state, &profile, passphrase)?);
+    let access = state.access(
+        passphrase_for(&state, &profile, passphrase)?,
+        ssh_password_for(&state, &profile, ssh_password)?,
+    );
     PgSession::connect_with(profile, password, &access)
         .await
         .map(drop)
@@ -165,38 +260,42 @@ pub fn trust_host_key(state: State<'_, AppState>, host_key: HostKey) -> Result<(
     ssh::trust(&host_key, &state.known_hosts, &state.trusted_hosts())
 }
 
-/// `None` keeps the stored password or passphrase; an empty string removes it.
+/// `None` keeps a stored secret; an empty string removes it.
 #[tauri::command]
 pub async fn save_connection(
     state: State<'_, AppState>,
     profile: Profile,
     password: Option<String>,
     passphrase: Option<String>,
+    ssh_password: Option<String>,
 ) -> Result<Profile> {
     let old = match profile.id.as_str() {
         "" => None,
         id => Some(state.store.get(id)?),
     };
-    // Moving a connection to another server, user or tunnel forgets its password.
-    let password = password.or_else(|| {
-        let moved = old.as_ref().is_some_and(|o| !same_destination(o, &profile));
-        moved.then(String::new)
-    });
-    let had_tunnel = old.as_ref().is_some_and(|o| o.ssh.is_some());
-    let passphrase = match passphrase {
-        _ if profile.ssh.is_none() => had_tunnel.then(String::new),
-        Some(typed) => Some(typed),
-        None => {
-            let replaced = had_tunnel && !old.as_ref().is_some_and(|o| same_key(o, &profile));
-            replaced.then(String::new)
-        }
+    let typed = Secrets {
+        password,
+        passphrase,
+        ssh_password,
     };
-    let saved = state.store.save(profile)?;
-    if let Some(password) = password {
-        store::set_password(&saved.id, &password)?;
+    let changes = secret_changes(old.as_ref(), &profile, typed);
+    type Set = fn(&str, &str) -> Result<()>;
+    let changes: [(Set, Option<String>); 3] = [
+        (store::set_password, changes.password),
+        (store::set_passphrase, changes.passphrase),
+        (store::set_ssh_password, changes.ssh_password),
+    ];
+    // Old secrets go first, so a failure never leaves one with a new destination.
+    if let Some(old) = &old {
+        for (set, _) in changes.iter().filter(|(_, value)| value.is_some()) {
+            set(&old.id, "")?;
+        }
     }
-    if let Some(passphrase) = passphrase {
-        store::set_passphrase(&saved.id, &passphrase)?;
+    let saved = state.store.save(profile)?;
+    for (set, value) in changes {
+        if let Some(value) = value {
+            set(&saved.id, &value)?;
+        }
     }
     state.sessions.lock().await.remove(&saved.id);
     Ok(saved)
@@ -209,8 +308,11 @@ pub async fn duplicate_connection(state: State<'_, AppState>, id: String) -> Res
     profile.name = format!("{} copy", profile.name);
     let saved = state.store.save(profile)?;
     store::set_password(&saved.id, &store::password(&id)?)?;
-    if saved.ssh.is_some() {
+    if signing_in_with(&saved, SshMethod::Key).is_some() {
         store::set_passphrase(&saved.id, &store::passphrase(&id)?)?;
+    }
+    if signing_in_with(&saved, SshMethod::Password).is_some() {
+        store::set_ssh_password(&saved.id, &store::ssh_password(&id)?)?;
     }
     Ok(saved)
 }
@@ -225,6 +327,7 @@ pub async fn delete_connection(
     state.sessions.lock().await.remove(&id);
     store::set_password(&id, "")?;
     store::set_passphrase(&id, "")?;
+    store::set_ssh_password(&id, "")?;
     state.store.remove(&id)
 }
 
@@ -240,11 +343,8 @@ pub async fn connect(
     if let Some(database) = database {
         profile.database = database;
     }
-    let passphrase = match profile.ssh {
-        Some(_) => store::passphrase(&id)?,
-        None => String::new(),
-    };
-    let access = state.access(passphrase);
+    let (passphrase, ssh_password) = stored_tunnel_secrets(&profile)?;
+    let access = state.access(passphrase, ssh_password);
     let session = PgSession::connect_with(profile, store::password(&id)?, &access).await?;
     state.sessions.lock().await.insert(id, Arc::new(session));
     Ok(())
@@ -1162,7 +1262,7 @@ mod tests {
 #[cfg(test)]
 mod destination_tests {
     use super::*;
-    use crate::drivers::{Environment, Ssh, SslMode};
+    use crate::drivers::{Environment, SslMode};
 
     fn tunneled() -> Profile {
         Profile {
@@ -1179,6 +1279,7 @@ mod destination_tests {
                 host: "bastion".into(),
                 port: 22,
                 user: "deploy".into(),
+                method: SshMethod::Key,
                 key_file: "~/.ssh/id_ed25519".into(),
             }),
         }
@@ -1291,5 +1392,105 @@ mod destination_tests {
 
         // Assert
         assert!(!same);
+    }
+
+    fn signing_in(method: SshMethod) -> Profile {
+        with_ssh(|s| s.method = method)
+    }
+
+    #[test]
+    fn drops_the_password_when_the_sign_in_method_changes() {
+        // Arrange
+        let next = signing_in(SshMethod::Agent);
+
+        // Act
+        let same = same_destination(&tunneled(), &next);
+
+        // Assert
+        assert!(!same);
+    }
+
+    #[test]
+    fn removes_the_passphrase_when_signing_in_another_way() {
+        // Arrange
+        let next = signing_in(SshMethod::Password);
+
+        // Act
+        let changes = secret_changes(Some(&tunneled()), &next, Secrets::default());
+
+        // Assert
+        assert_eq!(changes.passphrase, Some(String::new()));
+    }
+
+    #[test]
+    fn removes_the_ssh_password_when_signing_in_another_way() {
+        // Arrange
+        let saved = signing_in(SshMethod::Password);
+
+        // Act
+        let changes = secret_changes(Some(&saved), &tunneled(), Secrets::default());
+
+        // Assert
+        assert_eq!(changes.ssh_password, Some(String::new()));
+    }
+
+    #[test]
+    fn keeps_the_ssh_password_of_the_same_login() {
+        // Arrange
+        let saved = signing_in(SshMethod::Password);
+        let next = Profile {
+            host: "other.internal".into(),
+            ..saved.clone()
+        };
+
+        // Act
+        let changes = secret_changes(Some(&saved), &next, Secrets::default());
+
+        // Assert
+        assert_eq!(changes.ssh_password, None);
+    }
+
+    #[test]
+    fn removes_the_ssh_password_when_the_ssh_server_changes() {
+        // Arrange
+        let saved = signing_in(SshMethod::Password);
+        let mut next = saved.clone();
+        next.ssh.as_mut().unwrap().host = "elsewhere".into();
+
+        // Act
+        let changes = secret_changes(Some(&saved), &next, Secrets::default());
+
+        // Assert
+        assert_eq!(changes.ssh_password, Some(String::new()));
+    }
+
+    #[test]
+    fn stores_a_typed_ssh_password_of_a_new_connection() {
+        // Arrange
+        let typed = Secrets {
+            ssh_password: Some("secret".into()),
+            ..Default::default()
+        };
+
+        // Act
+        let changes = secret_changes(None, &signing_in(SshMethod::Password), typed);
+
+        // Assert
+        assert_eq!(changes.ssh_password, Some("secret".into()));
+    }
+
+    #[test]
+    fn ignores_a_typed_passphrase_when_signing_in_with_the_agent() {
+        // Arrange
+        let typed = Secrets {
+            passphrase: Some("secret".into()),
+            ..Default::default()
+        };
+
+        // Act
+        let changes = secret_changes(None, &signing_in(SshMethod::Agent), typed);
+
+        // Assert
+        assert_eq!(changes.passphrase, None);
     }
 }

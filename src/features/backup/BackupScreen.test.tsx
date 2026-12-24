@@ -127,7 +127,7 @@ describe("BackupScreen", () => {
 
   it("does not offer a schedule to a tunneled connection", async () => {
     // Arrange
-    connectTo({ ...connection, ssh: { host: "jump", port: 22, user: "u", keyFile: "/k" } });
+    connectTo({ ...connection, ssh: { host: "jump", port: 22, user: "u", method: "key", keyFile: "/k" } });
 
     // Act
     await render();

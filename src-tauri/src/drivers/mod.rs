@@ -29,6 +29,19 @@ pub enum Environment {
     Production,
 }
 
+/// How to sign in to the SSH server.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SshMethod {
+    /// A private key file. Profiles saved without a method use it.
+    #[default]
+    Key,
+    /// The keys held by `ssh-agent`.
+    Agent,
+    /// A password, kept only in the system password store.
+    Password,
+}
+
 /// The SSH server a connection goes through.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -36,7 +49,11 @@ pub struct Ssh {
     pub host: String,
     pub port: u16,
     pub user: String,
-    /// Path of the private key file. Its passphrase is never part of the profile.
+    #[serde(default)]
+    pub method: SshMethod,
+    /// Path of the private key file, used by [`SshMethod::Key`]. Its passphrase
+    /// is never part of the profile.
+    #[serde(default)]
     pub key_file: String,
 }
 

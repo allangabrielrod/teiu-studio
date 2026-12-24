@@ -6,6 +6,14 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- SSH tunnels can sign in with the keys in `ssh-agent` or with a password, kept in the system
+  password store.
+- **Choose a key file** opens a file dialog for the SSH private key.
+- SSH host certificates signed by an authority on a `@cert-authority` line of `known_hosts`
+  are accepted.
+
 ### Fixed
 
 - The mascot keeps animating when the system pauses animated images.

@@ -3,17 +3,19 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use russh::keys::ssh_key::LineEnding;
-use russh::keys::{Algorithm, PrivateKey, PublicKey};
+use russh::keys::ssh_key::certificate::{Builder, CertType};
+use russh::keys::{Algorithm, Certificate, PrivateKey, PublicKey};
 use russh::server::{self, Auth, Msg};
 use russh::{Channel, ChannelOpenFailure};
 use rustls::server::Acceptor;
 use teiu_studio_lib::drivers::postgres::PgSession;
 use teiu_studio_lib::drivers::{
     Change, ColumnDefinition, ColumnValue, DbError, Environment, ErrorKind, NodeRef, Profile,
-    QueryEvent, ReadItem, Session, Ssh, SslMode, TableRef,
+    QueryEvent, ReadItem, Session, Ssh, SshMethod, SslMode, TableRef,
 };
 use teiu_studio_lib::import::{ImportData, split};
 use teiu_studio_lib::ssh::{self, SshAccess};
@@ -24,13 +26,27 @@ use tokio::sync::{mpsc, watch};
 /// Resolved only by the SSH server, as a database behind a bastion would be.
 const DATABASE_HOST: &str = "db.internal";
 
+/// The only password the test server accepts.
+const SSH_PASSWORD: &str = "correct horse";
+
 struct Handler {
     allowed: PublicKey,
     database: u16,
+    /// How many passwords clients have sent.
+    passwords: Arc<AtomicUsize>,
 }
 
 impl server::Handler for Handler {
     type Error = russh::Error;
+
+    async fn auth_password(&mut self, _: &str, password: &str) -> Result<Auth, Self::Error> {
+        self.passwords.fetch_add(1, Ordering::SeqCst);
+        Ok(if password == SSH_PASSWORD {
+            Auth::Accept
+        } else {
+            Auth::reject()
+        })
+    }
 
     async fn auth_publickey(
         &mut self,
@@ -74,6 +90,9 @@ struct Bastion {
     port: u16,
     host_key: PublicKey,
     dir: PathBuf,
+    /// The key the client signs in with.
+    client_key: PrivateKey,
+    passwords: Arc<AtomicUsize>,
     /// How many client connections have ended.
     closed: watch::Receiver<usize>,
 }
@@ -94,20 +113,28 @@ fn write_key(path: &Path, key: &PrivateKey) {
 
 /// A server that forwards `db.internal` to `database` on this machine.
 async fn bastion_to(database: u16) -> Bastion {
+    serve(database, new_key(), Vec::new()).await
+}
+
+/// A server that proves who it is with `host`, or with `certificates` of it.
+async fn serve(database: u16, host: PrivateKey, certificates: Vec<Certificate>) -> Bastion {
     let dir = std::env::temp_dir().join(format!("teiu-ssh-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
     let client = new_key();
     write_key(&dir.join("id"), &client);
-    let host = new_key();
     let host_key = host.public_key().clone();
     let mut config = server::Config::default();
     config.keys = vec![host];
+    config.certificates = certificates;
     config.auth_rejection_time = Duration::ZERO;
     let config = Arc::new(config);
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let (count, closed) = watch::channel(0);
     let count = Arc::new(count);
+    let passwords = Arc::new(AtomicUsize::new(0));
+    let attempts = passwords.clone();
+    let client_key = client.clone();
     tokio::spawn(async move {
         while let Ok((stream, _)) = listener.accept().await {
             let config = config.clone();
@@ -115,6 +142,7 @@ async fn bastion_to(database: u16) -> Bastion {
             let handler = Handler {
                 allowed: client.public_key().clone(),
                 database,
+                passwords: attempts.clone(),
             };
             tokio::spawn(async move {
                 if let Ok(session) = server::run_stream(config, stream, handler).await {
@@ -128,6 +156,8 @@ async fn bastion_to(database: u16) -> Bastion {
         port,
         host_key,
         dir,
+        client_key,
+        passwords,
         closed,
     }
 }
@@ -150,6 +180,42 @@ impl Bastion {
         std::fs::write(self.known_hosts(), line).unwrap();
     }
 
+    /// Lists `authority` for the hosts matching `pattern`.
+    fn trust_authority(&self, pattern: &str, authority: &PrivateKey) {
+        let key = authority.public_key().to_openssh().unwrap();
+        let line = format!("@cert-authority {pattern} {key}\n");
+        std::fs::write(self.known_hosts(), line).unwrap();
+    }
+
+    fn append_known_hosts(&self, line: &str) {
+        let mut text = std::fs::read_to_string(self.known_hosts()).unwrap_or_default();
+        text.push_str(line);
+        text.push('\n');
+        std::fs::write(self.known_hosts(), text).unwrap();
+    }
+
+    fn password_profile(&self) -> Profile {
+        let mut profile = self.profile();
+        let ssh = profile.ssh.as_mut().unwrap();
+        ssh.method = SshMethod::Password;
+        ssh.key_file = String::new();
+        profile
+    }
+
+    async fn sign_in(&self, profile: Profile, access: SshAccess) -> Result<(), DbError> {
+        PgSession::connect_with(profile, "teiu".into(), &access)
+            .await
+            .map(drop)
+    }
+
+    async fn password_sign_in(&self, password: &str) -> Result<(), DbError> {
+        let access = SshAccess {
+            password: password.into(),
+            ..self.access("")
+        };
+        self.sign_in(self.password_profile(), access).await
+    }
+
     fn profile(&self) -> Profile {
         Profile {
             id: "test".into(),
@@ -165,6 +231,7 @@ impl Bastion {
                 host: "127.0.0.1".into(),
                 port: self.port,
                 user: "deploy".into(),
+                method: SshMethod::Key,
                 key_file: self.dir.join("id").display().to_string(),
             }),
         }
@@ -174,6 +241,7 @@ impl Bastion {
         SshAccess {
             passphrase: passphrase.into(),
             known_hosts: vec![self.known_hosts()],
+            ..Default::default()
         }
     }
 
@@ -803,4 +871,418 @@ async fn drops_a_database_through_the_tunnel() {
     // Assert
     result.unwrap();
     assert_eq!(databases_named(&session, &name).await, Some("0".into()));
+}
+
+#[tokio::test]
+async fn signs_in_with_a_password() {
+    // Arrange
+    let bastion = bastion().await;
+    bastion.record("", &bastion.host_key);
+
+    // Act
+    let result = bastion.password_sign_in(SSH_PASSWORD).await;
+
+    // Assert
+    result.expect("is the compose database up?");
+}
+
+#[tokio::test]
+async fn says_that_the_server_refused_the_password() {
+    // Arrange
+    let bastion = bastion().await;
+    bastion.record("", &bastion.host_key);
+
+    // Act
+    let result = bastion.password_sign_in("hunter2-wrong").await;
+
+    // Assert
+    assert_eq!(
+        result.unwrap_err().message,
+        "The SSH server refused the user or password"
+    );
+}
+
+#[tokio::test]
+async fn leaves_a_refused_password_out_of_the_error() {
+    // Arrange
+    let bastion = bastion().await;
+    bastion.record("", &bastion.host_key);
+
+    // Act
+    let result = bastion.password_sign_in("hunter2-wrong").await;
+
+    // Assert
+    assert!(!format!("{:?}", result.unwrap_err()).contains("hunter2-wrong"));
+}
+
+#[tokio::test]
+async fn asks_for_the_ssh_password_when_there_is_none() {
+    // Arrange
+    let bastion = bastion().await;
+
+    // Act
+    let result = bastion.password_sign_in("").await;
+
+    // Assert
+    assert_eq!(result.unwrap_err().message, "Enter the SSH password");
+}
+
+#[tokio::test]
+async fn sends_no_password_to_a_server_with_an_unknown_host_key() {
+    // Arrange
+    let bastion = bastion().await;
+
+    // Act
+    let _ = bastion.password_sign_in(SSH_PASSWORD).await;
+
+    // Assert
+    assert_eq!(bastion.passwords.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn sends_no_password_to_a_server_with_a_changed_host_key() {
+    // Arrange
+    let bastion = bastion().await;
+    bastion.record("", new_key().public_key());
+
+    // Act
+    let _ = bastion.password_sign_in(SSH_PASSWORD).await;
+
+    // Assert
+    assert_eq!(bastion.passwords.load(Ordering::SeqCst), 0);
+}
+
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+}
+
+/// What a test certificate says about a host.
+struct Claims {
+    principal: &'static str,
+    valid_before: u64,
+    critical_option: Option<&'static str>,
+}
+
+impl Default for Claims {
+    fn default() -> Self {
+        Self {
+            principal: "127.0.0.1",
+            valid_before: now() + 3600,
+            critical_option: None,
+        }
+    }
+}
+
+/// A server that presents a certificate of its host key, signed by `authority`.
+async fn certified(authority: &PrivateKey, claims: Claims) -> Bastion {
+    let host = new_key();
+    let mut builder = Builder::new_with_random_nonce(
+        &mut rand::rng(),
+        host.public_key(),
+        now() - 7200,
+        claims.valid_before,
+    )
+    .unwrap();
+    builder.cert_type(CertType::Host).unwrap();
+    builder.valid_principal(claims.principal).unwrap();
+    if let Some(option) = claims.critical_option {
+        builder.critical_option(option, "").unwrap();
+    }
+    let certificate = builder.sign(authority).unwrap();
+    serve(55432, host, vec![certificate]).await
+}
+
+/// The outcome of connecting to a server certified by an authority the user
+/// trusts for every host.
+async fn certified_failure(claims: Claims) -> DbError {
+    let authority = new_key();
+    let bastion = certified(&authority, claims).await;
+    bastion.trust_authority("*", &authority);
+    bastion.failure(bastion.profile(), "").await
+}
+
+#[tokio::test]
+async fn accepts_a_host_certificate_from_a_trusted_authority() {
+    // Arrange
+    let authority = new_key();
+    let bastion = certified(&authority, Claims::default()).await;
+    bastion.trust_authority(&format!("[127.0.0.1]:{}", bastion.port), &authority);
+
+    // Act
+    let session = bastion.connect(bastion.profile(), "").await;
+
+    // Assert
+    session.expect("is the compose database up?");
+}
+
+#[tokio::test]
+async fn asks_about_a_certified_host_when_the_authority_is_for_other_hosts() {
+    // Arrange
+    let authority = new_key();
+    let bastion = certified(&authority, Claims::default()).await;
+    bastion.trust_authority("*.example.com", &authority);
+
+    // Act
+    let error = bastion.failure(bastion.profile(), "").await;
+
+    // Assert
+    assert!(error.host_key.is_some(), "{}", error.message);
+}
+
+#[tokio::test]
+async fn asks_about_a_host_certified_by_another_authority() {
+    // Arrange
+    let bastion = certified(&new_key(), Claims::default()).await;
+    bastion.trust_authority("*", &new_key());
+
+    // Act
+    let error = bastion.failure(bastion.profile(), "").await;
+
+    // Assert
+    assert!(error.host_key.is_some(), "{}", error.message);
+}
+
+#[tokio::test]
+async fn refuses_an_expired_host_certificate_without_offering_trust() {
+    // Arrange
+    let claims = Claims {
+        valid_before: now() - 3600,
+        ..Claims::default()
+    };
+
+    // Act
+    let error = certified_failure(claims).await;
+
+    // Assert
+    assert_eq!(
+        (error.message.as_str(), error.host_key.is_none()),
+        (
+            "The SSH server's host certificate has expired or is not valid yet",
+            true
+        )
+    );
+}
+
+#[tokio::test]
+async fn refuses_a_host_certificate_issued_for_another_name() {
+    // Arrange
+    let claims = Claims {
+        principal: "elsewhere.example.com",
+        ..Claims::default()
+    };
+
+    // Act
+    let error = certified_failure(claims).await;
+
+    // Assert
+    assert_eq!(
+        error.message,
+        "The SSH server's host certificate was not issued for this host name"
+    );
+}
+
+#[tokio::test]
+async fn refuses_a_host_certificate_with_a_critical_option() {
+    // Arrange
+    let claims = Claims {
+        critical_option: Some("force-command"),
+        ..Claims::default()
+    };
+
+    // Act
+    let error = certified_failure(claims).await;
+
+    // Assert
+    assert_eq!(
+        error.message,
+        "The SSH server's host certificate is not valid"
+    );
+}
+
+#[tokio::test]
+async fn refuses_a_certificate_over_a_changed_host_key() {
+    // Arrange
+    let authority = new_key();
+    let bastion = certified(&authority, Claims::default()).await;
+    bastion.record("", new_key().public_key());
+    let authority_key = authority.public_key().to_openssh().unwrap();
+    bastion.append_known_hosts(&format!("@cert-authority * {authority_key}"));
+
+    // Act
+    let error = bastion.failure(bastion.profile(), "").await;
+
+    // Assert
+    assert!(error.message.contains("has changed"), "{}", error.message);
+}
+
+#[tokio::test]
+async fn refuses_a_certificate_from_a_revoked_authority() {
+    // Arrange
+    let authority = new_key();
+    let bastion = certified(&authority, Claims::default()).await;
+    bastion.trust_authority("*", &authority);
+    let authority_key = authority.public_key().to_openssh().unwrap();
+    bastion.append_known_hosts(&format!("@revoked * {authority_key}"));
+
+    // Act
+    let error = bastion.failure(bastion.profile(), "").await;
+
+    // Assert
+    assert!(error.message.contains("revoked"), "{}", error.message);
+}
+
+#[tokio::test]
+async fn refuses_a_certificate_of_a_revoked_host_key() {
+    // Arrange
+    let authority = new_key();
+    let bastion = certified(&authority, Claims::default()).await;
+    bastion.trust_authority("*", &authority);
+    let host_key = bastion.host_key.to_openssh().unwrap();
+    bastion.append_known_hosts(&format!("@revoked * {host_key}"));
+
+    // Act
+    let error = bastion.failure(bastion.profile(), "").await;
+
+    // Assert
+    assert!(error.message.contains("revoked"), "{}", error.message);
+}
+
+#[tokio::test]
+async fn connects_to_a_recorded_key_that_has_a_certificate_from_another_authority() {
+    // Arrange
+    let bastion = certified(&new_key(), Claims::default()).await;
+    bastion.record("", &bastion.host_key);
+    let other = new_key().public_key().to_openssh().unwrap();
+    bastion.append_known_hosts(&format!("@cert-authority * {other}"));
+
+    // Act
+    let session = bastion.connect(bastion.profile(), "").await;
+
+    // Assert
+    session.expect("is the compose database up?");
+}
+
+#[cfg(unix)]
+mod agent {
+    use russh::keys::agent::client::AgentClient;
+    use russh::keys::agent::server::Agent;
+    use tokio::net::UnixListener;
+
+    use super::*;
+
+    #[derive(Clone)]
+    struct Approves;
+
+    impl Agent for Approves {}
+
+    /// An agent of the test's own holding `keys`, never the user's.
+    struct TestAgent {
+        socket: PathBuf,
+    }
+
+    impl Drop for TestAgent {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.socket);
+        }
+    }
+
+    async fn agent_with(keys: &[&PrivateKey]) -> TestAgent {
+        // Socket paths are limited to about a hundred characters.
+        let name = uuid::Uuid::new_v4().simple().to_string();
+        let socket = std::env::temp_dir().join(format!("ta-{}", &name[..12]));
+        let listener = UnixListener::bind(&socket).unwrap();
+        let connections = Box::pin(futures_util::stream::unfold(listener, |listener| async {
+            let stream = listener.accept().await.map(|(stream, _)| stream);
+            Some((stream, listener))
+        }));
+        tokio::spawn(russh::keys::agent::server::serve(connections, Approves));
+        let mut client = AgentClient::connect_uds(&socket).await.unwrap();
+        for key in keys {
+            client.add_identity(key, &[]).await.unwrap();
+        }
+        TestAgent { socket }
+    }
+
+    async fn sign_in(bastion: &Bastion, socket: Option<PathBuf>) -> Result<(), DbError> {
+        let mut profile = bastion.profile();
+        let ssh = profile.ssh.as_mut().unwrap();
+        ssh.method = SshMethod::Agent;
+        ssh.key_file = String::new();
+        let access = SshAccess {
+            agent: socket,
+            ..bastion.access("")
+        };
+        bastion.sign_in(profile, access).await
+    }
+
+    #[tokio::test]
+    async fn signs_in_with_the_key_the_server_accepts() {
+        // Arrange
+        let bastion = bastion().await;
+        bastion.record("", &bastion.host_key);
+        let agent = agent_with(&[&new_key(), &bastion.client_key]).await;
+
+        // Act
+        let result = sign_in(&bastion, Some(agent.socket.clone())).await;
+
+        // Assert
+        result.expect("is the compose database up?");
+    }
+
+    #[tokio::test]
+    async fn says_that_the_server_accepted_no_key_of_the_agent() {
+        // Arrange
+        let bastion = bastion().await;
+        bastion.record("", &bastion.host_key);
+        let agent = agent_with(&[&new_key()]).await;
+
+        // Act
+        let result = sign_in(&bastion, Some(agent.socket.clone())).await;
+
+        // Assert
+        assert_eq!(
+            result.unwrap_err().message,
+            "The SSH server did not accept any key from the SSH agent"
+        );
+    }
+
+    #[tokio::test]
+    async fn says_that_the_agent_has_no_keys() {
+        // Arrange
+        let bastion = bastion().await;
+        let agent = agent_with(&[]).await;
+
+        // Act
+        let result = sign_in(&bastion, Some(agent.socket.clone())).await;
+
+        // Assert
+        assert_eq!(result.unwrap_err().message, "The SSH agent has no keys");
+    }
+
+    #[tokio::test]
+    async fn says_that_no_agent_is_running() {
+        // Arrange
+        let bastion = bastion().await;
+
+        // Act
+        let result = sign_in(&bastion, None).await;
+
+        // Assert
+        assert_eq!(result.unwrap_err().message, "No SSH agent is running");
+    }
+
+    #[tokio::test]
+    async fn says_that_the_agent_cannot_be_reached() {
+        // Arrange
+        let bastion = bastion().await;
+
+        // Act
+        let result = sign_in(&bastion, Some(bastion.dir.join("nobody"))).await;
+
+        // Assert
+        assert_eq!(result.unwrap_err().message, "Could not reach the SSH agent");
+    }
 }

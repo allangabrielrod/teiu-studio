@@ -5,11 +5,15 @@ import { listen } from "@tauri-apps/api/event";
 export type SslMode = "off" | "prefer" | "require" | "verify-full";
 export type Environment = "development" | "staging" | "production";
 
+/** How to sign in to the SSH server. */
+export type SshMethod = "key" | "agent" | "password";
+
 export interface Ssh {
   host: string;
   port: number;
   user: string;
-  /** Path of the private key file. */
+  method: SshMethod;
+  /** Path of the private key file; empty unless the method is `key`. */
   keyFile: string;
 }
 
@@ -325,11 +329,13 @@ export function toDbError(error: unknown): DbError {
 
 export const api = {
   listConnections: () => invoke<Profile[]>("list_connections"),
-  testConnection: (profile: Profile, password: string | null, passphrase: string | null) =>
-    invoke<void>("test_connection", { profile, password, passphrase }),
+  testConnection: (profile: Profile, password: string | null, passphrase: string | null, sshPassword: string | null) =>
+    invoke<void>("test_connection", { profile, password, passphrase, sshPassword }),
   /** A `null` password or passphrase keeps the stored one. */
-  saveConnection: (profile: Profile, password: string | null, passphrase: string | null) =>
-    invoke<Profile>("save_connection", { profile, password, passphrase }),
+  saveConnection: (profile: Profile, password: string | null, passphrase: string | null, sshPassword: string | null) =>
+    invoke<Profile>("save_connection", { profile, password, passphrase, sshPassword }),
+  /** Opens a file dialog; `null` if it was dismissed. */
+  pickKeyFile: () => invoke<string | null>("pick_key_file"),
   trustHostKey: (hostKey: HostKey) => invoke<void>("trust_host_key", { hostKey }),
   duplicateConnection: (id: string) => invoke<Profile>("duplicate_connection", { id }),
   deleteConnection: (id: string) => invoke<void>("delete_connection", { id }),

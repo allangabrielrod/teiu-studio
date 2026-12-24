@@ -7,28 +7,43 @@
 //! The server's host key is checked against the app's own `known_hosts` and the
 //! user's. An unknown key is only recorded when the user confirms its
 //! fingerprint; a changed or revoked one is always refused.
+//!
+//! A host certificate is accepted in place of that confirmation when it is signed
+//! by an authority the user listed on a `@cert-authority` line of those files.
+//! It never replaces a recorded key: a host that has one must still present it.
 
 use std::borrow::Cow;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use russh::client::{self, Handle, Msg};
+use russh::keys::agent::AgentIdentity;
+use russh::keys::agent::client::{AgentClient, AgentStream};
+use russh::keys::ssh_key::certificate::CertType;
 use russh::keys::ssh_key::{HashAlg, PublicKey};
-use russh::keys::{Algorithm, PrivateKey, PrivateKeyWithHashAlg, PublicKeyOrCertificate};
-use russh::{ChannelOpenFailure, ChannelStream, Preferred};
+use russh::keys::{
+    Algorithm, Certificate, PrivateKey, PrivateKeyWithHashAlg, PublicKeyOrCertificate,
+};
+use russh::{AgentAuthError, ChannelOpenFailure, ChannelStream, Preferred};
 
-use crate::drivers::{DbError, ErrorKind, HostKey, Result, Ssh};
+use crate::drivers::{DbError, ErrorKind, HostKey, Result, Ssh, SshMethod};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 const KEEPALIVE: Duration = Duration::from_secs(30);
+/// An agent may wait for the user to approve the use of a key.
+const APPROVAL: Duration = Duration::from_secs(60);
 
 /// What is needed to open a tunnel and is not part of the profile.
 #[derive(Default)]
 pub struct SshAccess {
     /// Passphrase of the private key file; empty when it has none.
     pub passphrase: String,
+    /// Password of the SSH user, for password sign-in.
+    pub password: String,
+    /// Socket of the running `ssh-agent`, a named pipe on Windows.
+    pub agent: Option<PathBuf>,
     /// `known_hosts` files that are trusted.
     pub known_hosts: Vec<PathBuf>,
 }
@@ -60,6 +75,8 @@ enum Rejection {
         line: usize,
     },
     Revoked,
+    /// A certificate from a trusted authority that does not hold up.
+    Certificate(&'static str),
     /// The files could not be read, so nothing can be trusted.
     Unreadable(String),
 }
@@ -84,6 +101,7 @@ impl Rejection {
                 ),
             ),
             Self::Revoked => failed("The SSH server's host key is marked as revoked"),
+            Self::Certificate(reason) => failed(reason),
             Self::Unreadable(reason) => detailed("Could not read the known hosts file", reason),
         }
     }
@@ -171,6 +189,124 @@ fn verify(
     })
 }
 
+/// A `known_hosts` pattern, where `*` stands for any text and `?` for one
+/// character.
+fn glob(pattern: &[u8], name: &[u8]) -> bool {
+    match pattern.split_first() {
+        None => name.is_empty(),
+        Some((b'*', rest)) => (0..=name.len()).any(|skip| glob(rest, &name[skip..])),
+        Some((&first, rest)) => name
+            .split_first()
+            .is_some_and(|(&c, name)| (first == b'?' || first == c) && glob(rest, name)),
+    }
+}
+
+/// Whether a comma-separated pattern list names `host`. A `!` pattern that
+/// matches rules the host out.
+fn listed(host: &str, patterns: &str) -> bool {
+    let mut found = false;
+    for pattern in patterns.to_lowercase().split(',') {
+        match pattern.strip_prefix('!') {
+            Some(excluded) if glob(excluded.as_bytes(), host.as_bytes()) => return false,
+            Some(_) => {}
+            None => found |= glob(pattern.as_bytes(), host.as_bytes()),
+        }
+    }
+    found
+}
+
+/// The certificate authorities the user trusts for a host, from the
+/// `@cert-authority` lines of the files.
+fn authorities(host: &str, port: u16, files: &[PathBuf]) -> Vec<PublicKey> {
+    let name = if port == 22 {
+        host.to_owned()
+    } else {
+        format!("[{host}]:{port}")
+    };
+    files
+        .iter()
+        .filter_map(|f| fs::read_to_string(f).ok())
+        .flat_map(|text| {
+            text.lines()
+                .filter_map(|line| {
+                    let mut words = line.split_whitespace();
+                    if words.next()? != "@cert-authority" || !listed(&name, words.next()?) {
+                        return None;
+                    }
+                    let key = format!("{} {}", words.next()?, words.next()?);
+                    PublicKey::from_openssh(&key).ok()
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+/// What the library leaves to the caller: who signed the certificate, whether
+/// that signature is good, when it is valid and for which host.
+fn check_certificate(
+    certificate: &Certificate,
+    host: &str,
+    authority: &PublicKey,
+    now: u64,
+) -> std::result::Result<(), &'static str> {
+    const INVALID: &str = "The SSH server's host certificate is not valid";
+    // Signatures made with SHA-1 or DSA are too weak to vouch for a server.
+    let weak = matches!(
+        certificate.signature().algorithm(),
+        Algorithm::Dsa | Algorithm::Rsa { hash: None }
+    );
+    // No critical option is defined for hosts, and an unknown one means refusal.
+    if weak
+        || certificate.cert_type() != CertType::Host
+        || !certificate.critical_options().is_empty()
+    {
+        return Err(INVALID);
+    }
+    if now < certificate.valid_after() || now >= certificate.valid_before() {
+        return Err("The SSH server's host certificate has expired or is not valid yet");
+    }
+    certificate
+        .validate_at(now, [&authority.fingerprint(HashAlg::Sha256)])
+        .map_err(|_| INVALID)?;
+    // A certificate with no principals would be good for every host.
+    if !certificate.valid_principals().iter().any(|p| p == host) {
+        return Err("The SSH server's host certificate was not issued for this host name");
+    }
+    Ok(())
+}
+
+/// Like [`verify`] for the key inside a certificate, except that a trusted
+/// authority can vouch for a host that has no recorded key.
+fn verify_certificate(
+    host: &str,
+    port: u16,
+    certificate: &Certificate,
+    files: &[PathBuf],
+) -> std::result::Result<(), Rejection> {
+    let key = PublicKey::new(certificate.public_key().clone(), "");
+    let signer = PublicKey::new(certificate.signature_key().clone(), "");
+    if revoked(&signer, files) {
+        return Err(Rejection::Revoked);
+    }
+    match verify(host, port, &key, files) {
+        Err(Rejection::Unknown(offer)) => {
+            let trusted = authorities(host, port, files);
+            match trusted.iter().find(|a| a.key_data() == signer.key_data()) {
+                Some(authority) => {
+                    let now = SystemTime::now()
+                        .duration_since(UNIX_EPOCH)
+                        .map_or(u64::MAX, |d| d.as_secs());
+                    check_certificate(certificate, host, authority, now)
+                        .map_err(Rejection::Certificate)
+                }
+                // Signed by someone else: the key stands on its own.
+                None => Err(Rejection::Unknown(offer)),
+            }
+        }
+        verdict => verdict,
+    }
+}
+
 /// Records a key the user confirmed, unless the host already has another one.
 pub fn trust(host_key: &HostKey, file: &Path, files: &[PathBuf]) -> Result<()> {
     let host = normalize(&host_key.host)?;
@@ -200,11 +336,15 @@ impl client::Handler for Verifier {
         &mut self,
         presented: &PublicKeyOrCertificate,
     ) -> std::result::Result<bool, Self::Error> {
-        // Certificates are never asked for, so none is accepted.
-        let PublicKeyOrCertificate::PublicKey { key, .. } = presented else {
-            return Ok(false);
+        let verdict = match presented {
+            PublicKeyOrCertificate::PublicKey { key, .. } => {
+                verify(&self.host, self.port, key, &self.files)
+            }
+            PublicKeyOrCertificate::Certificate(certificate) => {
+                verify_certificate(&self.host, self.port, certificate, &self.files)
+            }
         };
-        Ok(match verify(&self.host, self.port, key, &self.files) {
+        Ok(match verdict {
             Ok(()) => true,
             Err(rejection) => {
                 if let Ok(mut slot) = self.rejection.lock() {
@@ -217,8 +357,10 @@ impl client::Handler for Verifier {
 }
 
 /// Asks for the recorded kinds of key first, so a server with several keys
-/// presents the one already trusted.
-fn preferred(known: &[(PathBuf, usize, PublicKey)]) -> Preferred {
+/// presents the one already trusted. A certificate is only asked for when the
+/// user listed an authority for a host with no recorded key: asking a recorded
+/// host could make it present another key than the one trusted.
+fn preferred(known: &[(PathBuf, usize, PublicKey)], has_authority: bool) -> Preferred {
     let mut preferred = Preferred::default();
     let mut algorithms: Vec<Algorithm> = preferred.key.to_vec();
     algorithms.sort_by_key(|offered| {
@@ -229,6 +371,14 @@ fn preferred(known: &[(PathBuf, usize, PublicKey)]) -> Preferred {
             ) || k.algorithm() == *offered
         })
     });
+    if has_authority && known.is_empty() {
+        preferred.host_key_certificates = algorithms
+            .iter()
+            .filter(|a| !matches!(a, Algorithm::Dsa | Algorithm::Rsa { hash: None }))
+            .cloned()
+            .collect::<Vec<_>>()
+            .into();
+    }
     preferred.key = Cow::Owned(algorithms);
     preferred
 }
@@ -253,20 +403,144 @@ fn load_key(path: &str, passphrase: &str) -> Result<PrivateKey> {
     })
 }
 
+/// Where `ssh-agent` listens on this computer, if anywhere.
+pub fn default_agent() -> Option<PathBuf> {
+    #[cfg(windows)]
+    return Some(PathBuf::from(r"\\.\pipe\openssh-ssh-agent"));
+    #[cfg(not(windows))]
+    std::env::var_os("SSH_AUTH_SOCK")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+}
+
+type Agent = AgentClient<Box<dyn AgentStream + Send + Unpin>>;
+
+/// What signs in to the server, made ready before connecting to it.
+enum Credential {
+    Key(Box<PrivateKey>),
+    Agent(Agent, Vec<AgentIdentity>),
+    Password(String),
+}
+
+async fn agent_at(socket: &Path) -> std::result::Result<Agent, russh::keys::Error> {
+    #[cfg(unix)]
+    return Ok(AgentClient::connect_uds(socket).await?.dynamic());
+    #[cfg(windows)]
+    return Ok(AgentClient::connect_named_pipe(socket).await?.dynamic());
+}
+
+async fn credential(ssh: &Ssh, access: &SshAccess) -> Result<Credential> {
+    match ssh.method {
+        SshMethod::Key => {
+            let key = load_key(&ssh.key_file, &access.passphrase)?;
+            Ok(Credential::Key(Box::new(key)))
+        }
+        SshMethod::Password if access.password.is_empty() => Err(failed("Enter the SSH password")),
+        SshMethod::Password => Ok(Credential::Password(access.password.clone())),
+        SshMethod::Agent => {
+            let socket = access
+                .agent
+                .as_deref()
+                .ok_or_else(|| failed("No SSH agent is running"))?;
+            let unreachable = |e| detailed("Could not reach the SSH agent", e);
+            let mut agent = agent_at(socket).await.map_err(unreachable)?;
+            let identities = agent.request_identities().await.map_err(unreachable)?;
+            if identities.is_empty() {
+                return Err(failed("The SSH agent has no keys"));
+            }
+            Ok(Credential::Agent(agent, identities))
+        }
+    }
+}
+
+fn lost(error: impl ToString) -> DbError {
+    detailed("Could not sign in to the SSH server", error)
+}
+
+async fn sign_in(handle: &mut Handle<Verifier>, user: &str, credential: Credential) -> Result<()> {
+    match credential {
+        Credential::Key(key) => {
+            let hash = handle.best_supported_rsa_hash().await.map_err(lost)?;
+            let key = PrivateKeyWithHashAlg::new(Arc::new(*key), hash.flatten());
+            let answer = handle
+                .authenticate_publickey(user, key)
+                .await
+                .map_err(lost)?;
+            if !answer.success() {
+                return Err(failed("The SSH server refused the user or key"));
+            }
+        }
+        Credential::Password(password) => {
+            let answer = handle
+                .authenticate_password(user, password)
+                .await
+                .map_err(lost)?;
+            if !answer.success() {
+                // Also what a server with password sign-in turned off answers.
+                return Err(failed("The SSH server refused the user or password"));
+            }
+        }
+        Credential::Agent(mut agent, identities) => {
+            let hash = handle
+                .best_supported_rsa_hash()
+                .await
+                .map_err(lost)?
+                .flatten();
+            // The first key the server accepts wins, as with OpenSSH.
+            for identity in identities {
+                let answer = match identity {
+                    AgentIdentity::PublicKey { key, .. } => {
+                        handle
+                            .authenticate_publickey_with(user, key, hash, &mut agent)
+                            .await
+                    }
+                    AgentIdentity::Certificate { certificate, .. } => {
+                        handle
+                            .authenticate_certificate_with(user, certificate, hash, &mut agent)
+                            .await
+                    }
+                };
+                match answer {
+                    Ok(answer) if answer.success() => return Ok(()),
+                    Ok(_) => {}
+                    // The agent would not sign with this key; try the next.
+                    Err(AgentAuthError::Key(_)) => {}
+                    Err(error) => return Err(lost(error)),
+                }
+            }
+            return Err(failed(
+                "The SSH server did not accept any key from the SSH agent",
+            ));
+        }
+    }
+    Ok(())
+}
+
 impl Tunnel {
     pub async fn open(ssh: &Ssh, access: &SshAccess) -> Result<Self> {
-        tokio::time::timeout(TIMEOUT, Self::authenticate(ssh, access))
+        let late = |_| failed("The SSH server did not answer in time");
+        let (mut handle, credential) = tokio::time::timeout(TIMEOUT, Self::reach(ssh, access))
             .await
-            .map_err(|_| failed("The SSH server did not answer in time"))?
+            .map_err(late)??;
+        let limit = match ssh.method {
+            SshMethod::Agent => APPROVAL,
+            SshMethod::Key | SshMethod::Password => TIMEOUT,
+        };
+        tokio::time::timeout(limit, sign_in(&mut handle, &ssh.user, credential))
+            .await
+            .map_err(late)??;
+        Ok(Self { handle })
     }
 
-    async fn authenticate(ssh: &Ssh, access: &SshAccess) -> Result<Self> {
+    /// Connects and checks the host key. Nothing secret is sent yet.
+    async fn reach(ssh: &Ssh, access: &SshAccess) -> Result<(Handle<Verifier>, Credential)> {
         let host = normalize(&ssh.host)?;
-        let key = load_key(&ssh.key_file, &access.passphrase)?;
+        let credential = credential(ssh, access).await?;
         let known =
             recorded(&host, ssh.port, &access.known_hosts).map_err(Rejection::into_error)?;
+        let has_authority = !authorities(&host, ssh.port, &access.known_hosts).is_empty();
         let mut config = client::Config::default();
-        config.preferred = preferred(&known);
+        config.preferred = preferred(&known, has_authority);
         config.keepalive_interval = Some(KEEPALIVE);
         let rejection = Arc::new(Mutex::new(None));
         let verifier = Verifier {
@@ -275,7 +549,7 @@ impl Tunnel {
             files: access.known_hosts.clone(),
             rejection: rejection.clone(),
         };
-        let mut handle = client::connect(Arc::new(config), (host.as_str(), ssh.port), verifier)
+        let handle = client::connect(Arc::new(config), (host.as_str(), ssh.port), verifier)
             .await
             .map_err(
                 |error| match rejection.lock().ok().and_then(|mut slot| slot.take()) {
@@ -283,17 +557,7 @@ impl Tunnel {
                     None => detailed("Could not connect to the SSH server", error),
                 },
             )?;
-        let lost = |e: russh::Error| detailed("Could not sign in to the SSH server", e);
-        let hash = handle.best_supported_rsa_hash().await.map_err(lost)?;
-        let key = PrivateKeyWithHashAlg::new(Arc::new(key), hash.flatten());
-        let answer = handle
-            .authenticate_publickey(&ssh.user, key)
-            .await
-            .map_err(lost)?;
-        if !answer.success() {
-            return Err(failed("The SSH server refused the user or key"));
-        }
-        Ok(Self { handle })
+        Ok((handle, credential))
     }
 
     /// A stream to `host:port` as the SSH server sees it.
@@ -318,5 +582,69 @@ impl Tunnel {
                 _ => detailed("The SSH tunnel is closed", error),
             })?;
         Ok(channel.into_stream())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pattern_list_names_a_host_that_a_wildcard_matches() {
+        // Act
+        let found = listed("db.example.com", "*.other.net,*.example.com");
+
+        // Assert
+        assert!(found);
+    }
+
+    #[test]
+    fn a_pattern_list_rules_out_a_negated_host() {
+        // Act
+        let found = listed("db.example.com", "*.example.com,!db.*");
+
+        // Assert
+        assert!(!found);
+    }
+
+    #[test]
+    fn a_pattern_list_does_not_name_a_host_no_pattern_matches() {
+        // Act
+        let found = listed("db.example.com.evil.net", "*.example.com");
+
+        // Assert
+        assert!(!found);
+    }
+
+    #[test]
+    fn asks_an_unknown_host_with_an_authority_for_a_certificate() {
+        // Act
+        let preferred = preferred(&[], true);
+
+        // Assert
+        assert!(!preferred.host_key_certificates.is_empty());
+    }
+
+    #[test]
+    fn asks_a_recorded_host_for_no_certificate() {
+        // Arrange
+        let key =
+            "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJdD7y3aLq454yWBdwLWbieU1ebz9/cu7/QEXn9OIeZJ";
+        let known = [(PathBuf::new(), 1, PublicKey::from_openssh(key).unwrap())];
+
+        // Act
+        let preferred = preferred(&known, true);
+
+        // Assert
+        assert!(preferred.host_key_certificates.is_empty());
+    }
+
+    #[test]
+    fn asks_for_no_certificate_without_an_authority() {
+        // Act
+        let preferred = preferred(&[], false);
+
+        // Assert
+        assert!(preferred.host_key_certificates.is_empty());
     }
 }

@@ -145,6 +145,14 @@ local port is opened. TLS still checks the certificate against the database's ho
 tunnel closes when the session is dropped. `pg_dump` and `pg_restore` cannot use these
 channels, so backup and restore refuse tunneled connections.
 
+The session signs in with a key file, `ssh-agent` or a password. Nothing secret is sent before
+the host key is accepted. The host is checked against the `known_hosts` files: a recorded key
+decides alone, and only for a host without one are certificates requested, if a
+`@cert-authority` line matches it. russh checks that the server holds the certified key and
+leaves the certificate itself (authority, signature, validity, principals, critical options)
+to `ssh.rs`. The key passphrase and the SSH password are separate entries of the password
+store, so one is never sent as the other.
+
 ## Adding an engine
 
 1. Implement `Session` in `src-tauri/src/drivers/`.
