@@ -15,7 +15,7 @@ const MARK: &str = "/* teiu:profiler */";
 
 /// The statement text to show: without passwords, which utility statements keep,
 /// and cut when very long.
-fn shown(query: &str) -> String {
+pub(super) fn shown(query: &str) -> String {
     let query = redact(query);
     match query.char_indices().nth(MAX_QUERY_CHARS) {
         Some((end, _)) => format!("{}…", &query[..end]),

@@ -125,6 +125,9 @@ export interface StatementStats {
 export type StatsSnapshot =
   | { status: "notInstalled" }
   | { status: "notLoaded" }
+  | { status: "performanceSchemaOff" }
+  | { status: "digestsOff" }
+  | { status: "noPrivilege" }
   | {
       status: "ready";
       statements: StatementStats[];

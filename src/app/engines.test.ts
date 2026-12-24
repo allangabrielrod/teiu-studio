@@ -75,6 +75,14 @@ describe("worksWith", () => {
     expect(works).toBe(true);
   });
 
+  it("lets MySQL use the profiler", () => {
+    // Act
+    const works = worksWith(mysql, "profiler");
+
+    // Assert
+    expect(works).toBe(true);
+  });
+
   it("lets MySQL use the history", () => {
     // Act
     const works = worksWith(mysql, "history");

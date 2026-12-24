@@ -22,7 +22,8 @@ services:
     # Small on purpose: tests need little, and it runs beside PostgreSQL.
     command:
       - mysqld
-      - --performance-schema=OFF
+      # The profiler reads its statement digests.
+      - --performance-schema=ON
       - --innodb-buffer-pool-size=64M
       - --innodb-redo-log-capacity=32M
       - --skip-log-bin

@@ -111,6 +111,9 @@ leaving out its own statements. The interface derives per-minute figures from th
 between two snapshots, and a recorded session is the difference between the ones taken at
 Record and at Stop.
 
+`mysql_profile.rs` does the same from `events_statements_summary_by_digest`, leaving out its own
+statements by an alias, since the server drops comments from a digest.
+
 ## Exporting
 
 `export_data` opens the save dialog itself, so the interface never chooses a path. Rows of a
@@ -229,6 +232,5 @@ row.
 3. Set `supported` for the engine in `src/app/engines.ts`, which holds its port, default database
    and SSL modes, and add its editor dialect in `SqlEditor.tsx`.
 4. Say which screens work with it (`allTools` and `worksWith` in `engines.ts`) and disable the
-   others: import, the formatter, the planner, the profiler and backup are written for
-   PostgreSQL.
+   others: import, the formatter, the planner and backup are written for PostgreSQL.
 5. Add tests against a real server in `dev/docker-compose.yml`.
