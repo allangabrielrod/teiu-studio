@@ -119,7 +119,7 @@ docker compose -f dev/docker-compose.yml up -d
 
 The same command also starts a MySQL with the same database, user and password, on port `53306`.
 
-It also starts a SQL Server 2022 on port `51433`, with the same database, user and password. Choose **Trust server certificate**, since its certificate is its own. The image exists for x86-64 only: on Apple Silicon it needs a Docker virtual machine with Rosetta (for example `colima start --vm-type vz --vz-rosetta`); it does not start under QEMU emulation.
+It also starts a SQL Server 2022 on port `51433`, with the same database, user and password. Choose **Trust server certificate**, since its certificate is its own. The image exists for x86-64 only and does not start under QEMU emulation, such as on a default Apple Silicon Docker setup. Rosetta emulation may run it; that has not been tried.
 
 ## First use
 
