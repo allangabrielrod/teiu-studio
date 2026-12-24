@@ -273,7 +273,7 @@ connection
 ```
 
 The server's own databases are left out, and Users lists the accounts the user may see. A table
-only opens in the tree: the table editor is not available.
+opens on its structure: the table editor is not available.
 
 **Database selector (Done, not in the design):** the top bar picks which database of the
 server the editor runs on. Switching opens a new session, clears the results and returns

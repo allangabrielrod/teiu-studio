@@ -15,6 +15,7 @@ use mysql_async::{Column, Conn, DriverError, OptsBuilder, Row, SslOpts, Value};
 use rustls::RootCertStore;
 use tokio::sync::{Mutex, watch};
 
+use super::mysql_structure;
 use super::postgres::{MAX_CELL_CHARS, ROWS_PER_EVENT, clip};
 use super::{
     Change, ColumnDefinition, ColumnType, DbError, Engine, ErrorKind, EventSink, Node, NodeRef,
@@ -51,7 +52,7 @@ mod code {
 }
 
 /// Turns a driver error into the app's error. None of them carries the password.
-fn db_error(error: mysql_async::Error) -> DbError {
+pub(super) fn db_error(error: mysql_async::Error) -> DbError {
     let mysql_async::Error::Server(server) = &error else {
         let mut message = error.to_string();
         let mut source = std::error::Error::source(&error);
@@ -484,7 +485,7 @@ async fn guarded(
     result.and(ended)
 }
 
-fn quote(name: &str) -> String {
+pub(super) fn quote(name: &str) -> String {
     format!("`{}`", name.replace('`', "``"))
 }
 
@@ -1026,25 +1027,33 @@ impl Session for MySqlSession {
         Err(unavailable())
     }
 
-    async fn table_structure(&self, _: &TableRef) -> Result<TableStructure> {
-        Err(unavailable())
+    async fn table_structure(&self, table: &TableRef) -> Result<TableStructure> {
+        mysql_structure::read(self, table).await
     }
 
     async fn schema_diagram(&self, _: &str, schema: &str) -> Result<SchemaDiagram> {
         mysql_diagram::read(self, schema).await
     }
 
-    fn add_column_statement(&self, _: &TableRef, _: &ColumnDefinition) -> Result<String> {
-        Err(unavailable())
+    fn add_column_statement(&self, table: &TableRef, column: &ColumnDefinition) -> Result<String> {
+        mysql_structure::add_column(table, column)
     }
 
     async fn add_column(
         &self,
-        _: &TableRef,
-        _: &ColumnDefinition,
-        _: ScriptSink<'_>,
+        table: &TableRef,
+        column: &ColumnDefinition,
+        sent: ScriptSink<'_>,
     ) -> Result<()> {
-        Err(unavailable())
+        if !self.writable() {
+            return Err(DbError::new(
+                ErrorKind::ReadOnly,
+                "This connection is read-only",
+            ));
+        }
+        let sql = mysql_structure::add_column(table, column)?;
+        let mut link = self.server.open(&self.server.profile.database).await?;
+        mysql_structure::run(&mut link.conn, &sql, sent).await
     }
 
     async fn read_table(
