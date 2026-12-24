@@ -76,6 +76,8 @@ const notShown = new Set([
   "Index scan on {table}{using}",
   "Index range scan on {table}{using}",
   "Index lookup on {table}{using}",
+  // Where the MySQL tools are looked for.
+  "Program Files/MySQL",
   // Shortcut keys.
   "Shift F",
 ]);

@@ -11,7 +11,7 @@ React (src/)  ──invoke──▶  commands.rs  ──▶  Session trait  ─�
                            mysql_script.rs ─▶ MySQL statements and what may run read-only
                            export.rs ──▶  CSV, JSON and SQL files
                            import.rs ◀──  CSV, JSON and SQL files
-                           backup.rs ──▶  pg_dump and pg_restore, backups.json
+                           backup.rs ──▶  pg_dump, pg_restore, mysqldump, mysql, backups.json
 ```
 
 The interface never talks to a database and never receives a stored password.
@@ -156,6 +156,13 @@ variables are removed, so they cannot redirect the connection.
 The tools connect on their own, not through the app's session, so `restore` checks that the
 session can write and that a replacement was confirmed.
 
+`backup/mysql.rs` does the same with `mysqldump` and `mysql`, which write and read plain SQL.
+The password goes in an option file of a folder only the user can enter, as MySQL's
+documentation advises over `MYSQL_PWD`; it is removed when the tool first answers, and what a
+killed run left is swept at startup. No other option file is read. The client runs in binary
+mode with `system` and its commands off, and `backup/mysql/check.rs` reads the whole file
+first, refusing what reaches another database. `cargo test` uses `dev/mysql-tools`.
+
 Schedules are kept in `backup_schedules.json`. The interface checks every minute whether one
 is due, since it knows the local time, and asks `run_scheduled_backup`, which opens a session
 of its own with the stored password. Retention happens in `backup/schedule.rs` and removes
@@ -187,7 +194,7 @@ that cancels a query, is a `direct-tcpip` channel handed to the driver as its so
 local port is opened. TLS still checks the certificate against the database's host name. The
 tunnel closes when the session is dropped.
 
-`pg_dump` and `pg_restore` open connections of their own, so backup and restore ask the
+The client tools open connections of their own, so backup and restore ask the
 session for a `Forward`: a listener on a random port of 127.0.0.1 that carries each connection
 over a channel of the session's SSH connection, with the host key and sign-in already checked.
 It is created just before the tool starts and dropped, with its connections, after the tool

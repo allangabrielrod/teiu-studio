@@ -32,6 +32,7 @@ impl BackupState {
     }
 
     pub fn new(backups: Backups) -> Self {
+        backup::sweep_private_files();
         Self {
             backups,
             running: Default::default(),
@@ -102,7 +103,7 @@ pub async fn run_scheduled_backup(
         &state.backups,
         &profile,
         login,
-        &backup::system_dirs(),
+        &backup::system_dirs(profile.engine),
         cancel,
     )
     .await;
@@ -131,8 +132,10 @@ pub async fn choose_backup_folder(
 /// Fails when this computer lacks tools that work with the connection's server.
 #[tauri::command]
 pub async fn check_backup_tools(state: State<'_, AppState>, id: String) -> Result<()> {
-    let server = state.session(&id).await?.server_version().await?;
-    backup::check_tools(server, &backup::system_dirs())
+    let session = state.session(&id).await?;
+    let server = session.server_version().await?;
+    let engine = session.engine();
+    backup::check_tools(engine, server, &backup::system_dirs(engine))
 }
 
 #[tauri::command]
@@ -158,7 +161,7 @@ pub async fn back_up(
         scheduled: false,
     };
     let cancel = state.start().await?;
-    let dirs = backup::system_dirs();
+    let dirs = backup::system_dirs(profile.engine);
     let result = backup::back_up(&state.backups, session.as_ref(), job, &dirs, cancel).await;
     state.finish().await;
     result
@@ -181,7 +184,7 @@ pub async fn choose_restore_file(
     let (chosen, choice) = oneshot::channel();
     app.dialog()
         .file()
-        .add_filter("Backup", &["dump", "age", "backup"])
+        .add_filter("Backup", &["dump", "age", "backup", "sql", "gz"])
         .pick_file(move |path| {
             let _ = chosen.send(path);
         });
@@ -243,7 +246,13 @@ pub async fn restore_backup(
         target: &target,
     };
     let cancel = state.start().await?;
-    let result = backup::restore(session.as_ref(), job, &backup::system_dirs(), cancel).await;
+    let result = backup::restore(
+        session.as_ref(),
+        job,
+        &backup::system_dirs(profile.engine),
+        cancel,
+    )
+    .await;
     state.finish().await;
     result
 }

@@ -27,6 +27,9 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [ ] The import file dialog, file drop, and cancelling from the native window
 - [ ] Backup and restore in the native window: folder and file dialogs, and finding the client
   tools when the app is opened from the Finder
+- [ ] MySQL backup and restore with client tools installed on the computer (macOS, Windows,
+  Linux): the tests use those of the sample database's container
+- [ ] MySQL backup with `Verify identity` against a certificate the system trusts
 - [ ] A scheduled backup firing in the native window, with the password read from the system
   store while the app is in the background
 - [ ] Native window on macOS, including the position of the window buttons

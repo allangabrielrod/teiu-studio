@@ -621,6 +621,18 @@ impl MySqlSession {
         Ok(())
     }
 
+    /// Runs a statement about a whole database, on a connection of its own.
+    async fn on_server(&self, sql: &str) -> Result<()> {
+        if !self.writable.load(Ordering::SeqCst) {
+            return Err(DbError::new(
+                ErrorKind::ReadOnly,
+                "This connection is read-only",
+            ));
+        }
+        let mut link = self.server.open("").await?;
+        link.conn.query_drop(sql).await.map_err(db_error)
+    }
+
     pub async fn connect_with(profile: Profile, password: String, ssh: &SshAccess) -> Result<Self> {
         let tunnel = match &profile.ssh {
             Some(settings) => Some(Tunnel::open(settings, ssh).await?),
@@ -1238,17 +1250,24 @@ impl Session for MySqlSession {
         self.writable.load(Ordering::SeqCst)
     }
 
-    /// Only for PostgreSQL's client tools.
     async fn forward(&self) -> Result<Option<Forward>> {
-        Err(unavailable())
+        match &self.server.tunnel {
+            Some(tunnel) => tunnel
+                .forward(&self.server.profile.host, self.server.profile.port)
+                .await
+                .map(Some),
+            None => Ok(None),
+        }
     }
 
-    async fn create_database(&self, _: &str) -> Result<()> {
-        Err(unavailable())
+    async fn create_database(&self, name: &str) -> Result<()> {
+        self.on_server(&format!("CREATE DATABASE {}", quote(name)))
+            .await
     }
 
-    async fn drop_database(&self, _: &str) -> Result<()> {
-        Err(unavailable())
+    async fn drop_database(&self, name: &str) -> Result<()> {
+        self.on_server(&format!("DROP DATABASE {}", quote(name)))
+            .await
     }
 }
 

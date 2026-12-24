@@ -163,7 +163,7 @@ function Attention() {
       {verified && (
         <Item
           color="--accent"
-          title={t("{0} backup verified", verified.database)}
+          title={t(engineOf(connections.find((c) => c.id === verified.connectionId)).id === "mysql" ? "{0} backup saved and read back" : "{0} backup verified", verified.database)}
           detail={[name(verified.connectionId), when(language, verified.createdAt), verified.size !== null && fileSize(verified.size)].filter(Boolean).join(" · ")}
           action={t("Open")}
           onAction={() => void openBackups(verified.connectionId)}
