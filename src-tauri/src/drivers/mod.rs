@@ -13,6 +13,8 @@ mod postgres_edit;
 mod postgres_profile;
 mod postgres_structure;
 pub mod sqlserver;
+mod sqlserver_edit;
+mod sqlserver_structure;
 mod sqlserver_value;
 
 use std::sync::Arc;

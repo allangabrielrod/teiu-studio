@@ -28,6 +28,8 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{mpsc, watch};
 
+mod sqlserver_server;
+
 /// Resolved only by the SSH server, as a database behind a bastion would be.
 const DATABASE_HOST: &str = "db.internal";
 
@@ -1641,6 +1643,9 @@ async fn a_mysql_connection_goes_through_the_tunnel_with_its_encryption() {
 
 #[tokio::test]
 async fn a_sql_server_connection_goes_through_the_tunnel_with_its_encryption() {
+    if !sqlserver_server::available() {
+        return;
+    }
     // Arrange
     let bastion = bastion_to(51433).await;
     let profile = Profile {

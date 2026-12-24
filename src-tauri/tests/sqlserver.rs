@@ -10,6 +10,8 @@ use teiu_studio_lib::drivers::{
 };
 use tokio::sync::watch;
 
+mod sqlserver_server;
+
 fn profile() -> Profile {
     Profile {
         id: "s".into(),
@@ -100,6 +102,9 @@ impl Scratch {
 
 #[tokio::test]
 async fn connects_and_reads_rows() {
+    if !sqlserver_server::available() {
+        return;
+    }
     // Arrange
     let session = writable().await;
 
@@ -122,6 +127,9 @@ async fn connects_and_reads_rows() {
 
 #[tokio::test]
 async fn refuses_a_wrong_password_with_a_hint() {
+    if !sqlserver_server::available() {
+        return;
+    }
     // Act
     let result = SqlServerSession::connect(profile(), "wrong".into()).await;
 
@@ -137,6 +145,9 @@ async fn refuses_a_wrong_password_with_a_hint() {
 
 #[tokio::test]
 async fn refuses_a_certificate_it_cannot_check() {
+    if !sqlserver_server::available() {
+        return;
+    }
     // Act
     let result = open(Profile {
         ssl: SslMode::Require,
@@ -150,6 +161,9 @@ async fn refuses_a_certificate_it_cannot_check() {
 
 #[tokio::test]
 async fn connects_with_optional_encryption() {
+    if !sqlserver_server::available() {
+        return;
+    }
     // Act
     let result = open(Profile {
         ssl: SslMode::Off,
@@ -163,6 +177,9 @@ async fn connects_with_optional_encryption() {
 
 #[tokio::test]
 async fn writes_values_as_the_server_does() {
+    if !sqlserver_server::available() {
+        return;
+    }
     // Arrange
     let session = writable().await;
     let expressions = [
@@ -220,6 +237,9 @@ async fn writes_values_as_the_server_does() {
 
 #[tokio::test]
 async fn sends_at_most_the_row_limit() {
+    if !sqlserver_server::available() {
+        return;
+    }
     // Arrange
     let session = writable().await;
 
@@ -241,6 +261,9 @@ async fn sends_at_most_the_row_limit() {
 
 #[tokio::test]
 async fn returns_every_result_set_of_a_batch() {
+    if !sqlserver_server::available() {
+        return;
+    }
     // Arrange
     let session = writable().await;
 
@@ -253,6 +276,9 @@ async fn returns_every_result_set_of_a_batch() {
 
 #[tokio::test]
 async fn runs_each_batch_the_number_of_times_after_go() {
+    if !sqlserver_server::available() {
+        return;
+    }
     // Arrange
     let scratch = Scratch::new().await;
     let sql = format!("INSERT INTO {} VALUES (2)\nGO 3", scratch.name);
@@ -268,6 +294,9 @@ async fn runs_each_batch_the_number_of_times_after_go() {
 
 #[tokio::test]
 async fn gives_the_line_of_an_error_in_a_later_batch() {
+    if !sqlserver_server::available() {
+        return;
+    }
     // Arrange
     let session = writable().await;
 
@@ -280,6 +309,9 @@ async fn gives_the_line_of_an_error_in_a_later_batch() {
 
 #[tokio::test]
 async fn runs_the_next_script_after_an_error() {
+    if !sqlserver_server::available() {
+        return;
+    }
     // Arrange
     let session = writable().await;
     failure(&session, "SELECT 1/0 SELECT 2").await;
@@ -293,6 +325,9 @@ async fn runs_the_next_script_after_an_error() {
 
 #[tokio::test]
 async fn keeps_a_transaction_between_runs() {
+    if !sqlserver_server::available() {
+        return;
+    }
     // Arrange
     let session = writable().await;
     events(&session, "BEGIN TRANSACTION", 10).await.unwrap();
@@ -306,6 +341,9 @@ async fn keeps_a_transaction_between_runs() {
 
 #[tokio::test]
 async fn stops_a_running_query_on_cancel() {
+    if !sqlserver_server::available() {
+        return;
+    }
     // Arrange
     let session = Arc::new(writable().await);
     let running = Arc::clone(&session);
@@ -325,6 +363,9 @@ async fn stops_a_running_query_on_cancel() {
 
 #[tokio::test]
 async fn runs_the_next_script_after_a_cancel() {
+    if !sqlserver_server::available() {
+        return;
+    }
     // Arrange
     let session = Arc::new(writable().await);
     let running = Arc::clone(&session);
@@ -342,6 +383,9 @@ async fn runs_the_next_script_after_a_cancel() {
 
 #[tokio::test]
 async fn stops_a_query_at_the_timeout() {
+    if !sqlserver_server::available() {
+        return;
+    }
     // Arrange
     let session = writable().await;
     session.set_query_timeout(Some(1)).await.unwrap();
@@ -390,6 +434,9 @@ const BREAKOUTS: &[&str] = &[
 
 #[tokio::test]
 async fn refuses_every_way_out_of_a_read_only_connection() {
+    if !sqlserver_server::available() {
+        return;
+    }
     // Arrange
     let scratch = Scratch::new().await;
     let session = read_only().await;
@@ -416,6 +463,9 @@ async fn refuses_every_way_out_of_a_read_only_connection() {
 
 #[tokio::test]
 async fn refuses_a_sequence_number_on_a_read_only_connection() {
+    if !sqlserver_server::available() {
+        return;
+    }
     // Arrange
     let session = read_only().await;
 
@@ -428,6 +478,9 @@ async fn refuses_a_sequence_number_on_a_read_only_connection() {
 
 #[tokio::test]
 async fn runs_a_read_only_batch_inside_a_transaction() {
+    if !sqlserver_server::available() {
+        return;
+    }
     // Arrange
     let session = read_only().await;
     events(&session, "SELECT 1", 10).await.unwrap();
@@ -441,6 +494,9 @@ async fn runs_a_read_only_batch_inside_a_transaction() {
 
 #[tokio::test]
 async fn closes_the_transaction_of_a_read_only_batch() {
+    if !sqlserver_server::available() {
+        return;
+    }
     // Arrange
     let scratch = Scratch::new().await;
     let session = read_only().await;
@@ -458,6 +514,9 @@ async fn closes_the_transaction_of_a_read_only_batch() {
 
 #[tokio::test]
 async fn opens_a_production_connection_read_only() {
+    if !sqlserver_server::available() {
+        return;
+    }
     // Arrange
     let session = open(Profile {
         environment: Environment::Production,
@@ -475,6 +534,9 @@ async fn opens_a_production_connection_read_only() {
 
 #[tokio::test]
 async fn writes_once_writing_is_enabled() {
+    if !sqlserver_server::available() {
+        return;
+    }
     // Arrange
     let scratch = Scratch::new().await;
     let session = open(Profile {
@@ -496,6 +558,9 @@ async fn writes_once_writing_is_enabled() {
 
 #[tokio::test]
 async fn keeps_writing_enabled_while_a_transaction_is_open() {
+    if !sqlserver_server::available() {
+        return;
+    }
     // Arrange
     let session = writable().await;
     events(&session, "BEGIN TRANSACTION", 10).await.unwrap();
@@ -509,6 +574,9 @@ async fn keeps_writing_enabled_while_a_transaction_is_open() {
 
 #[tokio::test]
 async fn refuses_to_enable_writing_on_a_read_only_profile() {
+    if !sqlserver_server::available() {
+        return;
+    }
     // Arrange
     let session = read_only().await;
 
@@ -537,6 +605,9 @@ async fn labels(session: &SqlServerSession, kind: &str, name: Option<&str>) -> V
 
 #[tokio::test]
 async fn lists_the_tables_of_a_schema() {
+    if !sqlserver_server::available() {
+        return;
+    }
     // Arrange
     let session = writable().await;
 
@@ -549,6 +620,9 @@ async fn lists_the_tables_of_a_schema() {
 
 #[tokio::test]
 async fn lists_the_columns_of_a_table_with_their_types() {
+    if !sqlserver_server::available() {
+        return;
+    }
     // Arrange
     let session = writable().await;
 
@@ -564,6 +638,9 @@ async fn lists_the_columns_of_a_table_with_their_types() {
 
 #[tokio::test]
 async fn lists_procedures_with_their_parameters() {
+    if !sqlserver_server::available() {
+        return;
+    }
     // Arrange
     let session = writable().await;
 
@@ -576,6 +653,9 @@ async fn lists_procedures_with_their_parameters() {
 
 #[tokio::test]
 async fn opens_every_folder_of_the_tree() {
+    if !sqlserver_server::available() {
+        return;
+    }
     // Arrange
     let session = writable().await;
     let folders = [
@@ -622,6 +702,9 @@ async fn opens_every_folder_of_the_tree() {
 
 #[tokio::test]
 async fn suggests_the_columns_of_tables_and_views() {
+    if !sqlserver_server::available() {
+        return;
+    }
     // Arrange
     let session = writable().await;
 
@@ -635,6 +718,9 @@ async fn suggests_the_columns_of_tables_and_views() {
 
 #[tokio::test]
 async fn estimates_the_rows_of_a_table() {
+    if !sqlserver_server::available() {
+        return;
+    }
     // Arrange
     let session = writable().await;
 
@@ -647,6 +733,9 @@ async fn estimates_the_rows_of_a_table() {
 
 #[tokio::test]
 async fn reads_a_whole_table_for_an_export() {
+    if !sqlserver_server::available() {
+        return;
+    }
     // Arrange
     let session = writable().await;
     let (_keep, cancel) = watch::channel(false);
