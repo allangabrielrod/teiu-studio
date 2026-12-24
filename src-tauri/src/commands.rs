@@ -436,6 +436,21 @@ pub fn create_folder(saved: State<'_, SavedQueries>, name: String) -> Result<()>
 }
 
 #[tauri::command]
+pub fn delete_saved(saved: State<'_, SavedQueries>, id: String) -> Result<()> {
+    saved.delete(&id)
+}
+
+#[tauri::command]
+pub fn rename_folder(saved: State<'_, SavedQueries>, from: String, to: String) -> Result<()> {
+    saved.rename_folder(&from, &to)
+}
+
+#[tauri::command]
+pub fn delete_folder(saved: State<'_, SavedQueries>, name: String) -> Result<()> {
+    saved.delete_folder(&name)
+}
+
+#[tauri::command]
 pub fn mark_saved_run(saved: State<'_, SavedQueries>, id: String) -> Result<()> {
     let at = SystemTime::now()
         .duration_since(UNIX_EPOCH)

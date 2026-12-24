@@ -93,6 +93,13 @@ interface State {
   setFavorite(query: SavedQuery, favorite: boolean): Promise<void>;
   /** Tells whether the folder was stored. */
   createFolder(name: string): Promise<boolean>;
+  /** Also renames the tabs of the query. Tells whether it was stored. */
+  renameSaved(query: SavedQuery, name: string): Promise<boolean>;
+  /** Its tabs keep their text, linked to no saved query. */
+  deleteSaved(id: string): Promise<void>;
+  /** Tells whether the folder was renamed. */
+  renameFolder(from: string, to: string): Promise<boolean>;
+  deleteFolder(name: string): Promise<void>;
   closeTab(id: number): void;
   pickTab(id: number): void;
   setSql(tabId: number, sql: string): void;
@@ -394,6 +401,45 @@ export const useApp = create<State>()((set, get) => {
       } catch (error) {
         report(error);
         return false;
+      }
+    },
+    async renameSaved(query, name) {
+      try {
+        const stored = await api.saveQuery({ ...query, name });
+        set((s) => ({ tabs: s.tabs.map((t) => (t.savedId === stored.id ? { ...t, label: stored.name } : t)) }));
+        savedChanged();
+        return true;
+      } catch (error) {
+        report(error);
+        return false;
+      }
+    },
+    async deleteSaved(id) {
+      try {
+        await api.deleteSaved(id);
+        // Saving such a tab again asks for a name, as for a new query.
+        set((s) => ({ tabs: s.tabs.map((t) => (t.savedId === id ? { ...t, savedId: undefined } : t)) }));
+        savedChanged();
+      } catch (error) {
+        report(error);
+      }
+    },
+    async renameFolder(from, to) {
+      try {
+        await api.renameFolder(from, to);
+        savedChanged();
+        return true;
+      } catch (error) {
+        report(error);
+        return false;
+      }
+    },
+    async deleteFolder(name) {
+      try {
+        await api.deleteFolder(name);
+        savedChanged();
+      } catch (error) {
+        report(error);
       }
     },
     closeTab(id) {

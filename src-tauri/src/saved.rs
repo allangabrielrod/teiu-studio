@@ -107,6 +107,60 @@ impl SavedQueries {
         json_file::write(&self.folders, &folders)
     }
 
+    /// An id that is not there changes nothing.
+    pub fn delete(&self, id: &str) -> Result<()> {
+        let _guard = self.locked();
+        let mut queries: Vec<SavedQuery> = json_file::read(&self.queries)?;
+        queries.retain(|q| q.id != id);
+        json_file::write(&self.queries, &queries)
+    }
+
+    /// Takes the folder's queries with it. A name already in use is refused, so two
+    /// folders are never merged by accident.
+    pub fn rename_folder(&self, from: &str, to: &str) -> Result<()> {
+        let to = to.trim();
+        if to.is_empty() {
+            return Err(DbError::new(ErrorKind::Other, "Give the folder a name"));
+        }
+        if to == from {
+            return Ok(());
+        }
+        let _guard = self.locked();
+        let mut folders: Vec<String> = json_file::read(&self.folders)?;
+        if folders.iter().any(|f| f == to) {
+            return Err(DbError::new(
+                ErrorKind::Other,
+                "A folder with this name already exists",
+            ));
+        }
+        let Some(folder) = folders.iter_mut().find(|f| *f == from) else {
+            return Ok(());
+        };
+        *folder = to.to_owned();
+        // The new name is listed before any query points at it, and the old one stays
+        // until none does, so a failure in between never leaves a query in no list.
+        self.add_folder(to)?;
+        self.move_queries(from, to)?;
+        json_file::write(&self.folders, &folders)
+    }
+
+    /// The folder's queries are kept, in no folder.
+    pub fn delete_folder(&self, name: &str) -> Result<()> {
+        let _guard = self.locked();
+        self.move_queries(name, "")?;
+        let mut folders: Vec<String> = json_file::read(&self.folders)?;
+        folders.retain(|f| f != name);
+        json_file::write(&self.folders, &folders)
+    }
+
+    fn move_queries(&self, from: &str, to: &str) -> Result<()> {
+        let mut queries: Vec<SavedQuery> = json_file::read(&self.queries)?;
+        for query in queries.iter_mut().filter(|q| q.folder == from) {
+            query.folder = to.to_owned();
+        }
+        json_file::write(&self.queries, &queries)
+    }
+
     pub fn mark_run(&self, id: &str, at: u64) -> Result<()> {
         let _guard = self.locked();
         let mut queries: Vec<SavedQuery> = json_file::read(&self.queries)?;
@@ -278,5 +332,127 @@ mod tests {
 
         // Assert
         assert_eq!(saved.list().unwrap().queries[0].last_run_at, Some(7));
+    }
+
+    fn filed(folder: &str) -> SavedQuery {
+        SavedQuery {
+            folder: folder.into(),
+            ..query("SELECT 1")
+        }
+    }
+
+    #[test]
+    fn deletes_only_the_chosen_query() {
+        // Arrange
+        let temp = Temp::new();
+        let saved = temp.saved();
+        let gone = saved.save(query("SELECT 1")).unwrap();
+        let kept = saved.save(query("SELECT 2")).unwrap();
+
+        // Act
+        saved.delete(&gone.id).unwrap();
+
+        // Assert
+        let ids: Vec<_> = saved
+            .list()
+            .unwrap()
+            .queries
+            .into_iter()
+            .map(|q| q.id)
+            .collect();
+        assert_eq!(ids, [kept.id]);
+    }
+
+    #[test]
+    fn renames_a_folder_in_place() {
+        // Arrange
+        let temp = Temp::new();
+        let saved = temp.saved();
+        saved.create_folder("Reports").unwrap();
+        saved.create_folder("Maintenance").unwrap();
+
+        // Act
+        saved.rename_folder("Reports", " Finance ").unwrap();
+
+        // Assert
+        assert_eq!(saved.list().unwrap().folders, ["Finance", "Maintenance"]);
+    }
+
+    #[test]
+    fn moves_the_queries_of_a_renamed_folder() {
+        // Arrange
+        let temp = Temp::new();
+        let saved = temp.saved();
+        saved.save(filed("Reports")).unwrap();
+
+        // Act
+        saved.rename_folder("Reports", "Finance").unwrap();
+
+        // Assert
+        assert_eq!(saved.list().unwrap().queries[0].folder, "Finance");
+    }
+
+    #[test]
+    fn refuses_to_rename_a_folder_to_one_that_exists() {
+        // Arrange
+        let temp = Temp::new();
+        let saved = temp.saved();
+        saved.create_folder("Reports").unwrap();
+        saved.create_folder("Finance").unwrap();
+
+        // Act
+        let result = saved.rename_folder("Reports", "Finance");
+
+        // Assert
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn refuses_a_folder_without_a_name() {
+        // Arrange
+        let temp = Temp::new();
+        let saved = temp.saved();
+        saved.create_folder("Reports").unwrap();
+
+        // Act
+        let result = saved.rename_folder("Reports", "  ");
+
+        // Assert
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn removes_a_deleted_folder() {
+        // Arrange
+        let temp = Temp::new();
+        let saved = temp.saved();
+        saved.create_folder("Reports").unwrap();
+
+        // Act
+        saved.delete_folder("Reports").unwrap();
+
+        // Assert
+        assert!(saved.list().unwrap().folders.is_empty());
+    }
+
+    #[test]
+    fn keeps_the_queries_of_a_deleted_folder_in_no_folder() {
+        // Arrange
+        let temp = Temp::new();
+        let saved = temp.saved();
+        saved.save(filed("Reports")).unwrap();
+
+        // Act
+        saved.delete_folder("Reports").unwrap();
+
+        // Assert
+        let folders: Vec<_> = saved
+            .list()
+            .unwrap()
+            .queries
+            .into_iter()
+            .map(|q| q.folder)
+            .collect();
+        assert_eq!(folders, [""]);
     }
 }
