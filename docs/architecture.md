@@ -219,6 +219,6 @@ database's host name. The driver is told not to move to the server's local socke
 3. Set `supported` for the engine in `src/app/engines.ts`, which holds its port, default database
    and SSL modes, and add its editor dialect in `SqlEditor.tsx`.
 4. Say which screens work with it (`allTools` and `worksWith` in `engines.ts`) and disable the
-   others: SQL inserts, import, the formatter, the planner, the table editor, the diagram, the
+   others: SQL inserts, import, the formatter, the planner, the table editor, the
    profiler and backup are written for PostgreSQL.
 5. Add tests against a real server in `dev/docker-compose.yml`.
