@@ -13,7 +13,7 @@ export interface EngineInfo {
   supported: boolean;
   /**
    * Whether what is written for PostgreSQL works with it: the planner, the profiler, the
-   * diagram, backups, the table editor, import, SQL inserts and the formatter.
+   * diagram, backups, the table editor, import and the formatter.
    */
   allTools: boolean;
 }

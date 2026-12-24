@@ -177,6 +177,8 @@ export const extra: Record<string, [string, string, string]> = {
   "Exported {0} rows to {1}": ["{0} linhas exportadas para {1}", "{0} filas exportadas a {1}", "已将 {0} 行导出到 {1}"],
   "Export cancelled": ["Exportação cancelada", "Exportación cancelada", "导出已取消"],
   "An export is already running": ["Já existe uma exportação em andamento", "Ya hay una exportación en curso", "已有导出正在进行"],
+  "A binary value of this result was cut. To export it whole, choose the table as the source": ["Um valor binário deste resultado foi cortado. Para exportá-lo inteiro, escolha a tabela como origem", "Un valor binario de este resultado se cortó. Para exportarlo entero, elige la tabla como origen", "此结果中的某个二进制值已被截断。要完整导出，请将表选为来源"],
+  "Include column names to export a table with generated or invisible columns": ["Inclua os nomes das colunas para exportar uma tabela com colunas geradas ou invisíveis", "Incluye los nombres de las columnas para exportar una tabla con columnas generadas o invisibles", "要导出含生成列或不可见列的表，请包含列名"],
   "SQL inserts need columns with different names": ["Inserts SQL precisam de colunas com nomes diferentes", "Los inserts SQL necesitan columnas con nombres distintos", "SQL 插入语句要求列名各不相同"],
   "Check the user and the password.": ["Verifique o usuário e a senha.", "Comprueba el usuario y la contraseña.", "请检查用户名和密码。"],
   "Check the user, the SSL mode, and that the server accepts connections from this computer.": ["Verifique o usuário, o modo SSL e se o servidor aceita conexões deste computador.", "Comprueba el usuario, el modo SSL y que el servidor acepte conexiones desde este equipo.", "请检查用户名、SSL 模式，以及服务器是否接受来自本机的连接。"],

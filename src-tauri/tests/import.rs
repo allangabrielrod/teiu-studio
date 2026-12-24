@@ -365,6 +365,7 @@ async fn exported(table: &Table, format: Format) -> String {
         format,
         column_names: true,
         guard_formulas: false,
+        engine: Default::default(),
     };
     let session: Arc<dyn Session> = table.session.clone();
     export(&path, source, options, Some(session), not_cancelled())

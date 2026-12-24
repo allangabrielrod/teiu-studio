@@ -118,6 +118,9 @@ query result come from the interface. A table is read by `read_table` on a sessi
 own, inside `BEGIN READ ONLY`. The file is written under a temporary name and renamed when
 complete.
 
+SQL inserts of a MySQL table come from `read_table_for_inserts`, which also says which columns
+are binary; for a query result the interface learns that from the run and sends it back.
+
 `export_diagram` does the same for the ER diagram: the interface draws the PNG on a canvas and
 sends its bytes, and Rust asks where to write them.
 
@@ -219,6 +222,6 @@ database's host name. The driver is told not to move to the server's local socke
 3. Set `supported` for the engine in `src/app/engines.ts`, which holds its port, default database
    and SSL modes, and add its editor dialect in `SqlEditor.tsx`.
 4. Say which screens work with it (`allTools` and `worksWith` in `engines.ts`) and disable the
-   others: SQL inserts, import, the formatter, the planner, the table editor, the diagram, the
+   others: import, the formatter, the planner, the table editor, the diagram, the
    profiler and backup are written for PostgreSQL.
 5. Add tests against a real server in `dev/docker-compose.yml`.

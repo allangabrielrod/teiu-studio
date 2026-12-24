@@ -61,6 +61,7 @@ export type Cell = string | null;
 
 export type QueryEvent =
   | { type: "columns"; names: string[] }
+  | { type: "binaryColumns"; columns: number[] }
   | { type: "rows"; rows: Cell[][] }
   | { type: "statementEnd"; affected: number; truncated: boolean; clipped: boolean };
 
@@ -74,7 +75,7 @@ export interface ExportOptions {
 }
 
 export type ExportSource =
-  | { kind: "results"; name: string; columns: string[]; rows: Cell[][] }
+  | { kind: "results"; name: string; columns: string[]; rows: Cell[][]; binary: number[] }
   | { kind: "table"; schema: string; table: string };
 
 export interface Exported {

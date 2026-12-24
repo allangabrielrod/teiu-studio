@@ -74,7 +74,8 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [x] MySQL: connection, object browser, editor, safety (#26)
 - [ ] MySQL: query planner, profiler and ER diagram
 - [ ] MySQL: table editor and structure
-- [ ] MySQL: import, SQL inserts in export, and backup and restore
+- [x] MySQL: SQL inserts in export (#118)
+- [ ] MySQL: import, and backup and restore
 - [ ] MySQL: formatter
 - [ ] SQL Server (check the state of the Rust drivers first)
 - [ ] Oracle (check the state of the Rust drivers first)
