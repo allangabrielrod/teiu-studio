@@ -1,19 +1,20 @@
 import { useMemo, useState } from "react";
 import { useActive, useApp, useT, type Explain } from "../../app/store";
 import { ConfirmDialog } from "../results/ConfirmDialog";
-import { Failure, Waiting } from "../results/ResultsPanel";
+import { Failure, Running, Waiting } from "../results/ResultsPanel";
 import { parsePlan, suggestIndex } from "./plan";
 
 export function PlanScreen() {
   const t = useT();
   const active = useActive();
+  const language = useApp((s) => s.language);
   const { tabs, tabId, selection, connected, connecting, show, open, explain, declineExplain } = useApp();
   const stored = useApp((s) => s.plans[s.tabId]);
   const tab = tabs.find((x) => x.id === tabId)!;
   const sql = selection || tab.sql;
   // A plan of another query or connection is not this query's plan.
   const plan = stored && stored.connectionId === active?.id && stored.sql === sql ? stored : undefined;
-  const parsed = useMemo(() => (plan?.status === "done" ? parsePlan(plan.plan) : null), [plan]);
+  const parsed = useMemo(() => (plan?.status === "done" ? parsePlan(plan.plan, t) : null), [plan, language]);
   const isConnected = !!(active && connected[active.id]);
 
   return (
@@ -57,13 +58,7 @@ export function PlanScreen() {
 function Pending({ plan, sql }: { plan: Explain | undefined; sql: string }) {
   const t = useT();
   const cancel = useApp((s) => s.cancelExplain);
-  if (plan?.status === "running") {
-    return (
-      <Waiting label={t("Running query…")}>
-        <button className="btn bad" onClick={() => void cancel()}>{t("Cancel query")}</button>
-      </Waiting>
-    );
-  }
+  if (plan?.status === "running") return <Running startedAt={plan.startedAt} onCancel={() => void cancel()} />;
   if (plan?.status === "failed") return <Failure error={plan.error!} />;
   return (
     <div className="state">

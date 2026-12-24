@@ -1,16 +1,26 @@
-import type { ComponentType } from "react";
-import { Workspace } from "../features/editor/Workspace";
-import { Settings } from "../features/settings/Settings";
-import { PlanScreen } from "../features/plan/PlanScreen";
-import { ProfilerScreen } from "../features/profiler/ProfilerScreen";
-import { HistoryScreen } from "../features/history/HistoryScreen";
-import { TransferScreen } from "../features/transfer/TransferScreen";
+import { lazy, Suspense, type ComponentType } from "react";
 import { ObjectTree } from "../features/tree/ObjectTree";
-import { SavedScreen } from "../features/saved/SavedScreen";
-import { BackupScreen } from "../features/backup/BackupScreen";
-import { DiagramScreen } from "../features/diagram/DiagramScreen";
-import { TableScreen } from "../features/table/TableScreen";
+import { loadMascots } from "../theme";
 import { useApp, type ToolName } from "./store";
+
+// Each screen is loaded the first time it is shown.
+const Workspace = lazy(async () => ({ default: (await import("../features/editor/Workspace")).Workspace }));
+// The theme cards show every mascot.
+const Settings = lazy(async () => {
+  const [module] = await Promise.all([import("../features/settings/Settings"), loadMascots()]);
+  return { default: module.Settings };
+});
+const PlanScreen = lazy(async () => ({ default: (await import("../features/plan/PlanScreen")).PlanScreen }));
+const ProfilerScreen = lazy(async () => ({ default: (await import("../features/profiler/ProfilerScreen")).ProfilerScreen }));
+const HistoryScreen = lazy(async () => ({ default: (await import("../features/history/HistoryScreen")).HistoryScreen }));
+const TransferScreen = lazy(async () => ({ default: (await import("../features/transfer/TransferScreen")).TransferScreen }));
+const SavedScreen = lazy(async () => ({ default: (await import("../features/saved/SavedScreen")).SavedScreen }));
+const BackupScreen = lazy(async () => ({ default: (await import("../features/backup/BackupScreen")).BackupScreen }));
+const DiagramScreen = lazy(async () => ({ default: (await import("../features/diagram/DiagramScreen")).DiagramScreen }));
+const TableScreen = lazy(async () => ({ default: (await import("../features/table/TableScreen")).TableScreen }));
+
+/** Holds the place of a screen while it loads. */
+export const loading = <main className="main" />;
 
 interface ScreenEntry {
   /** Shown in the window title; an English key for `t()`. */
@@ -25,7 +35,7 @@ function SqlWorkspace() {
   return (
     <>
       <ObjectTree />
-      {screen.name === "table" ? <TableScreen table={screen.table} /> : <Workspace />}
+      <Suspense fallback={loading}>{screen.name === "table" ? <TableScreen table={screen.table} /> : <Workspace />}</Suspense>
     </>
   );
 }
@@ -34,7 +44,9 @@ function DiagramWorkspace() {
   return (
     <>
       <ObjectTree />
-      <DiagramScreen />
+      <Suspense fallback={loading}>
+        <DiagramScreen />
+      </Suspense>
     </>
   );
 }

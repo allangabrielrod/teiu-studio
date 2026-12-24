@@ -6,6 +6,7 @@ import { useTables, type OpenTable } from "../features/table/store";
 import { usePreferences } from "../features/settings/preferences";
 import { forgetUsed, markUsed } from "../features/home/lastUsed";
 import { readDatabases, useTreeMemory, writeDatabases } from "../features/tree/memory";
+import { loadArt } from "../theme";
 
 export type ToolName =
   | "workspace" | "saved" | "history" | "plan" | "profiler"
@@ -19,6 +20,7 @@ export interface Explain {
   connectionId: string;
   sql: string;
   status: "running" | "done" | "failed" | "confirm" | "declined";
+  startedAt: number;
   plan?: unknown;
   error?: DbError;
   risks?: Risk[];
@@ -64,7 +66,9 @@ interface State {
   setSearching(searching: boolean): void;
   setTheme(theme: string): void;
   setLanguage(language: Language): void;
-  notify(message: string): void;
+  /** Shows `message` translated, with `args` in its placeholders. */
+  notify(message: string, ...args: (string | number)[]): void;
+  notifyError(error: unknown): void;
   open(id: string): Promise<void>;
   useDatabase(database: string): Promise<void>;
   /** Records a confirmed SSH host key and connects again. */
@@ -85,6 +89,8 @@ interface State {
   /** Loads a query into a new tab, on its connection if it still exists. Does not run it. */
   openQuery(sql: string, connectionId: string): Promise<void>;
   clearHistory(): Promise<void>;
+  /** A script may have been sent to the server: the history is read again. */
+  historyChanged(): void;
   /** Opens the save dialog for the current tab, or closes it. */
   askSave(open: boolean): void;
   saveTab(query: SavedQuery): Promise<void>;
@@ -93,6 +99,13 @@ interface State {
   setFavorite(query: SavedQuery, favorite: boolean): Promise<void>;
   /** Tells whether the folder was stored. */
   createFolder(name: string): Promise<boolean>;
+  /** Also renames the tabs of the query. Tells whether it was stored. */
+  renameSaved(query: SavedQuery, name: string): Promise<boolean>;
+  /** Its tabs keep their text, linked to no saved query. */
+  deleteSaved(id: string): Promise<void>;
+  /** Tells whether the folder was renamed. */
+  renameFolder(from: string, to: string): Promise<boolean>;
+  deleteFolder(name: string): Promise<void>;
   closeTab(id: number): void;
   pickTab(id: number): void;
   setSql(tabId: number, sql: string): void;
@@ -123,8 +136,10 @@ const busy = (s: State, connectionId: string) =>
 const otherConnections = <T extends { connectionId: string }>(record: Record<number, T>, id: string) =>
   Object.fromEntries(Object.entries(record).filter(([, r]) => r.connectionId !== id));
 
+let themeRequest = 0;
+
 export const useApp = create<State>()((set, get) => {
-  const report = (error: unknown) => get().notify(toDbError(error).message);
+  const report = (error: unknown) => get().notifyError(error);
 
   const updateRun = (tabId: number, number: number, change: (run: Run) => Run) =>
     set((s) => {
@@ -186,18 +201,27 @@ export const useApp = create<State>()((set, get) => {
     show: (screen) => set({ screen }),
     setSearching: (searching) => set({ searching }),
     setTheme(theme) {
-      localStorage.setItem("teiu-theme", theme);
-      set({ theme });
+      const request = ++themeRequest;
+      // Switching before the art arrives would leave the mascot blank for a moment.
+      void loadArt(theme).then(() => {
+        if (request !== themeRequest) return;
+        localStorage.setItem("teiu-theme", theme);
+        set({ theme });
+      });
     },
     setLanguage(language) {
       localStorage.setItem("teiu-language", language);
       document.documentElement.lang = language;
       set({ language });
     },
-    notify(message) {
+    notify(message, ...args) {
       clearTimeout(toastTimer);
-      set({ toast: translate(get().language, message) });
+      set({ toast: translate(get().language, message, ...args) });
       toastTimer = setTimeout(() => set({ toast: "" }), 4000);
+    },
+    notifyError(error) {
+      const { message, args = [] } = toDbError(error);
+      get().notify(message, ...args);
     },
 
     async open(id) {
@@ -215,7 +239,7 @@ export const useApp = create<State>()((set, get) => {
           // so that a server that is down does not lose it.
           await api.connect(id, null);
           set((s) => ({ databases: without(s.databases, id) }));
-          get().notify(translate(get().language, "Could not open {0}. Opened the default database.", picked));
+          get().notify("Could not open {0}. Opened the default database.", picked);
         }
         set((s) => ({ connected: { ...s.connected, [id]: true } }));
         markUsed(id);
@@ -290,7 +314,7 @@ export const useApp = create<State>()((set, get) => {
         treeVersion: { ...s.treeVersion, [id]: (s.treeVersion[id] ?? 0) + 1 },
       }));
       const name = get().connections.find((c) => c.id === id)?.name ?? id;
-      get().notify(translate(get().language, "{0} was disconnected after being idle", name));
+      get().notify("{0} was disconnected after being idle", name);
     },
     refresh(id) {
       set((s) => ({ treeVersion: { ...s.treeVersion, [id]: (s.treeVersion[id] ?? 0) + 1 } }));
@@ -306,7 +330,9 @@ export const useApp = create<State>()((set, get) => {
       await get().open(profile.id);
     },
     async duplicate(id) {
-      await api.duplicateConnection(id).then(() => get().load(), report);
+      const { connections, language } = get();
+      const name = translate(language, "{0} copy", connections.find((c) => c.id === id)!.name);
+      await api.duplicateConnection(id, name).then(() => get().load(), report);
     },
     askDelete: (id) => set({ deleting: id }),
     async remove(id) {
@@ -341,11 +367,12 @@ export const useApp = create<State>()((set, get) => {
     async clearHistory() {
       try {
         await api.clearHistory();
-        set((s) => ({ historyVersion: s.historyVersion + 1 }));
+        get().historyChanged();
       } catch (error) {
         report(error);
       }
     },
+    historyChanged: () => set((s) => ({ historyVersion: s.historyVersion + 1 })),
     askSave(open) {
       if (!open) return set({ saving: null });
       const { tabs, tabId } = get();
@@ -396,6 +423,45 @@ export const useApp = create<State>()((set, get) => {
         return false;
       }
     },
+    async renameSaved(query, name) {
+      try {
+        const stored = await api.saveQuery({ ...query, name });
+        set((s) => ({ tabs: s.tabs.map((t) => (t.savedId === stored.id ? { ...t, label: stored.name } : t)) }));
+        savedChanged();
+        return true;
+      } catch (error) {
+        report(error);
+        return false;
+      }
+    },
+    async deleteSaved(id) {
+      try {
+        await api.deleteSaved(id);
+        // Saving such a tab again asks for a name, as for a new query.
+        set((s) => ({ tabs: s.tabs.map((t) => (t.savedId === id ? { ...t, savedId: undefined } : t)) }));
+        savedChanged();
+      } catch (error) {
+        report(error);
+      }
+    },
+    async renameFolder(from, to) {
+      try {
+        await api.renameFolder(from, to);
+        savedChanged();
+        return true;
+      } catch (error) {
+        report(error);
+        return false;
+      }
+    },
+    async deleteFolder(name) {
+      try {
+        await api.deleteFolder(name);
+        savedChanged();
+      } catch (error) {
+        report(error);
+      }
+    },
     closeTab(id) {
       set((s) => {
         if (s.tabs.length === 1 || s.runs[id]?.status === "running" || s.plans[id]?.status === "running") return {};
@@ -433,7 +499,7 @@ export const useApp = create<State>()((set, get) => {
       } catch (error) {
         finish({ status: "failed", error: toDbError(error) });
       }
-      set((s) => ({ historyVersion: s.historyVersion + 1 }));
+      get().historyChanged();
     },
     decline() {
       const { tabId, runs } = get();
@@ -456,7 +522,7 @@ export const useApp = create<State>()((set, get) => {
       }
       markUsed(id);
       const number = ++seq;
-      const started: Explain = { seq: number, connectionId: id, sql, status: "running" };
+      const started: Explain = { seq: number, connectionId: id, sql, status: "running", startedAt: performance.now() };
       set((s) => ({ plans: { ...s.plans, [tabId]: started } }));
       // A plan whose session was dropped meanwhile is not brought back.
       const finish = (change: Partial<Explain>) =>
@@ -468,6 +534,7 @@ export const useApp = create<State>()((set, get) => {
       } catch (error) {
         finish({ status: "failed", error: toDbError(error) });
       }
+      get().historyChanged();
     },
     declineExplain() {
       set((s) => {
@@ -495,6 +562,12 @@ export const useApp = create<State>()((set, get) => {
       }
     },
   };
+});
+
+// The table editor records its Apply; its store cannot import this one.
+useTables.subscribe((state, previous) => {
+  const applied = Object.entries(previous.tables).some(([key, table]) => table.applying && state.tables[key]?.applying === false);
+  if (applied) useApp.getState().historyChanged();
 });
 
 useApp.subscribe((state, previous) => {

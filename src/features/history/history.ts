@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { clockTime, shortDate } from "../../app/dates";
 import { useApp } from "../../app/store";
-import { api, toDbError, type HistoryEntry } from "../../ipc";
+import { api, type HistoryEntry } from "../../ipc";
 
 /** Entries whose query contains `text`, on one connection when `connectionId` is given. */
 export function filterHistory(entries: HistoryEntry[], text: string, connectionId: string) {
@@ -33,7 +33,7 @@ export function useHistory() {
       (error) => {
         if (!current) return;
         setEntries([]);
-        useApp.getState().notify(toDbError(error).message);
+        useApp.getState().notifyError(error);
       },
     );
     return () => { current = false; };

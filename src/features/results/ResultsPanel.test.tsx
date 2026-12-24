@@ -10,6 +10,7 @@ vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 const { useApp } = await import("../../app/store");
 const { ResultsPanel } = await import("./ResultsPanel");
 const { startRun } = await import("./run");
+type Run = import("./run").Run;
 
 const roots: Root[] = [];
 const mount = (host: Element) => {
@@ -41,6 +42,25 @@ it("shows the timing of the last run in the Profile tab", async () => {
   expect(host.textContent).toContain("First result after12 ms");
 });
 
+it("shows the Profile state for a tab without a finished run", async () => {
+  // Arrange
+  useApp.setState({
+    connections: [{ id: "a", name: "a", host: "h", port: 5432, database: "d", user: "u", ssl: "off", environment: "development", readOnly: false }],
+    activeId: "a",
+    connected: { a: true },
+    runs: {},
+    language: "en-US",
+  });
+  const host = document.body.appendChild(document.createElement("div"));
+  await act(async () => mount(host).render(<ResultsPanel mode="split" setMode={() => {}} />));
+
+  // Act
+  await act(async () => [...host.querySelectorAll("button")].find((b) => b.textContent === "Profile")!.click());
+
+  // Assert
+  expect(host.textContent).toContain("shows here after a query succeeds");
+});
+
 it("shows what to check under a failed connection", async () => {
   // Arrange
   useApp.setState({
@@ -58,8 +78,8 @@ it("shows what to check under a failed connection", async () => {
   expect(document.body.textContent).toContain("Verifique o nome do servidor.");
 });
 
-async function renderAffected(destructive: boolean) {
-  const run = { ...startRun(1, "a", "DELETE FROM t", 0), status: "done" as const, affected: 3, destructive };
+async function renderAffected(destructive: boolean, returned: Partial<Run> = {}) {
+  const run = { ...startRun(1, "a", "DELETE FROM t", 0), status: "done" as const, affected: 3, destructive, ...returned };
   useApp.setState({ activeId: "a", connected: { a: true }, connectError: null, tabId: 1, runs: { 1: run }, language: "en-US" });
   const host = document.body.appendChild(document.createElement("div"));
   await act(async () => mount(host).render(<ResultsPanel mode="split" setMode={() => {}} />));
@@ -74,6 +94,30 @@ it("offers the backups after a confirmed destructive statement", async () => {
 
   // Assert
   expect(openBackups(host)).toBeDefined();
+});
+
+it("offers the backups after a destructive statement that returns rows", async () => {
+  // Act
+  const host = await renderAffected(true, { columns: ["id"], rows: [["1"]] });
+
+  // Assert
+  expect(openBackups(host)).toBeDefined();
+});
+
+it("offers the backups after a destructive statement that returns an empty result", async () => {
+  // Act
+  const host = await renderAffected(true, { columns: ["id"], rows: [] });
+
+  // Assert
+  expect(openBackups(host)).toBeDefined();
+});
+
+it("does not offer the backups over the rows of an ordinary query", async () => {
+  // Act
+  const host = await renderAffected(false, { columns: ["id"], rows: [["1"]] });
+
+  // Assert
+  expect(openBackups(host)).toBeUndefined();
 });
 
 it("does not offer the backups after an ordinary write", async () => {

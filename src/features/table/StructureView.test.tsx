@@ -115,6 +115,20 @@ describe("StructureView", () => {
     expect(host.querySelector("pre")).toBeNull();
   });
 
+  it("announces a history change when the server refuses the column", async () => {
+    // Arrange
+    api.addColumn.mockRejectedValue("denied");
+    useApp.setState({ historyVersion: 0 });
+    await render();
+    await review();
+
+    // Act
+    await click("Apply to shop_dev");
+
+    // Assert
+    expect(useApp.getState().historyVersion).toBe(1);
+  });
+
   it("reloads the structure once the column is added", async () => {
     // Arrange
     await render();

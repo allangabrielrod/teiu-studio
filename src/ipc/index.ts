@@ -5,11 +5,15 @@ import { listen } from "@tauri-apps/api/event";
 export type SslMode = "off" | "prefer" | "require" | "verify-full";
 export type Environment = "development" | "staging" | "production";
 
+/** How to sign in to the SSH server. */
+export type SshMethod = "key" | "agent" | "password";
+
 export interface Ssh {
   host: string;
   port: number;
   user: string;
-  /** Path of the private key file. */
+  method: SshMethod;
+  /** Path of the private key file; empty unless the method is `key`. */
   keyFile: string;
 }
 
@@ -38,8 +42,12 @@ export interface HostKey {
 
 export interface DbError {
   kind: ErrorKind;
+  /** The app's own messages have `{0}`… where `args` go, to be translated. */
   message: string;
+  args?: string[];
   detail: string | null;
+  /** As `args`, for a `detail` the app wrote; absent for the server's own. */
+  detailArgs?: string[];
   hint: string | null;
   line: number | null;
   hostKey?: HostKey | null;
@@ -325,13 +333,16 @@ export function toDbError(error: unknown): DbError {
 
 export const api = {
   listConnections: () => invoke<Profile[]>("list_connections"),
-  testConnection: (profile: Profile, password: string | null, passphrase: string | null) =>
-    invoke<void>("test_connection", { profile, password, passphrase }),
+  testConnection: (profile: Profile, password: string | null, passphrase: string | null, sshPassword: string | null) =>
+    invoke<void>("test_connection", { profile, password, passphrase, sshPassword }),
   /** A `null` password or passphrase keeps the stored one. */
-  saveConnection: (profile: Profile, password: string | null, passphrase: string | null) =>
-    invoke<Profile>("save_connection", { profile, password, passphrase }),
+  saveConnection: (profile: Profile, password: string | null, passphrase: string | null, sshPassword: string | null) =>
+    invoke<Profile>("save_connection", { profile, password, passphrase, sshPassword }),
+  /** Opens a file dialog; `null` if it was dismissed. */
+  pickKeyFile: () => invoke<string | null>("pick_key_file"),
   trustHostKey: (hostKey: HostKey) => invoke<void>("trust_host_key", { hostKey }),
-  duplicateConnection: (id: string) => invoke<Profile>("duplicate_connection", { id }),
+  /** `name` is the copy's name. */
+  duplicateConnection: (id: string, name: string) => invoke<Profile>("duplicate_connection", { id, name }),
   deleteConnection: (id: string) => invoke<void>("delete_connection", { id }),
   connect: (id: string, database: string | null = null) => invoke<void>("connect", { id, database }),
   disconnect: (id: string) => invoke<void>("disconnect", { id }),
@@ -380,6 +391,11 @@ export const api = {
   /** Adds the query, or replaces the one with the same id. */
   saveQuery: (query: SavedQuery) => invoke<SavedQuery>("save_query", { query }),
   createFolder: (name: string) => invoke<void>("create_folder", { name }),
+  deleteSaved: (id: string) => invoke<void>("delete_saved", { id }),
+  /** Refused when a folder named `to` already exists. */
+  renameFolder: (from: string, to: string) => invoke<void>("rename_folder", { from, to }),
+  /** Its queries are kept, in no folder. */
+  deleteFolder: (name: string) => invoke<void>("delete_folder", { name }),
   markSavedRun: (id: string) => invoke<void>("mark_saved_run", { id }),
   tableRows: (id: string, table: TableRef, filter: string, limit: number) =>
     invoke<TableData>("table_rows", { id, table, filter, limit }),

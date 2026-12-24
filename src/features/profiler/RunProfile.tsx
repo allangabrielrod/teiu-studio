@@ -3,9 +3,18 @@ import type { Run } from "../results/run";
 import { formatMs } from "./profiler";
 
 /** The Profile view tab: what Teiú Studio measured for the last run, network included. */
-export function RunProfile({ run }: { run: Run }) {
+export function RunProfile({ run }: { run: Run | undefined }) {
   const t = useT();
   const show = useApp((s) => s.show);
+  const openProfiler = <button className="btn" onClick={() => show({ name: "profiler" })}>{t("Open profiler")}</button>;
+  if (run?.status !== "done") {
+    return (
+      <div className="state">
+        <span className="mu">{t("The timing of this tab's last run shows here after a query succeeds.")}</span>
+        {openProfiler}
+      </div>
+    );
+  }
   const figures: [string, string | number][] = [
     ["Total time", formatMs(run.elapsedMs)],
     ["First result after", run.firstMs === null ? "—" : formatMs(run.firstMs)],
@@ -22,7 +31,7 @@ export function RunProfile({ run }: { run: Run }) {
         ))}
       </div>
       <span className="mu">{t("Measured by Teiú Studio for this run, network included.")}</span>
-      <button className="btn" onClick={() => show({ name: "profiler" })}>{t("Open profiler")}</button>
+      {openProfiler}
     </div>
   );
 }

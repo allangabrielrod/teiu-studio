@@ -75,7 +75,7 @@ Two kinds of tabs:
 
 ## Appearance
 
-**Done**, except the icon that follows the theme.
+**Done.**
 
 ### Themes
 
@@ -123,7 +123,7 @@ logos are not used.
 The tegu's head on a dark rounded square. **Done:** it follows the selected theme while the app
 is running, with no setting for it; the installer, pinned shortcuts and Finder keep the default.
 macOS keeps the platform margin and Windows and Linux fill the tile. On Linux under Wayland the
-desktop may keep showing the default. The tray icon stays monochrome.
+desktop may keep showing the default.
 
 ## Languages
 
@@ -131,6 +131,9 @@ desktop may keep showing the default. The tray icon stays monochrome.
 
 - Catalogs are keyed by the English text, with `{0}` for inserted values.
 - Interface text is translated; SQL, object names and result data never are.
+- The app's own error messages are translated too. What PostgreSQL, the client tools, the
+  system and libraries say is shown as it came, as are the PostgreSQL names of plan steps.
+- A duplicated connection is named in the current language, and keeps that name.
 - Layouts allow about 30% more width for Portuguese and Spanish.
 
 ## Connections
@@ -151,23 +154,37 @@ or reads a password.
 - **Slow queries** come from what the profiler last read since the app started, so there are
   none until it is opened.
 - **Outdated backup:** a database whose newest backup made here is older than 3 days. One never
-  backed up here is not listed. There is no schedule, so no next backup is announced.
+  backed up here is not listed. Scheduled backups are not announced here.
 - "Needs attention" is hidden when there is nothing to report.
 
 ### New and edit connection
 
 **Partial**: PostgreSQL only.
 
-The SSH tunnel signs in with a private key; its passphrase, which the design has no field for,
-goes to the system password store. The server's host key must be in the app's own
-`known_hosts` or in `~/.ssh/known_hosts`. An unknown key is recorded only after the user
-confirms its fingerprint, and a changed or revoked key is always refused. Backup and restore
-are not available on a tunneled connection, because `pg_dump` and `pg_restore` cannot use the
-tunnel. Errors say whether
-SSH or the database failed.
+The SSH tunnel signs in with a private key (typed or picked with **Choose a key file**), with
+the keys in `ssh-agent`, or with a password; the design has none of these choices. The key's
+passphrase and the SSH password go to the system password store. On macOS and Linux the agent
+is the one in `SSH_AUTH_SOCK`; on Windows it is the OpenSSH agent service (not Pageant). The
+password is sent with SSH's `password` method, so a server that only offers
+keyboard-interactive is not supported.
+
+The server's host key must be in the app's own `known_hosts` or in `~/.ssh/known_hosts`. An
+unknown key is recorded only after the user confirms its fingerprint, and a changed or revoked
+key is always refused. A host with no recorded key is also accepted, without that question,
+when it presents a certificate signed by an authority listed for it on a `@cert-authority`
+line of those files. The certificate must be within its validity, name the SSH host exactly
+among its principals and carry no critical option, or the connection is refused. A recorded
+key is never replaced by a certificate. Errors say whether SSH or the database failed.
+
+Backup and restore work through the tunnel. `pg_dump` and `pg_restore` connect to a random
+port of 127.0.0.1 that leads through it, open only while the tool runs. Meanwhile other users
+and programs of the computer can connect to that port and reach the database server as the SSH
+server would, so the server's own authentication is what stops them: a server that trusts the
+SSH server without a password is exposed for that long. The SSL mode and the host name the
+certificate must name are those of the connection.
 
 Every engine has a name, an environment (**Development**, Staging or Production), a
-read-only option and an SSH tunnel (host, port 22, user, private key file). Passwords go to
+read-only option and an SSH tunnel (host, port 22, user, and a private key file, `ssh-agent` or a password). Passwords go to
 the system password store.
 
 | Engine | Port | Fields | Options (default first) |
@@ -184,7 +201,9 @@ Actions: **Test connection** (success, or the address that did not answer and wh
 **Save and connect**, **Cancel**.
 
 Editing keeps the engine fixed. An empty password keeps the stored one. A stored password is
-only reused for the host, port, user and SSH tunnel (host, port, user) it was saved for.
+only reused for the host, port, user and SSH tunnel (host, port, user, way of signing in) it
+was saved for. An SSH password is only reused for the SSH host, port and user it was saved
+for.
 
 ### Connection menu
 
@@ -253,15 +272,17 @@ Screens `Main`, `Autocomplete`, `Running`, `QueryError`, `NoRows`, `Search`.
 - **Format** (`⌘/Ctrl Shift F`) formats the selection, or the whole editor, as one undoable
   edit, with the keyword case and tab width chosen in Settings. A script that cannot be
   formatted without changing its meaning stays unchanged.
-- Suggestions show name and type (the data type, for a column). Arrows choose, Enter or Tab inserts, Esc closes,
-  `Ctrl Space` reopens.
+- Suggestions show name and type: the data type for a column, and otherwise Table, View, Schema
+  or Keyword. Arrows choose, Enter or Tab inserts, Esc closes, `Ctrl Space` reopens.
 - The divider between editor and results can be dragged or moved with the arrow keys, and
   double-click resets it. The results pane can be maximized or hidden.
 
 ### Results
 
 **Done**. The Profile tab (not designed) shows what Teiú Studio measured for the tab's last run,
-network included: total time, time to the first result, and rows shown or affected.
+network included: total time, time to the first result, and rows shown or affected. While the
+tab has no successful run (none yet, running, not confirmed or failed), the Profile tab says so
+instead of showing figures or results.
 
 The History tab lists what was run on the current connection, as in [History](#history-history).
 
@@ -329,7 +350,12 @@ a star that toggles them, and a read-only preview of the selected query.
 - Last run is updated when a run from the query's tab succeeds, even if the text was edited.
 - Queries stay on this computer and survive deleting their connection. A query that may
   contain a password or secret is not saved.
-- Deleting or renaming queries and folders is not designed.
+- Renaming and deleting are not designed. The preview's bar has **Rename** and **Delete** for
+  the selected query, and a selected folder has **Rename folder** and **Delete folder** under
+  the list. Deleting asks first and cannot be undone.
+- Deleting a folder keeps its queries, in no folder. A folder cannot take the name of another.
+- A renamed query renames its editor tabs. The tabs of a deleted query keep their text, and
+  saving one asks for a name, as for a new query.
 
 ### History (`History`)
 
@@ -339,7 +365,12 @@ Search and a filter by connection. Each entry has the query, connection, time, d
 **Open**, which loads the query into a new editor tab on its connection, without running it.
 **Clear history** asks first, keeps saved queries and cannot be undone.
 
-- Every script sent to the server is recorded, including failed and cancelled runs.
+- Every script sent to the server by Run, the query planner and the table editor's **Apply**
+  and **Add column** is recorded, including failed and cancelled runs. Imports are not. The
+  planner's entry is the whole `EXPLAIN (ANALYZE, …)` statement, and **Apply**'s is the
+  reviewed statements, without the transaction around them. A script that was never sent is
+  not recorded: one waiting for confirmation, one refused because another query is running,
+  or an **Apply** or **Add column** on a read-only connection.
 - History stays on this computer and is never logged. It keeps the last 1,000 runs; scripts
   over 100 KB are not recorded.
 - In a statement that mentions a password, secret, token, key or credential, string literals
@@ -352,7 +383,8 @@ Search and a filter by connection. Each entry has the query, connection, time, d
 **Done.** Opens from the rail, the editor's **Explain** button or `⌘/Ctrl E`, for the selected
 text or the whole editor. Opening runs nothing. One statement is explained at a time.
 
-**Run EXPLAIN ANALYZE** and **Back to query**. Plan steps are indented as a tree, each with
+**Run EXPLAIN ANALYZE** and **Back to query**. While it runs, the elapsed time and
+**Cancel query** are shown. Plan steps are indented as a tree, each with
 its time, share of the total and a bar. The selected step explains itself in plain words and
 may suggest an index, with **Copy to editor** and the advice to try it on a copy of the data.
 
@@ -373,7 +405,8 @@ current database. When the server does not have it, the screen says so and how t
 - **Cards:** queries per minute and mean latency over the last minute, statements whose mean
   is over 40 ms since the statistics were reset, and connections in use on the whole server.
   The design shows a median, which the statistics cannot give.
-- **Chart:** mean latency of each of the last 24 minutes, slow minutes in `danger`. It only
+- **Chart:** mean latency of each of the last 24 minutes, slow minutes in `danger`. Its
+  description for screen readers gives the peak and which minutes were above 40 ms. It only
   covers time while the screen was open and not paused.
 - **Pause** stops reading. **Record session** (not designed) compares the statistics at
   Record and at Stop and lists only what ran in between, even if the screen was left. It is
@@ -382,6 +415,9 @@ current database. When the server does not have it, the screen says so and how t
   **Explain**, which copies the query to a new tab and opens the planner. The statistics
   replace constants with `$1`, `$2`…; such a query stays in the editor to be completed.
   A recording has no max, which cannot be told for a period.
+  There is no **Explain** for a utility statement (anything that does not start with `SELECT`,
+  `WITH`, `INSERT`, `UPDATE`, `DELETE` or `MERGE`, comments aside) nor for a text too long to be
+  kept whole, which ends in `…`.
 - Figures include what every client ran, except the profiler's own statements. Passwords are
   removed from the statement texts, which are never logged.
 
@@ -427,6 +463,7 @@ as the **Diagram** view of a table, which points that table out.
 **Done**, not yet tried in the native window.
 
 - **Import** CSV, JSON or SQL into a table, by drag and drop or **Choose file**.
+  - **Into table** lists tables, not views or materialized views.
   - Choosing or dropping a file only picks it; **Import file** starts. UTF-8, up to 100 MB.
   - It runs in one transaction on a session of its own: an error or **Cancel** keeps nothing.
   - CSV: comma separated, the first line names the columns, an empty field is `NULL` and `""`
@@ -474,6 +511,8 @@ File drop uses Tauri's drag-and-drop event, not HTML5 drop.
   - It uses the password in the system password store and backs up schema and data. It is not
     encrypted, since no backup password is kept. The connection does not have to be open.
   - Every backup is verified, and a failed one is listed.
+  - Through an SSH tunnel it signs in with the stored secrets or the agent. An SSH host key
+    that is not already trusted fails the backup: nothing is trusted unattended.
   - Retention runs after a scheduled backup that did not fail. It removes only older
     backups of the same database made by the schedule, keeping the newest that did not fail
     the check. Manual backups, other files and files changed since are never removed.
@@ -489,7 +528,8 @@ File drop uses Tauri's drag-and-drop event, not HTML5 drop.
   - Replacing drops what the backup holds and creates it again. Objects created after the
     backup are kept, and if one of them depends on a replaced object, nothing changes. A
     data-only backup adds its rows.
-- After a confirmed destructive statement, the result offers **Open backups**.
+- After a confirmed destructive statement, the result offers **Open backups**, also when the
+  statement returns rows.
 
 ### Command search (`Search`)
 
@@ -514,7 +554,7 @@ All **Planned**.
 
 ## Settings
 
-Screen `Settings`. **Partial**: it opens from the rail and with `⌘/Ctrl ,`. Themes, Language,
+Screen `Settings`. **Done**: it opens from the rail and with `⌘/Ctrl ,`. Themes, Language,
 Shortcuts, Editor, Connections and safety, and About are done. Backups has the defaults for new backups, and verification is locked on. About lists only PostgreSQL, the engine that works. Defaults in bold.
 
 | Section | Setting | Values |
@@ -609,7 +649,7 @@ access. Passwords and connection settings are never exposed.
 **Done** for what exists.
 
 - Connections are a JSON file in the app's data folder, without passwords.
-- Passwords and SSH key passphrases live only in the macOS Keychain, Windows Credential Manager or the Linux keyring.
+- Passwords, SSH passwords and SSH key passphrases live only in the macOS Keychain, Windows Credential Manager or the Linux keyring.
   They are never written to files, logs or error messages, and never sent back to the
   interface.
 - Only the Rust side talks to databases; the interface calls it through `src/ipc`.

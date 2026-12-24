@@ -4,6 +4,10 @@
 //! from standard input, so neither needs a path, and an encrypted backup is never
 //! on disk in the clear. No shell is involved.
 //!
+//! On a tunneled connection the tools connect to a local port that leads through
+//! the session's SSH tunnel, open only while the tool runs. They still name the
+//! database's own host, so the certificate is checked as for a direct connection.
+//!
 //! The database password goes to the tools in `PGPASSWORD`. A process's
 //! environment can be read only by the same user and by root, unlike its
 //! arguments, and a password file would put the password on disk. The encryption
@@ -12,6 +16,7 @@
 use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufReader, Read, Write};
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -24,9 +29,10 @@ use tokio::sync::watch;
 
 use crate::drivers::{DbError, Environment, ErrorKind, Profile, Result, Session, SslMode};
 use crate::json_file;
+use crate::ssh::Forward;
 
 mod schedule;
-pub use schedule::{Schedule, ScheduleSettings, run_scheduled};
+pub use schedule::{Repeat, Schedule, ScheduleSettings, run_scheduled};
 
 /// The first line of a file encrypted with `age`.
 const AGE_HEADER: &[u8] = b"age-encryption.org/";
@@ -244,11 +250,11 @@ pub fn usable(name: &str, found: Vec<Tool>, server: u32) -> Result<Vec<Tool>> {
     }
     let (message, detail) = match newest {
         None => (
-            format!("{name} was not found on this computer"),
+            "{0} was not found on this computer",
             format!("PostgreSQL {server}"),
         ),
         Some(tool) => (
-            format!("{name} is older than the server"),
+            "{0} is older than the server",
             format!(
                 "PostgreSQL {server}, {name} {} ({})",
                 tool.major,
@@ -256,7 +262,7 @@ pub fn usable(name: &str, found: Vec<Tool>, server: u32) -> Result<Vec<Tool>> {
             ),
         ),
     };
-    let mut error = DbError::other(message);
+    let mut error = DbError::other(message).arg(name);
     error.detail = Some(detail);
     error.hint = Some(
         "Install the PostgreSQL client tools of the server's version or newer, then try again."
@@ -270,21 +276,8 @@ pub fn tool(name: &str, dirs: &[PathBuf], server: u32) -> Result<Tool> {
     Ok(usable(name, find(name, dirs), server)?.swap_remove(0))
 }
 
-/// `pg_dump` and `pg_restore` open connections of their own, which cannot use
-/// the app's SSH tunnel. Connecting them directly would send the password past
-/// it, possibly to another server, so tunneled connections are refused.
-pub fn check_direct(profile: &Profile) -> Result<()> {
-    match profile.ssh {
-        None => Ok(()),
-        Some(_) => Err(DbError::other(
-            "Backup and restore are not available through an SSH tunnel",
-        )),
-    }
-}
-
-/// Fails when the connection cannot be backed up from this computer.
-pub fn check_tools(profile: &Profile, server: u32, dirs: &[PathBuf]) -> Result<()> {
-    check_direct(profile)?;
+/// Fails when this computer cannot back up a server of version `server`.
+pub fn check_tools(server: u32, dirs: &[PathBuf]) -> Result<()> {
     tool("pg_dump", dirs, server)?;
     tool("pg_restore", dirs, server)?;
     Ok(())
@@ -296,11 +289,17 @@ fn dbname(database: &str) -> String {
     format!("--dbname=dbname='{escaped}'")
 }
 
-/// `tool` set to connect as `profile` does, without the password in its arguments.
-fn connecting(tool: &Tool, profile: &Profile, password: &str, database: &str) -> Result<Command> {
-    check_direct(profile)?;
-    // Every field is named, so that a new way of reaching a server, such as a
-    // tunnel the tools cannot use, does not compile until it is handled here.
+/// `tool` set to connect as `profile` does, without the password in its
+/// arguments. `via` is the local end of the tunnel of a tunneled profile.
+fn connecting(
+    tool: &Tool,
+    profile: &Profile,
+    password: &str,
+    database: &str,
+    via: Option<SocketAddr>,
+) -> Result<Command> {
+    // Every field is named, so that a new way of reaching a server does not
+    // compile until it is handled here.
     let Profile {
         id: _,
         name: _,
@@ -311,9 +310,13 @@ fn connecting(tool: &Tool, profile: &Profile, password: &str, database: &str) ->
         ssl,
         environment: _,
         read_only: _,
-        // Refused above.
-        ssh: None | Some(_),
+        ssh,
     } = profile;
+    // Connecting directly to a tunneled profile would send the password past the
+    // tunnel, possibly to another server.
+    if ssh.is_some() != via.is_some() {
+        return Err(DbError::new(ErrorKind::Ssh, "The SSH tunnel is not open"));
+    }
     let mut command = command(&tool.path);
     // Inherited libpq settings could send the tool to another server.
     for (name, _) in std::env::vars_os() {
@@ -338,6 +341,15 @@ fn connecting(tool: &Tool, profile: &Profile, password: &str, database: &str) ->
     if !password.is_empty() {
         command.env("PGPASSWORD", password);
     }
+    // libpq connects to `hostaddr` but still checks the certificate against
+    // `host`.
+    let port = match via {
+        Some(local) => {
+            command.env("PGHOSTADDR", local.ip().to_string());
+            local.port()
+        }
+        None => *port,
+    };
     command
         .arg("--no-password")
         .arg(format!("--host={host}"))
@@ -347,12 +359,12 @@ fn connecting(tool: &Tool, profile: &Profile, password: &str, database: &str) ->
     Ok(command)
 }
 
-fn cancelled(what: &str) -> DbError {
-    DbError::new(ErrorKind::Cancelled, format!("{what} cancelled"))
+fn cancelled(message: &str) -> DbError {
+    DbError::new(ErrorKind::Cancelled, message)
 }
 
 fn io_error(error: io::Error) -> DbError {
-    DbError::other(format!("Could not read or write the backup file: {error}"))
+    DbError::other("Could not read or write the backup file: {0}").arg(error)
 }
 
 /// A running tool that can be stopped from another task.
@@ -390,16 +402,16 @@ async fn run(
     mut command: Command,
     password: &str,
     mut cancel: watch::Receiver<bool>,
-    what: &str,
+    on_cancel: &str,
     pump: impl FnOnce(&mut Child) -> Pump,
 ) -> Result<(bool, String)> {
     if *cancel.borrow() {
-        return Err(cancelled(what));
+        return Err(cancelled(on_cancel));
     }
     let mut child = command
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| DbError::other(format!("Could not start the tool: {e}")))?;
+        .map_err(|e| DbError::other("Could not start the tool: {0}").arg(e))?;
     let mut stderr = child.stderr.take().expect("stderr is piped");
     let work = pump(&mut child);
     let running = Running(Arc::new(Mutex::new(child)));
@@ -431,7 +443,7 @@ async fn run(
             let done = task.await.map_err(DbError::other)?;
             // It may have finished before it could be stopped.
             if !matches!(&done.1, Ok(status) if status.success()) {
-                return Err(cancelled(what));
+                return Err(cancelled(on_cancel));
             }
             done
         }
@@ -451,6 +463,14 @@ fn failure(message: &str, errors: String) -> DbError {
     let mut error = DbError::other(message);
     error.detail = (!errors.is_empty()).then_some(errors);
     error
+}
+
+/// Why a tool that connects to the server failed. The tunnel is named when it is
+/// what failed, since the tool only sees its connection close.
+fn tool_failure(forward: Option<&Forward>, message: &str, errors: String) -> DbError {
+    forward
+        .and_then(Forward::failure)
+        .unwrap_or_else(|| failure(message, errors))
 }
 
 enum Output {
@@ -494,7 +514,7 @@ pub fn is_encrypted(path: &Path) -> Result<bool> {
     let mut start = Vec::new();
     File::open(path)
         .and_then(|file| file.take(AGE_HEADER.len() as u64).read_to_end(&mut start))
-        .map_err(|e| DbError::other(format!("Could not open the backup file: {e}")))?;
+        .map_err(|e| DbError::other("Could not open the backup file: {0}").arg(e))?;
     Ok(start == AGE_HEADER)
 }
 
@@ -555,7 +575,7 @@ async fn verify(
         .stdin(Stdio::piped())
         .stdout(Stdio::null());
     let from = archive(path, password)?;
-    let (read_back, _) = run(read, "", cancel, "Backup", feed(from)).await?;
+    let (read_back, _) = run(read, "", cancel, "Backup cancelled", feed(from)).await?;
     Ok(if read_back {
         Check::Verified
     } else {
@@ -667,8 +687,6 @@ pub async fn back_up(
     dirs: &[PathBuf],
     cancel: watch::Receiver<bool>,
 ) -> Result<Backup> {
-    // Before anything is listed: a refusal is not a failed backup.
-    check_direct(job.profile)?;
     let mut backup = entry(
         &job.profile.id,
         job.database,
@@ -698,7 +716,7 @@ pub async fn back_up(
         &backup.id[..6]
     ));
 
-    if let Err(error) = write(&job, &dump, &path, cancel.clone()).await {
+    if let Err(error) = write(&job, session, &dump, &path, cancel.clone()).await {
         if error.kind != ErrorKind::Cancelled {
             backups.add(&backup)?;
         }
@@ -719,11 +737,15 @@ pub async fn back_up(
 
 async fn write(
     job: &Job<'_>,
+    session: &dyn Session,
     dump: &Tool,
     path: &Path,
     cancel: watch::Receiver<bool>,
 ) -> Result<()> {
-    let mut command = connecting(dump, job.profile, job.password, job.database)?;
+    // Held until the tool has ended.
+    let forward = session.forward().await?;
+    let via = forward.as_ref().map(Forward::address);
+    let mut command = connecting(dump, job.profile, job.password, job.database, via)?;
     command
         .arg("--format=custom")
         .stdin(Stdio::null())
@@ -742,13 +764,17 @@ async fn write(
     }
     let part = PartFile(path.with_extension("part"));
     let output = Output::create(&part.0, job.encryption)?;
-    let (dumped, errors) = run(command, job.password, cancel, "Backup", |child| {
+    let (dumped, errors) = run(command, job.password, cancel, "Backup cancelled", |child| {
         let mut from = child.stdout.take().expect("stdout is piped");
         Box::new(move |_| output.fill(&mut from))
     })
     .await?;
     if !dumped {
-        return Err(failure("pg_dump could not back up the database", errors));
+        return Err(tool_failure(
+            forward.as_ref(),
+            "pg_dump could not back up the database",
+            errors,
+        ));
     }
     fs::rename(&part.0, path).map_err(io_error)
 }
@@ -806,8 +832,6 @@ pub async fn restore(
     dirs: &[PathBuf],
     cancel: watch::Receiver<bool>,
 ) -> Result<()> {
-    // Before a database is created for the restore.
-    check_direct(job.profile)?;
     check_restore(job.profile, session.writable(), job.target)?;
     let mut start = [0; ARCHIVE_HEADER.len()];
     if archive(job.file, job.encryption)?
@@ -830,7 +854,7 @@ pub async fn restore(
             .stdin(Stdio::piped())
             .stdout(Stdio::null());
         let from = archive(job.file, job.encryption)?;
-        let (read, errors) = run(list, "", cancel.clone(), "Restore", feed(from)).await?;
+        let (read, errors) = run(list, "", cancel.clone(), "Restore cancelled", feed(from)).await?;
         if read {
             chosen = Some(candidate);
             break;
@@ -848,7 +872,7 @@ pub async fn restore(
         }
         Target::Replace { database, .. } => database,
     };
-    let result = load(&job, &tool, database, cancel).await;
+    let result = load(&job, session, &tool, database, cancel).await;
     // Only the database created above is ever dropped.
     if result.is_err()
         && matches!(job.target, Target::New { .. })
@@ -863,11 +887,15 @@ pub async fn restore(
 
 async fn load(
     job: &Restore<'_>,
+    session: &dyn Session,
     tool: &Tool,
     database: &str,
     cancel: watch::Receiver<bool>,
 ) -> Result<()> {
-    let mut command = connecting(tool, job.profile, job.password, database)?;
+    // Held until the tool has ended.
+    let forward = session.forward().await?;
+    let via = forward.as_ref().map(Forward::address);
+    let mut command = connecting(tool, job.profile, job.password, database, via)?;
     command
         .arg("--single-transaction")
         .stdin(Stdio::piped())
@@ -879,9 +907,17 @@ async fn load(
         Target::Replace { .. } => command.args(["--clean", "--if-exists"]),
     };
     let from = archive(job.file, job.encryption)?;
-    let (restored, errors) = run(command, job.password, cancel, "Restore", feed(from)).await?;
+    let (restored, errors) = run(
+        command,
+        job.password,
+        cancel,
+        "Restore cancelled",
+        feed(from),
+    )
+    .await?;
     if !restored {
-        return Err(failure(
+        return Err(tool_failure(
+            forward.as_ref(),
             "pg_restore could not restore the backup. Nothing was changed.",
             errors,
         ));

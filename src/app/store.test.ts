@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const connect = vi.fn();
 const trustHostKey = vi.fn();
@@ -8,14 +8,31 @@ const clearHistory = vi.fn(async () => {});
 const runQuery = vi.fn(async () => ({ status: "done" }));
 const saveQuery = vi.fn();
 const markSavedRun = vi.fn(async () => {});
+const duplicateConnection = vi.fn(async () => {});
 vi.mock("../ipc", () => ({
-  api: { connect, trustHostKey, disconnectIfIdle, disconnect: vi.fn(async () => {}), explainQuery, clearHistory, runQuery, saveQuery, markSavedRun, completion: vi.fn(async () => []) },
+  api: { connect, trustHostKey, disconnectIfIdle, disconnect: vi.fn(async () => {}), explainQuery, clearHistory, runQuery, saveQuery, markSavedRun, duplicateConnection, listConnections: vi.fn(async () => []), completion: vi.fn(async () => []) },
   toDbError: (e: unknown) => ({ kind: "connection", message: String(e) }),
 }));
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
 
 const { useApp } = await import("./store");
 const { defaults, usePreferences } = await import("../features/settings/preferences");
+const { useTables, emptyTable } = await import("../features/table/store");
+
+describe("duplicate", () => {
+  afterEach(() => useApp.setState({ language: "en-US", connections: [] }));
+
+  it("names the copy in the interface's language", async () => {
+    // Arrange
+    useApp.setState({ language: "pt-BR", connections: [{ id: "a", name: "shop_dev" } as never] });
+
+    // Act
+    await useApp.getState().duplicate("a");
+
+    // Assert
+    expect(duplicateConnection).toHaveBeenCalledWith("a", "shop_dev (cópia)");
+  });
+});
 
 describe("useDatabase", () => {
   beforeEach(() => {
@@ -157,7 +174,7 @@ describe("explain", () => {
 
   it("does not start while another statement of the connection runs", async () => {
     // Arrange
-    useApp.setState({ plans: { 2: { seq: 0, connectionId: "a", sql: "select 1", status: "running" } } });
+    useApp.setState({ plans: { 2: { seq: 0, connectionId: "a", sql: "select 1", status: "running", startedAt: 0 } } });
 
     // Act
     await useApp.getState().explain("select 2");
@@ -213,6 +230,30 @@ it("announces a history change after a run", async () => {
 
   // Act
   await useApp.getState().run("SELECT 1");
+
+  // Assert
+  expect(useApp.getState().historyVersion).toBe(1);
+});
+
+it("announces a history change after an explain", async () => {
+  // Arrange
+  explainQuery.mockResolvedValueOnce({ status: "done", plan: [] });
+  useApp.setState({ activeId: "a", connected: { a: true }, runs: {}, plans: {}, historyVersion: 0 });
+
+  // Act
+  await useApp.getState().explain("SELECT 1");
+
+  // Assert
+  expect(useApp.getState().historyVersion).toBe(1);
+});
+
+it("announces a history change once an apply ends", () => {
+  // Arrange
+  useTables.setState({ tables: { orders: { ...emptyTable, applying: true } } });
+  useApp.setState({ historyVersion: 0 });
+
+  // Act
+  useTables.setState({ tables: { orders: emptyTable } });
 
   // Assert
   expect(useApp.getState().historyVersion).toBe(1);

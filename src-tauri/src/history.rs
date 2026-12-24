@@ -69,7 +69,7 @@ impl History {
     }
 
     /// Records a run that reached the server, whether it worked or not.
-    pub fn record_run(&self, entry: Entry, outcome: &Result<()>) -> Result<()> {
+    pub fn record_run<T>(&self, entry: Entry, outcome: &Result<T>) -> Result<()> {
         // A busy session ran nothing.
         if matches!(outcome, Err(e) if e.kind == ErrorKind::Busy) {
             return Ok(());
@@ -193,7 +193,7 @@ mod tests {
         // Arrange
         let temp = Temp::new();
         let history = temp.history();
-        let failed = Err(DbError::new(ErrorKind::Sql, "syntax error"));
+        let failed: Result<()> = Err(DbError::new(ErrorKind::Sql, "syntax error"));
 
         // Act
         history.record_run(entry("SELEC 1"), &failed).unwrap();
@@ -207,7 +207,7 @@ mod tests {
         // Arrange
         let temp = Temp::new();
         let history = temp.history();
-        let busy = Err(DbError::new(ErrorKind::Busy, "A query is already running"));
+        let busy: Result<()> = Err(DbError::new(ErrorKind::Busy, "A query is already running"));
 
         // Act
         history.record_run(entry("SELECT 1"), &busy).unwrap();

@@ -9,6 +9,8 @@ import { canExport } from "../transfer/export";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { Grid } from "./Grid";
 import type { Run } from "./run";
+import { Art } from "../../theme/Art";
+import { errorDetail, errorMessage } from "../../app/errors";
 
 type Mode = "split" | "max" | "hidden";
 
@@ -47,7 +49,7 @@ export function ResultsPanel({ mode, setMode }: { mode: Mode; setMode(mode: Mode
         <button className="btn" aria-pressed={mode === "hidden"} onClick={() => toggle("hidden")}>{t(mode === "hidden" ? "Show" : "Hide")}</button>
       </div>
       {mode !== "hidden" && active && (view === "history" ? <ConnectionHistory connectionId={active.id} />
-        : view === "profile" && run?.status === "done" ? <RunProfile run={run} />
+        : view === "profile" ? <RunProfile run={run} />
         : <Body run={run} />)}
       {run?.status === "confirm" && (
         <ConfirmDialog sql={run.sql} risks={run.risks} onConfirm={() => void execute(run.sql, true)} onCancel={decline} />
@@ -86,7 +88,7 @@ function Body({ run }: { run: Run | undefined }) {
 
   switch (run.status) {
     case "running":
-      return <Running run={run} />;
+      return <Running startedAt={run.startedAt} onCancel={() => void useApp.getState().cancel()} />;
     case "confirm":
     case "declined":
       return <div className="state"><span className="mu">{t("Nothing was run.")}</span></div>;
@@ -97,36 +99,52 @@ function Body({ run }: { run: Run | undefined }) {
         return (
           <div className="state" role="status">
             <b>{t("{0} rows affected", run.affected)}</b>
-            {run.destructive && (
-              <>
-                <span className="mu">{t("Restore from a backup if this was a mistake.")}</span>
-                <button className="btn" onClick={() => useApp.getState().show({ name: "backup" })}>{t("Open backups")}</button>
-              </>
-            )}
+            {run.destructive && <BackupOffer />}
           </div>
         );
       }
       if (run.rows.length === 0) {
-        return <div className="state"><b>{t("0 rows")}</b><span className="mu">{t("The query ran, and no rows matched.")}</span></div>;
+        return (
+          <div className="state">
+            <b>{t("0 rows")}</b>
+            <span className="mu">{t("The query ran, and no rows matched.")}</span>
+            {run.destructive && <BackupOffer />}
+          </div>
+        );
       }
-      return <Grid columns={run.columns} rows={run.rows} />;
+      return (
+        <>
+          {run.destructive && <div className="bar"><BackupOffer /></div>}
+          <Grid columns={run.columns} rows={run.rows} />
+        </>
+      );
   }
+}
+
+function BackupOffer() {
+  const t = useT();
+  return (
+    <>
+      <span className="mu">{t("Restore from a backup if this was a mistake.")}</span>
+      <button className="btn" onClick={() => useApp.getState().show({ name: "backup" })}>{t("Open backups")}</button>
+    </>
+  );
 }
 
 export function Waiting({ label, children }: { label: string; children?: React.ReactNode }) {
   const theme = useApp((s) => s.theme);
   return (
     <div className="state" role="status">
-      <img className="wait" src={walker(theme)} alt="" style={{ height: 56, imageRendering: "pixelated" }} />
+      <Art className="wait" svg={walker(theme)} height={56} />
       <b>{label}</b>
       {children}
     </div>
   );
 }
 
-function Running({ run }: { run: Run }) {
+/** A statement on the server: the elapsed time and a way to cancel it. */
+export function Running({ startedAt, onCancel }: { startedAt: number; onCancel(): void }) {
   const t = useT();
-  const cancel = useApp((s) => s.cancel);
   const [now, setNow] = useState(() => performance.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(performance.now()), 100);
@@ -134,8 +152,8 @@ function Running({ run }: { run: Run }) {
   }, []);
   return (
     <Waiting label={t("Running query…")}>
-      <span className="mu">{(Math.max(0, now - run.startedAt) / 1000).toFixed(1)} s</span>
-      <button className="btn bad" onClick={() => void cancel()}>{t("Cancel query")}</button>
+      <span className="mu">{(Math.max(0, now - startedAt) / 1000).toFixed(1)} s</span>
+      <button className="btn bad" onClick={onCancel}>{t("Cancel query")}</button>
     </Waiting>
   );
 }
@@ -151,7 +169,7 @@ export function Failure({ error }: { error: DbError }) {
       <div className="state">
         <div className="err" role="alert">
           <b>{t("Blocked: this connection is read-only")}</b>
-          <div>{active.readOnly ? t("Edit the connection to allow writing.") : error.message}</div>
+          <div>{active.readOnly ? t("Edit the connection to allow writing.") : errorMessage(t, error)}</div>
         </div>
       </div>
     );
@@ -160,8 +178,8 @@ export function Failure({ error }: { error: DbError }) {
     <div className="state">
       <div className="err" role="alert" style={{ textAlign: "left", maxWidth: 620 }}>
         <b>{t("Query failed")}{error.line ? ` · ${t("Line {0}", error.line)}` : ""}</b>
-        <div className="mono" style={{ marginTop: 6 }}>{t(error.message)}</div>
-        {error.detail && <div style={{ marginTop: 6 }}>{error.detail}</div>}
+        <div className="mono" style={{ marginTop: 6 }}>{errorMessage(t, error)}</div>
+        {error.detail && <div style={{ marginTop: 6 }}>{errorDetail(t, error)}</div>}
         {error.hint && <div style={{ marginTop: 6 }}>{t(error.hint)}</div>}
       </div>
     </div>

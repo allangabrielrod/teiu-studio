@@ -6,6 +6,7 @@ mod postgres_edit;
 mod postgres_profile;
 mod postgres_structure;
 
+use crate::ssh::Forward;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
@@ -29,6 +30,19 @@ pub enum Environment {
     Production,
 }
 
+/// How to sign in to the SSH server.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SshMethod {
+    /// A private key file. Profiles saved without a method use it.
+    #[default]
+    Key,
+    /// The keys held by `ssh-agent`.
+    Agent,
+    /// A password, kept only in the system password store.
+    Password,
+}
+
 /// The SSH server a connection goes through.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -36,7 +50,11 @@ pub struct Ssh {
     pub host: String,
     pub port: u16,
     pub user: String,
-    /// Path of the private key file. Its passphrase is never part of the profile.
+    #[serde(default)]
+    pub method: SshMethod,
+    /// Path of the private key file, used by [`SshMethod::Key`]. Its passphrase
+    /// is never part of the profile.
+    #[serde(default)]
     pub key_file: String,
 }
 
@@ -93,12 +111,28 @@ pub struct HostKey {
 #[error("{message}")]
 pub struct DbError {
     pub kind: ErrorKind,
+    /// The app's own messages are written in English with `{0}`… where `args` go,
+    /// so that the interface can translate them.
     pub message: String,
     pub detail: Option<String>,
     pub hint: Option<String>,
     /// 1-based line of the script where the server located the problem.
     pub line: Option<u32>,
     pub host_key: Option<Box<HostKey>>,
+    /// Boxed to keep the error small.
+    #[serde(flatten)]
+    pub values: Box<Values>,
+}
+
+/// What goes in the placeholders of an error's texts.
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Values {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub args: Vec<String>,
+    /// For a `detail` written by the app; empty for the server's own.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub detail_args: Vec<String>,
 }
 
 impl DbError {
@@ -110,11 +144,18 @@ impl DbError {
             hint: None,
             line: None,
             host_key: None,
+            values: Box::default(),
         }
     }
 
     pub fn other(message: impl ToString) -> Self {
         Self::new(ErrorKind::Other, message.to_string())
+    }
+
+    /// Fills the next placeholder of `message`.
+    pub fn arg(mut self, value: impl ToString) -> Self {
+        self.values.args.push(value.to_string());
+        self
     }
 }
 
@@ -349,6 +390,10 @@ pub struct SchemaDiagram {
 }
 
 pub type EventSink<'a> = &'a mut (dyn FnMut(QueryEvent) + Send);
+
+/// Told the script just before it is sent to the server, never for one refused
+/// before that. The history records what it receives.
+pub type ScriptSink<'a> = &'a mut (dyn FnMut(&str) + Send);
 /// Fails to stop the read, for example when the rows cannot be written.
 pub type RowSink<'a> = &'a mut (dyn FnMut(ReadItem) -> Result<()> + Send);
 
@@ -359,7 +404,7 @@ pub trait Session: Send + Sync {
     async fn execute(&self, sql: &str, limit: usize, sink: EventSink<'_>) -> Result<()>;
     /// Runs one statement under `EXPLAIN ANALYZE` and returns the plan as JSON.
     /// It executes the statement, and must refuse a script with more than one.
-    async fn explain(&self, sql: &str) -> Result<serde_json::Value>;
+    async fn explain(&self, sql: &str, sent: ScriptSink<'_>) -> Result<serde_json::Value>;
     /// The statement statistics of the database the session is on.
     async fn statement_stats(&self) -> Result<StatsSnapshot>;
     async fn cancel(&self) -> Result<()>;
@@ -378,13 +423,23 @@ pub trait Session: Send + Sync {
     /// The statements `apply_changes` runs for the same changes.
     fn change_statements(&self, table: &TableRef, changes: &[Change]) -> Result<Vec<String>>;
     /// Applies every change in one transaction, or none of them.
-    async fn apply_changes(&self, table: &TableRef, changes: &[Change]) -> Result<()>;
+    async fn apply_changes(
+        &self,
+        table: &TableRef,
+        changes: &[Change],
+        sent: ScriptSink<'_>,
+    ) -> Result<()>;
     async fn table_structure(&self, table: &TableRef) -> Result<TableStructure>;
     /// The tables of a schema and the foreign keys between them.
     async fn schema_diagram(&self, database: &str, schema: &str) -> Result<SchemaDiagram>;
     /// The statement `add_column` runs for the same column.
     fn add_column_statement(&self, table: &TableRef, column: &ColumnDefinition) -> Result<String>;
-    async fn add_column(&self, table: &TableRef, column: &ColumnDefinition) -> Result<()>;
+    async fn add_column(
+        &self,
+        table: &TableRef,
+        column: &ColumnDefinition,
+        sent: ScriptSink<'_>,
+    ) -> Result<()>;
     /// Reads all of a table or view, whole values included, in a read-only
     /// transaction of its own. Stops when `cancel` becomes true.
     async fn read_table(
@@ -401,6 +456,9 @@ pub trait Session: Send + Sync {
     async fn server_version(&self) -> Result<u32>;
     /// Whether writing is enabled.
     fn writable(&self) -> bool;
+    /// A local port that leads to this session's server through its tunnel, for a
+    /// client tool that opens connections of its own. `None` without a tunnel.
+    async fn forward(&self) -> Result<Option<Forward>>;
     /// Creates an empty database on the same server. Needs a writable session.
     async fn create_database(&self, name: &str) -> Result<()>;
     /// Drops a database, closing its sessions. Needs a writable session.

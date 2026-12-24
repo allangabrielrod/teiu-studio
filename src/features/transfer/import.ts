@@ -32,7 +32,7 @@ interface ImportState {
 }
 
 export const useImport = create<ImportState>()((set, get) => {
-  const report = (error: unknown) => useApp.getState().notify(toDbError(error).message);
+  const report = (error: unknown) => useApp.getState().notifyError(error);
 
   return {
     file: null,

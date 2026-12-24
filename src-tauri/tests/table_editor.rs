@@ -199,7 +199,7 @@ async fn applies_an_insert_an_update_and_a_delete() {
     // Act
     fixture
         .admin
-        .apply_changes(&fixture.table, &changes)
+        .apply_changes(&fixture.table, &changes, &mut |_| {})
         .await
         .unwrap();
     let names = fixture.names().await;
@@ -220,7 +220,7 @@ async fn applies_nothing_when_a_later_statement_fails() {
     // Act
     let result = fixture
         .admin
-        .apply_changes(&fixture.table, &[rename("1", "z"), duplicate])
+        .apply_changes(&fixture.table, &[rename("1", "z"), duplicate], &mut |_| {})
         .await;
     let names = fixture.names().await;
     fixture.drop().await;
@@ -238,7 +238,11 @@ async fn rolls_back_when_a_row_is_no_longer_there() {
     // Act
     let result = fixture
         .admin
-        .apply_changes(&fixture.table, &[rename("1", "z"), rename("9", "z")])
+        .apply_changes(
+            &fixture.table,
+            &[rename("1", "z"), rename("9", "z")],
+            &mut |_| {},
+        )
         .await;
     let names = fixture.names().await;
     fixture.drop().await;
@@ -260,7 +264,7 @@ async fn rolls_back_when_a_statement_would_change_two_rows() {
     // Act
     let result = fixture
         .admin
-        .apply_changes(&fixture.table, &[rename("1", "z")])
+        .apply_changes(&fixture.table, &[rename("1", "z")], &mut |_| {})
         .await;
     let changed = fixture
         .sql("SELECT count(*) FROM {} WHERE name = 'z'")
@@ -281,7 +285,10 @@ async fn refuses_changes_to_a_table_without_a_primary_key() {
     };
 
     // Act
-    let result = fixture.admin.apply_changes(&fixture.table, &[insert]).await;
+    let result = fixture
+        .admin
+        .apply_changes(&fixture.table, &[insert], &mut |_| {})
+        .await;
     let rows = fixture.sql("SELECT * FROM {}").await;
     fixture.drop().await;
 
@@ -302,7 +309,7 @@ async fn refuses_a_key_that_is_not_the_primary_key() {
     // Act
     let result = fixture
         .admin
-        .apply_changes(&fixture.table, &[by_name])
+        .apply_changes(&fixture.table, &[by_name], &mut |_| {})
         .await;
     let names = fixture.names().await;
     fixture.drop().await;
@@ -324,7 +331,7 @@ async fn blocks_production_until_writing_is_enabled() {
 
     // Act
     let result = production
-        .apply_changes(&fixture.table, &[rename("1", "z")])
+        .apply_changes(&fixture.table, &[rename("1", "z")], &mut |_| {})
         .await;
     let names = fixture.names().await;
     fixture.drop().await;
@@ -347,7 +354,7 @@ async fn writes_to_production_once_writing_is_enabled() {
 
     // Act
     production
-        .apply_changes(&fixture.table, &[rename("1", "z")])
+        .apply_changes(&fixture.table, &[rename("1", "z")], &mut |_| {})
         .await
         .unwrap();
     let names = fixture.names().await;
@@ -370,7 +377,7 @@ async fn never_writes_on_a_read_only_connection() {
 
     // Act
     let result = read_only
-        .apply_changes(&fixture.table, &[rename("1", "z")])
+        .apply_changes(&fixture.table, &[rename("1", "z")], &mut |_| {})
         .await;
     let names = fixture.names().await;
     fixture.drop().await;
@@ -389,7 +396,7 @@ async fn does_not_join_a_transaction_open_in_the_editor() {
     // Act
     fixture
         .admin
-        .apply_changes(&fixture.table, &[rename("1", "z")])
+        .apply_changes(&fixture.table, &[rename("1", "z")], &mut |_| {})
         .await
         .unwrap();
     fixture.sql("ROLLBACK").await;
@@ -414,7 +421,10 @@ async fn does_not_overwrite_a_value_changed_by_someone_else() {
         .await;
 
     // Act
-    let result = fixture.admin.apply_changes(&fixture.table, &[change]).await;
+    let result = fixture
+        .admin
+        .apply_changes(&fixture.table, &[change], &mut |_| {})
+        .await;
 
     // Assert
     let names = fixture.names().await;
@@ -438,7 +448,10 @@ async fn does_not_delete_a_row_changed_by_someone_else() {
         .await;
 
     // Act
-    let result = fixture.admin.apply_changes(&fixture.table, &[change]).await;
+    let result = fixture
+        .admin
+        .apply_changes(&fixture.table, &[change], &mut |_| {})
+        .await;
 
     // Assert
     let names = fixture.names().await;

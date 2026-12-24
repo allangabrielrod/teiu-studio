@@ -21,12 +21,13 @@ use tokio_postgres_rustls::MakeRustlsConnect;
 
 use super::{
     Change, Column, ColumnDefinition, ColumnType, ColumnValue, DbError, ErrorKind, EventSink,
-    Index, Node, NodeRef, Profile, QueryEvent, ReadItem, Result, RowSink, SchemaDiagram, Session,
-    SslMode, StatsSnapshot, StructureColumn, TableColumns, TableData, TableRef, TableStructure,
+    Index, Node, NodeRef, Profile, QueryEvent, ReadItem, Result, RowSink, SchemaDiagram,
+    ScriptSink, Session, SslMode, StatsSnapshot, StructureColumn, TableColumns, TableData,
+    TableRef, TableStructure,
 };
 use super::{postgres_diagram, postgres_edit, postgres_profile, postgres_structure};
 use crate::import::{self, ImportData, Imported};
-use crate::ssh::{SshAccess, Tunnel};
+use crate::ssh::{Forward, SshAccess, Tunnel};
 
 const ROWS_PER_EVENT: usize = 200;
 const MAX_CELL_CHARS: usize = 10_000;
@@ -132,6 +133,7 @@ pub(super) fn db_error(error: tokio_postgres::Error, sql: &str) -> DbError {
         hint: db.hint().map(str::to_owned),
         line,
         host_key: None,
+        values: Box::default(),
     }
 }
 
@@ -552,11 +554,16 @@ async fn import_in(client: &Client, data: &ImportData) -> Result<Imported> {
                 let sql = postgres_edit::insert(schema, table, &rows.columns, chunk)?;
                 done.rows += run_one(client, &sql).await.map_err(|mut error| {
                     let first = number * ROWS_PER_INSERT + 1;
-                    let range = format!("Rows {first} to {} of the file", first + chunk.len() - 1);
+                    let range = [first, first + chunk.len() - 1].map(|row| row.to_string());
                     error.line = None;
-                    error.detail = Some(match error.detail {
-                        Some(detail) => format!("{range}. {detail}"),
-                        None => range,
+                    error.values.detail_args = range.to_vec();
+                    error.detail = Some(match error.detail.take() {
+                        // The server's own words are passed on as an argument.
+                        Some(server) => {
+                            error.values.detail_args.push(server);
+                            "Rows {0} to {1} of the file. {2}".to_owned()
+                        }
+                        None => "Rows {0} to {1} of the file".to_owned(),
                     });
                     error
                 })?;
@@ -948,7 +955,7 @@ impl Session for PgSession {
                 );
                 leaves(self.names(database, &sql, &[schema, name]).await?, "trigger", at)
             }
-            other => return Err(DbError::other(format!("unknown tree node: {other}"))),
+            other => return Err(DbError::other("Unknown tree node: {0}").arg(other)),
         })
     }
 
@@ -978,7 +985,7 @@ impl Session for PgSession {
         result.and(end)
     }
 
-    async fn explain(&self, sql: &str) -> Result<serde_json::Value> {
+    async fn explain(&self, sql: &str, sent: ScriptSink<'_>) -> Result<serde_json::Value> {
         let client = self
             .query
             .try_lock()
@@ -991,6 +998,7 @@ impl Session for PgSession {
         }
         // Kept on one line, so error positions still point into the script.
         let explain = format!("EXPLAIN (ANALYZE, VERBOSE, FORMAT JSON) {sql}");
+        sent(&explain);
         // Never the simple protocol here: it would run a second statement after
         // the explained one. A prepared statement holds one command only.
         let statement = client
@@ -1194,7 +1202,12 @@ impl Session for PgSession {
         postgres_edit::statements(table, changes)
     }
 
-    async fn apply_changes(&self, table: &TableRef, changes: &[Change]) -> Result<()> {
+    async fn apply_changes(
+        &self,
+        table: &TableRef,
+        changes: &[Change],
+        sent: ScriptSink<'_>,
+    ) -> Result<()> {
         self.check_writable()?;
         let statements = postgres_edit::statements(table, changes)?;
         let client = self.open_for(table).await?;
@@ -1206,6 +1219,7 @@ impl Session for PgSession {
             .map_err(|e| db_error(e, begin))?;
         let (_, primary_key) = describe(&client, table).await?;
         check_keys(&primary_key, changes)?;
+        sent(&statements.join("\n"));
         run_in_transaction(&client, &statements).await?;
         commit(&client).await
     }
@@ -1225,7 +1239,12 @@ impl Session for PgSession {
         postgres_structure::add_column(table, column)
     }
 
-    async fn add_column(&self, table: &TableRef, column: &ColumnDefinition) -> Result<()> {
+    async fn add_column(
+        &self,
+        table: &TableRef,
+        column: &ColumnDefinition,
+        sent: ScriptSink<'_>,
+    ) -> Result<()> {
         self.check_writable()?;
         let sql = postgres_structure::add_column(table, column)?;
         let client = self.open_for(table).await?;
@@ -1235,6 +1254,7 @@ impl Session for PgSession {
             .batch_execute(begin)
             .await
             .map_err(|e| db_error(e, begin))?;
+        sent(&sql);
         // The extended protocol runs a single statement.
         client
             .execute(sql.as_str(), &[])
@@ -1352,6 +1372,16 @@ impl Session for PgSession {
 
     fn writable(&self) -> bool {
         self.writable.load(Ordering::SeqCst)
+    }
+
+    async fn forward(&self) -> Result<Option<Forward>> {
+        match &self.tunnel {
+            Some(tunnel) => tunnel
+                .forward(&self.profile.host, self.profile.port)
+                .await
+                .map(Some),
+            None => Ok(None),
+        }
     }
 
     async fn create_database(&self, name: &str) -> Result<()> {
@@ -1700,7 +1730,7 @@ mod tests {
         session.set_query_timeout(Some(1)).await.unwrap();
 
         // Act
-        let result = session.explain("SELECT pg_sleep(5)").await;
+        let result = session.explain("SELECT pg_sleep(5)", &mut |_| {}).await;
 
         // Assert
         assert_eq!(result.unwrap_err().kind, ErrorKind::Cancelled);
