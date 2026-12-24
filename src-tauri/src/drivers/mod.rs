@@ -9,6 +9,8 @@ mod postgres_diagram;
 mod postgres_edit;
 mod postgres_profile;
 mod postgres_structure;
+pub mod sqlserver;
+mod sqlserver_value;
 
 use std::sync::Arc;
 
@@ -60,6 +62,9 @@ pub async fn connect(
         )),
         Engine::Mysql => Ok(Arc::new(
             mysql::MySqlSession::connect_with(profile, password, ssh).await?,
+        )),
+        Engine::SqlServer => Ok(Arc::new(
+            sqlserver::SqlServerSession::connect_with(profile, password, ssh).await?,
         )),
         engine => Err(DbError::other("{0} is not supported yet").arg(engine.name())),
     }

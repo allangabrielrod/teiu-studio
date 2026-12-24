@@ -8,6 +8,12 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- SQL Server connections with SQL Server authentication, encryption options, named instances
+  and SSH tunnel, an object browser, and a T-SQL editor with completion, `GO` batches, several
+  result sets, cancel and query timeout; history, saved queries and CSV and JSON export.
+  Read-only and production connections only run queries, and destructive statements are
+  confirmed. The table screens, diagram, import, SQL inserts, formatter, planner, profiler and
+  backup do not work with SQL Server yet.
 - MySQL connections, with SSL and SSH tunnel, an object browser with stored procedures,
   functions, views and events, and an editor with completion, cancel, query timeout and
   `DELIMITER`. Read-only and production connections only run statements that read. The planner,

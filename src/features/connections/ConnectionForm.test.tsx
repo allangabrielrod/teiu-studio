@@ -34,3 +34,19 @@ it("shows what to check when the connection test fails", async () => {
   // Assert
   expect(document.body.textContent).toContain("Check the database name.");
 });
+
+const press = (label: string) =>
+  act(async () => [...document.querySelectorAll("button")].find((b) => b.textContent === label)!.click());
+
+it("offers SQL Server authentication only", async () => {
+  // Arrange
+  const root = mount(document.body);
+  await act(async () => root.render(<ConnectionForm id={null} />));
+
+  // Act
+  await press("SQL Server");
+
+  // Assert
+  const offered = [...document.querySelectorAll<HTMLButtonElement>('[aria-label="Authentication"] button')];
+  expect(offered.filter((b) => !b.disabled).map((b) => b.textContent)).toEqual(["SQL Server"]);
+});

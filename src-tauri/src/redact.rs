@@ -3,7 +3,7 @@
 //! loses its literals too. It cannot recognize a secret in a statement that names
 //! none of the usual words for one.
 
-use sqlparser::dialect::{Dialect, MySqlDialect, PostgreSqlDialect};
+use sqlparser::dialect::{Dialect, MsSqlDialect, MySqlDialect, PostgreSqlDialect};
 use sqlparser::tokenizer::{Token, Tokenizer, Whitespace};
 
 use crate::drivers::Engine;
@@ -12,8 +12,12 @@ use crate::drivers::Engine;
 /// so it can never set a password to the placeholder.
 const MASK: &str = "<redacted>";
 
-fn mentions_secret(text: &str) -> bool {
+fn mentions_secret(engine: Engine, text: &str) -> bool {
     let text = text.to_ascii_lowercase();
+    // How SQL Server's connection strings write a password.
+    if engine == Engine::SqlServer && text.contains("pwd") {
+        return true;
+    }
     // The last test is a connection URI, which may carry `user:password@`.
     // The last name is MySQL's `IDENTIFIED BY 'password'`.
     const NAMES: [&str; 10] = [
@@ -31,7 +35,13 @@ fn mentions_secret(text: &str) -> bool {
     NAMES.iter().any(|name| text.contains(name)) || (text.contains("://") && text.contains('@'))
 }
 
-fn is_literal(token: &Token) -> bool {
+fn is_literal(engine: Engine, token: &Token) -> bool {
+    // With `QUOTED_IDENTIFIER` off, SQL Server reads `"…"` as a string.
+    if engine == Engine::SqlServer
+        && matches!(token, Token::Word(word) if word.quote_style == Some('"'))
+    {
+        return true;
+    }
     // Only MySQL's dialect reads `"…"` as a string; for PostgreSQL it is a name.
     matches!(
         token,
@@ -54,27 +64,29 @@ pub fn redact(sql: &str) -> String {
 /// `sql` as it may be stored: in each statement that mentions a password, every
 /// string literal is masked and comments are dropped.
 pub fn redact_for(engine: Engine, sql: &str) -> String {
-    if !mentions_secret(sql) {
+    if !mentions_secret(engine, sql) {
         return sql.to_owned();
     }
     let dialect: &dyn Dialect = match engine {
         Engine::Mysql => &MySqlDialect {},
+        Engine::SqlServer => &MsSqlDialect {},
         _ => &PostgreSqlDialect {},
     };
     let Ok(tokens) = Tokenizer::new(dialect, sql).with_unescape(false).tokenize() else {
         return MASK.to_owned();
     };
     tokens
-        .split_inclusive(|token| *token == Token::SemiColon)
+        // T-SQL needs no `;`, so there the whole script is one piece.
+        .split_inclusive(|token| engine != Engine::SqlServer && *token == Token::SemiColon)
         .map(|statement| {
             let text: String = statement.iter().map(ToString::to_string).collect();
-            if !mentions_secret(&text) {
+            if !mentions_secret(engine, &text) {
                 return text;
             }
             statement
                 .iter()
                 .map(|token| {
-                    if is_literal(token) {
+                    if is_literal(engine, token) {
                         MASK.to_owned()
                     } else if is_comment(token) {
                         "\n".to_owned()
@@ -224,6 +236,30 @@ mod tests {
     fn drops_a_mysql_hash_comment_that_mentions_a_password() {
         // Act
         let stored = redact_for(Engine::Mysql, "SELECT 1 # password: hunter2");
+
+        // Assert
+        assert!(!stored.contains("hunter2"), "{stored}");
+    }
+
+    #[test]
+    fn masks_the_password_of_a_sql_server_login() {
+        // Act
+        let stored = redact_for(
+            Engine::SqlServer,
+            "CREATE LOGIN ana WITH PASSWORD = N'hunter2'",
+        );
+
+        // Assert
+        assert!(!stored.contains("hunter2"), "{stored}");
+    }
+
+    #[test]
+    fn masks_a_password_that_follows_without_a_semicolon() {
+        // Act
+        let stored = redact_for(
+            Engine::SqlServer,
+            "PRINT 'password'\nEXEC sp_addlogin 'ana', 'hunter2'",
+        );
 
         // Assert
         assert!(!stored.contains("hunter2"), "{stored}");

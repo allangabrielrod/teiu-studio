@@ -17,6 +17,7 @@ use teiu_studio_lib::backup::{
 };
 use teiu_studio_lib::drivers::mysql::MySqlSession;
 use teiu_studio_lib::drivers::postgres::PgSession;
+use teiu_studio_lib::drivers::sqlserver::SqlServerSession;
 use teiu_studio_lib::drivers::{
     Change, ColumnDefinition, ColumnValue, DbError, Engine, Environment, ErrorKind, NodeRef,
     Profile, QueryEvent, ReadItem, Session, Ssh, SshMethod, SslMode, TableRef,
@@ -1625,6 +1626,39 @@ async fn a_mysql_connection_goes_through_the_tunnel_with_its_encryption() {
     session
         .execute(
             "SELECT name FROM customers ORDER BY id LIMIT 1",
+            1,
+            &mut |e| events.push(e),
+        )
+        .await
+        .unwrap();
+
+    // Assert
+    let ana = events
+        .iter()
+        .any(|e| matches!(e, QueryEvent::Rows { rows } if rows[0][0].as_deref() == Some("Ana")));
+    assert!(ana, "{events:?}");
+}
+
+#[tokio::test]
+async fn a_sql_server_connection_goes_through_the_tunnel_with_its_encryption() {
+    // Arrange
+    let bastion = bastion_to(51433).await;
+    let profile = Profile {
+        engine: Engine::SqlServer,
+        port: 1433,
+        ssl: SslMode::Prefer,
+        ..bastion.profile()
+    };
+    bastion.record("", &bastion.host_key);
+    let session = SqlServerSession::connect_with(profile, "teiu".into(), &bastion.access(""))
+        .await
+        .expect("is the compose database up?");
+    let mut events = Vec::new();
+
+    // Act
+    session
+        .execute(
+            "SELECT TOP 1 name FROM dbo.customers ORDER BY id",
             1,
             &mut |e| events.push(e),
         )

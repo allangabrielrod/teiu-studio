@@ -1,7 +1,7 @@
 # Architecture
 
 ```
-React (src/)  ──invoke──▶  commands.rs  ──▶  Session trait  ──▶  PostgreSQL, MySQL
+React (src/)  ──invoke──▶  commands.rs  ──▶  Session trait  ──▶  PostgreSQL, MySQL, SQL Server
               ◀─Channel──                    (drivers/)
                            store.rs  ──▶  connections.json + system password store
                            ssh.rs    ──▶  tunnel and host key verification
@@ -9,6 +9,7 @@ React (src/)  ──invoke──▶  commands.rs  ──▶  Session trait  ─�
                            saved.rs ───▶  saved_queries.json, saved_folders.json
                            guard.rs  ──▶  destructive statement detection
                            mysql_script.rs ─▶ MySQL statements and what may run read-only
+                           tsql.rs ───▶  T-SQL batches, read-only check and risks
                            export.rs ──▶  CSV, JSON and SQL files
                            import.rs ◀──  CSV, JSON and SQL files
                            backup.rs ──▶  pg_dump and pg_restore, backups.json
@@ -220,6 +221,26 @@ statements of a change need each column's type, so the session keeps the columns
 it loaded; apply reads them again inside its transaction and refuses if they differ. Each row
 is selected `FOR UPDATE` before it is changed, since an update that changes nothing counts no
 row.
+
+## SQL Server
+
+`drivers/sqlserver.rs` uses `mssql-tds`, Microsoft's Rust implementation of TDS (MIT), with the
+system's TLS (OpenSSL on Linux). It was chosen over `tiberius`, which has had little upkeep,
+and over community forks, since this code handles passwords. It keeps one editor connection
+and one catalog connection, and does not let the driver reconnect on its own. Browsing other
+databases uses three-part names, which Azure SQL Database does not allow. Through a tunnel it
+connects to a single-use local port, as MySQL does, and checks the certificate against the
+server's name.
+
+The profile has no field of its own for SQL Server: the instance name is part of the host, as
+`server\instance`, and the SSL modes mean Optional (`off`), Mandatory with Trust server
+certificate (`prefer`), Mandatory (`require`) and Strict (`verify-full`).
+
+`tsql.rs` reads scripts for the driver and `guard.rs`. It does not parse T-SQL: it lexes it,
+splits at `GO`, and works on the tokens. Read-only is described in [SPEC.md](../SPEC.md#safety);
+a change there needs a way out added to the tests in `tsql/tests.rs` and
+`tests/sqlserver.rs`. The driver values arrive typed, and `drivers/sqlserver_value.rs` writes
+them as text.
 
 ## Adding an engine
 
