@@ -78,7 +78,7 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [x] MySQL: table structure and Add column (#115)
 - [x] MySQL: SQL inserts in export (#118)
 - [ ] MySQL: import, and backup and restore
-- [ ] MySQL: formatter
+- [x] MySQL: formatter (#120)
 - [ ] SQL Server (check the state of the Rust drivers first)
 - [ ] Oracle (check the state of the Rust drivers first)
 - [ ] MongoDB, Redis, Cassandra

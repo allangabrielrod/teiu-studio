@@ -294,7 +294,11 @@ Screens `Main`, `Autocomplete`, `Running`, `QueryError`, `NoRows`, `Search`.
 - Toolbar: **Format** and **Run**. `⌘/Ctrl Enter` runs the selection, or the whole editor.
 - **Format** (`⌘/Ctrl Shift F`) formats the selection, or the whole editor, as one undoable
   edit, with the keyword case and tab width chosen in Settings. A script that cannot be
-  formatted without changing its meaning stays unchanged.
+  formatted without changing its meaning stays unchanged. MySQL is read with its default
+  `sql_mode` (a backslash escapes inside quotes). On MySQL only words reserved before version
+  8.0 change case, plus `end` closing a `CASE` and `offset` after a `LIMIT`, since other words
+  may be case-sensitive table names. A script with `DELIMITER` or a name that starts with a
+  digit stays unchanged.
 - Suggestions show name and type: the data type for a column, and otherwise Table, View, Schema
   or Keyword. Arrows choose, Enter or Tab inserts, Esc closes, `Ctrl Space` reopens.
 - The divider between editor and results can be dragged or moved with the arrow keys, and
@@ -334,14 +338,14 @@ statement outside a transaction: earlier statements of a script may already be c
 
 Works: connecting (SSL modes and SSH tunnel), the object browser, the editor with highlighting
 and completion (names quoted with backquotes), Run with the row limit, cancel, query timeout
-and errors with a line, history, saved queries, command search, the
+and errors with a line, history, saved queries, command search, **Format**, the
 [table editor and structure](#table-editor-and-structure-table-structure), the
 [ER diagram](#er-diagram-diagram), export of results and tables as CSV, JSON or
 [SQL inserts](#import-and-export-transfer), and the confirmation and read-only rules of
 [Safety](#safety).
 
 Not available, shown disabled or with a message: the query planner, the profiler, backup and
-restore, import, and **Format**.
+restore, and import.
 
 The structure needs MySQL 8.0.13 or later. **Add column** writes the type's name from a fixed
 list (with its sizes, `unsigned`, `zerofill` or the values of an `enum` or `set`, without
