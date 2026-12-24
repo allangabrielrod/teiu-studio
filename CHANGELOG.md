@@ -17,6 +17,8 @@ All notable changes are listed here. The format follows
 - The Profile tab no longer shows the results when the tab has no successful run to profile.
 - The description of the latency chart, read by screen readers, says which minutes were slow.
 - The mascot keeps animating when the system pauses animated images.
+- The query history also records what the query planner, the table editor's Apply and Add
+  column run, including failed runs.
 
 ## [0.1.0] - 2026-12-23
 

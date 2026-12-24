@@ -59,6 +59,8 @@ reading the structure uses the catalog client.
 3. Columns and rows go to the interface in blocks through a Tauri channel.
 4. Rows past the limit are read and discarded. Cancelling instead would roll back writes.
 5. The run is recorded in the history. `json_file.rs` reads and writes such local lists.
+   `explain_query`, `apply_changes` and `add_column` are recorded too: the driver hands the
+   script to a `ScriptSink` just before sending it, so a refused one leaves no entry.
 6. `cancel_query` uses a PostgreSQL cancel token, which works while the client is busy.
 
 The query timeout is a `statement_timeout` set on the query client only while it is outside a

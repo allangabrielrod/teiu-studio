@@ -205,7 +205,7 @@ async fn adds_the_column_as_defined() {
     // Act
     fixture
         .admin
-        .add_column(&fixture.table, &note())
+        .add_column(&fixture.table, &note(), &mut |_| {})
         .await
         .unwrap();
     let added = fixture.column("Note").await.unwrap();
@@ -237,7 +237,9 @@ async fn blocks_adding_a_column_in_production_until_writing_is_enabled() {
     .await;
 
     // Act
-    let result = production.add_column(&fixture.table, &note()).await;
+    let result = production
+        .add_column(&fixture.table, &note(), &mut |_| {})
+        .await;
     let added = fixture.column("Note").await;
     fixture.drop().await;
 
@@ -259,7 +261,7 @@ async fn adds_a_column_in_production_once_writing_is_enabled() {
 
     // Act
     production
-        .add_column(&fixture.table, &note())
+        .add_column(&fixture.table, &note(), &mut |_| {})
         .await
         .unwrap();
     let added = fixture.column("Note").await;
@@ -281,7 +283,9 @@ async fn never_adds_a_column_on_a_read_only_connection() {
     .await;
 
     // Act
-    let result = read_only.add_column(&fixture.table, &note()).await;
+    let result = read_only
+        .add_column(&fixture.table, &note(), &mut |_| {})
+        .await;
     let added = fixture.column("Note").await;
     fixture.drop().await;
 

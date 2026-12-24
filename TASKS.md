@@ -41,6 +41,7 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [x] Saved queries
 - [x] Rename and delete saved queries and folders
 - [x] Query history
+- [x] History records the planner, table Apply and Add column, not only Run (#75)
 - [x] Table editor
 - [x] Table structure
 - [x] Query planner

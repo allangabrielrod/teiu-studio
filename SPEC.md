@@ -346,7 +346,12 @@ Search and a filter by connection. Each entry has the query, connection, time, d
 **Open**, which loads the query into a new editor tab on its connection, without running it.
 **Clear history** asks first, keeps saved queries and cannot be undone.
 
-- Every script sent to the server is recorded, including failed and cancelled runs.
+- Every script sent to the server by Run, the query planner and the table editor's **Apply**
+  and **Add column** is recorded, including failed and cancelled runs. Imports are not. The
+  planner's entry is the whole `EXPLAIN (ANALYZE, …)` statement, and **Apply**'s is the
+  reviewed statements, without the transaction around them. A script that was never sent is
+  not recorded: one waiting for confirmation, one refused because another query is running,
+  or an **Apply** or **Add column** on a read-only connection.
 - History stays on this computer and is never logged. It keeps the last 1,000 runs; scripts
   over 100 KB are not recorded.
 - In a statement that mentions a password, secret, token, key or credential, string literals

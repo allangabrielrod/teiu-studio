@@ -52,6 +52,8 @@ export function AddColumn({ table, onClose, onAdded }: Props) {
     } catch (failure) {
       setError(toDbError(failure));
       setApplying(false);
+    } finally {
+      useApp.getState().historyChanged();
     }
   };
 

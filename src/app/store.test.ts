@@ -16,6 +16,7 @@ vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
 
 const { useApp } = await import("./store");
 const { defaults, usePreferences } = await import("../features/settings/preferences");
+const { useTables, emptyTable } = await import("../features/table/store");
 
 describe("useDatabase", () => {
   beforeEach(() => {
@@ -213,6 +214,30 @@ it("announces a history change after a run", async () => {
 
   // Act
   await useApp.getState().run("SELECT 1");
+
+  // Assert
+  expect(useApp.getState().historyVersion).toBe(1);
+});
+
+it("announces a history change after an explain", async () => {
+  // Arrange
+  explainQuery.mockResolvedValueOnce({ status: "done", plan: [] });
+  useApp.setState({ activeId: "a", connected: { a: true }, runs: {}, plans: {}, historyVersion: 0 });
+
+  // Act
+  await useApp.getState().explain("SELECT 1");
+
+  // Assert
+  expect(useApp.getState().historyVersion).toBe(1);
+});
+
+it("announces a history change once an apply ends", () => {
+  // Arrange
+  useTables.setState({ tables: { orders: { ...emptyTable, applying: true } } });
+  useApp.setState({ historyVersion: 0 });
+
+  // Act
+  useTables.setState({ tables: { orders: emptyTable } });
 
   // Assert
   expect(useApp.getState().historyVersion).toBe(1);

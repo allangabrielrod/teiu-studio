@@ -384,7 +384,10 @@ async fn explain_returns_the_measured_plan() {
     let session = connect(profile()).await;
 
     // Act
-    let plan = session.explain("SELECT * FROM orders;").await.unwrap();
+    let plan = session
+        .explain("SELECT * FROM orders;", &mut |_| {})
+        .await
+        .unwrap();
 
     // Assert
     assert!(plan[0]["Plan"]["Actual Total Time"].is_number());
@@ -401,7 +404,7 @@ async fn explain_never_runs_a_second_statement() {
 
     // Act
     let result = session
-        .explain("SELECT 1; INSERT INTO second VALUES (1)")
+        .explain("SELECT 1; INSERT INTO second VALUES (1)", &mut |_| {})
         .await;
     let (_, events) = run(&session, "SELECT n FROM second", 1).await;
 
@@ -422,7 +425,7 @@ async fn explain_cannot_write_on_a_read_only_session() {
 
     // Act
     let result = session
-        .explain("UPDATE orders SET total = total WHERE false")
+        .explain("UPDATE orders SET total = total WHERE false", &mut |_| {})
         .await;
 
     // Assert
@@ -444,7 +447,7 @@ async fn explain_cannot_write_through_a_function_on_a_read_only_session() {
     session.set_writable(false).await.unwrap();
 
     // Act
-    let result = session.explain("SELECT pg_temp.touch()").await;
+    let result = session.explain("SELECT pg_temp.touch()", &mut |_| {}).await;
 
     // Assert
     assert_eq!(result.unwrap_err().kind, ErrorKind::ReadOnly);
@@ -456,7 +459,9 @@ async fn explain_refuses_placeholders_as_a_query_error() {
     let session = connect(profile()).await;
 
     // Act
-    let result = session.explain("SELECT * FROM orders WHERE id = $1").await;
+    let result = session
+        .explain("SELECT * FROM orders WHERE id = $1", &mut |_| {})
+        .await;
 
     // Assert
     assert_eq!(result.unwrap_err().kind, ErrorKind::Sql);
@@ -623,7 +628,7 @@ async fn explain_undoes_what_the_statement_wrote() {
 
     // Act
     let result = admin
-        .explain(&format!("INSERT INTO {table} VALUES (1)"))
+        .explain(&format!("INSERT INTO {table} VALUES (1)"), &mut |_| {})
         .await;
 
     // Assert
@@ -644,7 +649,7 @@ async fn explain_keeps_the_open_transaction_of_the_user() {
 
     // Act
     let result = admin
-        .explain(&format!("INSERT INTO {table} VALUES (2)"))
+        .explain(&format!("INSERT INTO {table} VALUES (2)"), &mut |_| {})
         .await;
 
     // Assert
