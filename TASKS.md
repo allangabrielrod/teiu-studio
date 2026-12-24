@@ -27,6 +27,9 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [ ] The import file dialog, file drop, and cancelling from the native window
 - [ ] Backup and restore in the native window: folder and file dialogs, and finding the client
   tools when the app is opened from the Finder
+- [ ] MySQL backup and restore with client tools installed on the computer (macOS, Windows,
+  Linux): the tests use those of the sample database's container
+- [ ] MySQL backup with `Verify identity` against a certificate the system trusts
 - [ ] A scheduled backup firing in the native window, with the password read from the system
   store while the app is in the background
 - [ ] Native window on macOS, including the position of the window buttons
@@ -72,13 +75,15 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 
 - [x] Engine in the profile, one place that chooses the driver, per-engine form and dialect (#25)
 - [x] MySQL: connection, object browser, editor, safety (#26)
-- [ ] MySQL: query planner and profiler
+- [x] MySQL: query planner (#121)
+- [x] MySQL: profiler (#122)
 - [x] MySQL: ER diagram (#117)
 - [x] MySQL: table editor (#116)
 - [x] MySQL: table structure and Add column (#115)
 - [x] MySQL: SQL inserts in export (#118)
-- [ ] MySQL: import, and backup and restore
-- [ ] MySQL: formatter
+- [x] MySQL: import (#119)
+- [x] MySQL: backup and restore (#123)
+- [x] MySQL: formatter (#120)
 - [x] SQL Server: connection, object browser, editor, history, CSV and JSON export, safety (#27)
 - [ ] SQL Server: table editor, table structure and ER diagram (#27)
 - [ ] SQL Server: import, SQL inserts, and backup and restore (#27)

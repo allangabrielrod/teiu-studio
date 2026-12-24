@@ -1671,3 +1671,47 @@ async fn a_sql_server_connection_goes_through_the_tunnel_with_its_encryption() {
         .any(|e| matches!(e, QueryEvent::Rows { rows } if rows[0][0].as_deref() == Some("Ana")));
     assert!(ana, "{events:?}");
 }
+
+fn mysql_tools() -> Vec<PathBuf> {
+    let chosen = std::env::var_os("TEIU_MYSQL_BIN")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../dev/mysql-tools"));
+    vec![chosen]
+}
+
+#[tokio::test]
+async fn backs_up_mysql_through_the_tunnel() {
+    // Arrange
+    let bastion = bastion_to(53306).await;
+    bastion.record("", &bastion.host_key);
+    let profile = Profile {
+        engine: Engine::Mysql,
+        ..bastion.profile()
+    };
+    let session = MySqlSession::connect_with(profile.clone(), "teiu".into(), &bastion.access(""))
+        .await
+        .unwrap();
+    let job = Job {
+        profile: &profile,
+        password: "teiu",
+        database: "shop_dev",
+        // Only the structure: other tests change the rows of the sample database.
+        contents: Contents::Schema,
+        compress: false,
+        encryption: None,
+        scheduled: false,
+    };
+
+    // Act
+    let backup = backup::back_up(
+        &backups_of(&bastion),
+        &session,
+        job,
+        &mysql_tools(),
+        not_cancelled(),
+    )
+    .await;
+
+    // Assert
+    assert_eq!(backup.unwrap().check, Check::Verified);
+}

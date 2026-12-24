@@ -2,7 +2,7 @@ import type { EditorView } from "@codemirror/view";
 import { useRef, useState } from "react";
 import { Icon } from "../../app/icons";
 import { modKey } from "../../app/platform";
-import { engineOf } from "../../app/engines";
+import { engineOf, worksWith } from "../../app/engines";
 import { useActive, useApp, useT } from "../../app/store";
 import { ResultsPanel } from "../results/ResultsPanel";
 import { formatEditor } from "./format";
@@ -41,8 +41,8 @@ export function Workspace() {
             <button className="addtab" aria-label={t("New query tab")} title={`${t("New query")} (${modKey}T)`} onClick={newTab}>+</button>
           </div>
           <button className="btn sp" title={`${t("Save query")} (${modKey}S)`} aria-label={t("Save")} onClick={() => askSave(true)}><Icon name="bookmark" size={14} /></button>
-          <button className="btn" disabled={!active || !engineOf(active).allTools} title={`${t("Explain query")} (${modKey}E)`} aria-label={t("Explain query")} onClick={() => show({ name: "plan" })}><Icon name="plan" size={14} /></button>
-          <button className="btn" title={t("Format query")} disabled={!engineOf(active).allTools} onClick={() => view.current && formatEditor(view.current)}>{t("Format")}</button>
+          <button className="btn" disabled={!active || !worksWith(engineOf(active), "plan")} title={`${t("Explain query")} (${modKey}E)`} aria-label={t("Explain query")} onClick={() => show({ name: "plan" })}><Icon name="plan" size={14} /></button>
+          <button className="btn" title={t("Format query")} disabled={!worksWith(engineOf(active), "format")} onClick={() => view.current && formatEditor(view.current, engineOf(active).id)}>{t("Format")}</button>
           <button className="btn pri" disabled={!connected} onClick={() => view.current && void run(textToRun(view.current))}>
             <Icon name="run" size={14} />
             {t("Run")}

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { engineOf } from "../../app/engines";
+import { engineOf, worksWith } from "../../app/engines";
 import { useActive, useApp, useT } from "../../app/store";
 import type { DbError } from "../../ipc";
 import { walker } from "../../theme";
@@ -115,7 +115,7 @@ function Body({ run }: { run: Run | undefined }) {
       }
       return (
         <>
-          {run.destructive && engineOf(active).allTools && <div className="bar"><BackupOffer /></div>}
+          {run.destructive && worksWith(engineOf(active), "backup") && <div className="bar"><BackupOffer /></div>}
           <Grid columns={run.columns} rows={run.rows} />
         </>
       );
@@ -125,7 +125,7 @@ function Body({ run }: { run: Run | undefined }) {
 function BackupOffer() {
   const t = useT();
   const active = useActive();
-  if (!engineOf(active).allTools) return null;
+  if (!worksWith(engineOf(active), "backup")) return null;
   return (
     <>
       <span className="mu">{t("Restore from a backup if this was a mistake.")}</span>

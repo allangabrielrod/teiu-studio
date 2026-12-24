@@ -5,7 +5,7 @@
 
 use std::io::ErrorKind as IoErrorKind;
 use std::pin::pin;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -16,12 +16,14 @@ use rustls::RootCertStore;
 use tokio::sync::{Mutex, watch};
 
 use super::mysql_edit;
+use super::mysql_import;
+use super::mysql_plan;
 use super::mysql_structure;
 use super::postgres::{MAX_CELL_CHARS, ROWS_PER_EVENT, clip};
 use super::{
     Change, ColumnDefinition, ColumnType, DbError, Engine, ErrorKind, EventSink, Node, NodeRef,
     Profile, QueryEvent, ReadItem, Result, RowSink, SchemaDiagram, ScriptSink, Session, SslMode,
-    StatsSnapshot, TableColumns, TableData, TableRef, TableStructure, mysql_diagram,
+    StatsSnapshot, TableColumns, TableData, TableRef, TableStructure, mysql_diagram, mysql_profile,
 };
 use crate::import::{ImportData, Imported, Statement};
 use crate::mysql_script;
@@ -35,9 +37,9 @@ const READ_ONLY_STATEMENTS: &str =
     "This connection is read-only: only SELECT, SHOW, DESCRIBE, EXPLAIN and USE statements run";
 
 /// Schemas the server keeps for itself.
-const SYSTEM: &str = "('information_schema', 'mysql', 'performance_schema', 'sys')";
+pub(super) const SYSTEM: &str = "('information_schema', 'mysql', 'performance_schema', 'sys')";
 
-mod code {
+pub(super) mod code {
     pub const TOO_MANY_CONNECTIONS: u16 = 1040;
     pub const DATABASE_DENIED: u16 = 1044;
     pub const ACCESS_DENIED: u16 = 1045;
@@ -82,7 +84,7 @@ pub(super) fn db_error(error: mysql_async::Error) -> DbError {
 
 /// As [`db_error`], locating the statement in its script. Only a syntax error
 /// says where in the statement it is.
-fn script_error(error: mysql_async::Error, statement: &Statement) -> DbError {
+pub(super) fn script_error(error: mysql_async::Error, statement: &Statement) -> DbError {
     let within = match &error {
         mysql_async::Error::Server(e) if e.code == code::SYNTAX => e
             .message
@@ -309,7 +311,7 @@ async fn set_read_only(conn: &mut Conn, on: bool) -> Result<()> {
 }
 
 /// Whether a transaction is open, as the server's last answer says.
-async fn in_transaction(conn: &mut Conn) -> Result<bool> {
+pub(super) async fn in_transaction(conn: &mut Conn) -> Result<bool> {
     conn.ping().await.map_err(db_error)?;
     Ok(conn.last_ok_packet().is_some_and(|ok| {
         ok.status_flags()
@@ -510,10 +512,6 @@ fn name_parts(table: &str) -> (Option<String>, String) {
     (None, unquoted(table))
 }
 
-fn unavailable() -> DbError {
-    DbError::other("This is not available for {0} yet").arg(Engine::Mysql.name())
-}
-
 fn folder(label: &str, icon: &'static str, kind: &str, parent: &NodeRef) -> Node {
     Node {
         label: label.to_owned(),
@@ -560,6 +558,8 @@ pub struct MySqlSession {
     /// Seconds a statement of the editor may run.
     timeout: std::sync::Mutex<Option<u32>>,
     cancel_asked: AtomicBool,
+    /// The number of the connection the planner is using, or 0.
+    planning: AtomicU32,
     /// Browsing never waits on the editor. Opened when first needed.
     catalog: Mutex<Option<Link>>,
     /// The columns of the tables opened in the table editor.
@@ -617,6 +617,18 @@ impl MySqlSession {
         Ok(())
     }
 
+    /// Runs a statement about a whole database, on a connection of its own.
+    async fn on_server(&self, sql: &str) -> Result<()> {
+        if !self.writable.load(Ordering::SeqCst) {
+            return Err(DbError::new(
+                ErrorKind::ReadOnly,
+                "This connection is read-only",
+            ));
+        }
+        let mut link = self.server.open("").await?;
+        link.conn.query_drop(sql).await.map_err(db_error)
+    }
+
     pub async fn connect_with(profile: Profile, password: String, ssh: &SshAccess) -> Result<Self> {
         let tunnel = match &profile.ssh {
             Some(settings) => Some(Tunnel::open(settings, ssh).await?),
@@ -638,6 +650,7 @@ impl MySqlSession {
             server,
             timeout: Default::default(),
             cancel_asked: Default::default(),
+            planning: Default::default(),
             catalog: Default::default(),
             shapes: Default::default(),
         })
@@ -932,12 +945,65 @@ impl Session for MySqlSession {
         Ok(())
     }
 
-    async fn explain(&self, _: &str, _: ScriptSink<'_>) -> Result<serde_json::Value> {
-        Err(unavailable())
+    /// Explains on a connection of its own, so the editor's transaction is left
+    /// alone. The editor is held meanwhile, as one thing runs at a time.
+    async fn explain(&self, sql: &str, sent: ScriptSink<'_>) -> Result<serde_json::Value> {
+        let mut editor = self
+            .query
+            .try_lock()
+            .map_err(|_| DbError::new(ErrorKind::Busy, "A query is already running"))?;
+        if editor.conn.is_disconnected() {
+            return Err(DbError::new(
+                ErrorKind::Connection,
+                "The connection was lost",
+            ));
+        }
+        self.cancel_asked.store(false, Ordering::SeqCst);
+        // `USE` in the editor may have moved it to another database.
+        let database: Option<Option<String>> = editor
+            .conn
+            .query_first("SELECT DATABASE()")
+            .await
+            .map_err(db_error)?;
+        let mut link = self
+            .server
+            .open(&database.flatten().unwrap_or_default())
+            .await?;
+        let id = link.conn.id();
+        self.planning.store(id, Ordering::SeqCst);
+        let mut expired = false;
+        let result = {
+            let mut work = pin!(async {
+                if self.cancel_asked.load(Ordering::SeqCst) {
+                    return Err(DbError::new(ErrorKind::Cancelled, "Query cancelled"));
+                }
+                mysql_plan::explain(&mut link.conn, sql, self.writable(), sent).await
+            });
+            match self.applied_timeout() {
+                None => work.await,
+                Some(seconds) => tokio::select! {
+                    result = &mut work => result,
+                    () = tokio::time::sleep(Duration::from_secs(seconds.into())) => {
+                        expired = true;
+                        tokio::join!(&mut work, self.server.kill(id)).0
+                    }
+                },
+            }
+        };
+        self.planning.store(0, Ordering::SeqCst);
+        // A stopped `SLEEP` succeeds, and nothing was kept either way.
+        if !expired && !self.cancel_asked.load(Ordering::SeqCst) {
+            return result;
+        }
+        let mut error = DbError::new(ErrorKind::Cancelled, "Query cancelled");
+        if expired {
+            error.hint = Some("It ran longer than the query timeout in Settings.".to_owned());
+        }
+        Err(error)
     }
 
     async fn statement_stats(&self) -> Result<StatsSnapshot> {
-        Err(unavailable())
+        mysql_profile::snapshot(self).await
     }
 
     async fn cancel(&self) -> Result<()> {
@@ -946,7 +1012,10 @@ impl Session for MySqlSession {
         if self.query.try_lock().is_ok() {
             return Ok(());
         }
-        self.server.kill(self.query_id).await
+        match self.planning.load(Ordering::SeqCst) {
+            0 => self.server.kill(self.query_id).await,
+            id => self.server.kill(id).await,
+        }
     }
 
     async fn set_writable(&self, writable: bool) -> Result<()> {
@@ -1150,8 +1219,22 @@ impl Session for MySqlSession {
             .await
     }
 
-    async fn import(&self, _: &ImportData, _: watch::Receiver<bool>) -> Result<Imported> {
-        Err(unavailable())
+    async fn irreversible(&self, statements: &[Statement]) -> Result<Vec<usize>> {
+        mysql_import::find_irreversible(self, statements).await
+    }
+
+    async fn import(&self, data: &ImportData, cancel: watch::Receiver<bool>) -> Result<Imported> {
+        if !self.writable() {
+            return Err(DbError::new(
+                ErrorKind::ReadOnly,
+                "This connection is read-only",
+            ));
+        }
+        // A connection of its own, so a script cannot reach the editor's, and
+        // closing it rolls back whatever was not committed.
+        let mut link = self.server.open(&self.server.profile.database).await?;
+        let stop = self.server.kill(link.conn.id());
+        mysql_import::import(&mut link.conn, data, cancel, stop).await
     }
 
     async fn server_version(&self) -> Result<u32> {
@@ -1163,17 +1246,24 @@ impl Session for MySqlSession {
         self.writable.load(Ordering::SeqCst)
     }
 
-    /// Only for PostgreSQL's client tools.
     async fn forward(&self) -> Result<Option<Forward>> {
-        Err(unavailable())
+        match &self.server.tunnel {
+            Some(tunnel) => tunnel
+                .forward(&self.server.profile.host, self.server.profile.port)
+                .await
+                .map(Some),
+            None => Ok(None),
+        }
     }
 
-    async fn create_database(&self, _: &str) -> Result<()> {
-        Err(unavailable())
+    async fn create_database(&self, name: &str) -> Result<()> {
+        self.on_server(&format!("CREATE DATABASE {}", quote(name)))
+            .await
     }
 
-    async fn drop_database(&self, _: &str) -> Result<()> {
-        Err(unavailable())
+    async fn drop_database(&self, name: &str) -> Result<()> {
+        self.on_server(&format!("DROP DATABASE {}", quote(name)))
+            .await
     }
 }
 

@@ -40,6 +40,8 @@ keyring = "4.2.0"
 async-trait = "0.1.92"
 russh = "0.67.1"
 age = "0.11"
+flate2 = "1"
+base64 = "0.22"
 
 
 # The dock icon and the Windows taskbar icon are out of reach of Tauri's `set_icon`.

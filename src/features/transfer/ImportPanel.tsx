@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { engineOf } from "../../app/engines";
+import { engineOf, worksWith } from "../../app/engines";
 import { useActive, useApp, useT } from "../../app/store";
 import { api, type ImportTarget } from "../../ipc";
 import { ConfirmDialog } from "../results/ConfirmDialog";
@@ -29,6 +29,7 @@ export function ImportPanel() {
   const locked = !!active && active.environment === "production" && !writable;
   const blocked = !!active && (active.readOnly || locked);
   const engine = engineOf(active);
+  const works = worksWith(engine, "import");
 
   const target = (): ImportTarget | null => {
     if (script) return null;
@@ -40,7 +41,7 @@ export function ImportPanel() {
     <section className="panel" style={{ flex: 1 }} aria-label={t("Import")}>
       <div className="bar"><b>{t("Import")}</b></div>
       <div style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
-        {!engine.allTools && <span className="mu">{t("Import does not work with {0} yet.", engine.name)}</span>}
+        {!works && <span className="mu">{t("Import does not work with {0} yet.", engine.name)}</span>}
         <div className="drop">{file ? <b>{file.name}</b> : t("Drop a CSV, JSON or SQL file here")}</div>
         <label className="field">
           {t("Into table")}
@@ -49,15 +50,18 @@ export function ImportPanel() {
           </select>
         </label>
         {script && <span className="mu">{t("A SQL file names its own tables.")}</span>}
-        <button className="btn" style={{ justifyContent: "center" }} disabled={!connected || running || !engine.allTools} onClick={() => void choose()}>
+        {script && engine.id === "mysql" && (
+          <span className="mu">{t("MySQL commits statements such as CREATE, ALTER and DROP right away: a script that fails keeps them.")}</span>
+        )}
+        <button className="btn" style={{ justifyContent: "center" }} disabled={!connected || running || !works} onClick={() => void choose()}>
           {t("Choose file")}
         </button>
-        {blocked && engine.allTools && (
+        {blocked && works && (
           <span className="mu">
             {active.readOnly ? t("This connection is read-only") : t("Read-only until you enable writing.")}
           </span>
         )}
-        {locked && !active.readOnly && connected && engine.allTools && (
+        {locked && !active.readOnly && connected && works && (
           <button className="btn" style={{ justifyContent: "center" }} onClick={() => void useApp.getState().setWritable(true)}>
             {t("Enable writing")}
           </button>
@@ -65,7 +69,7 @@ export function ImportPanel() {
         <button
           className="btn pri"
           style={{ justifyContent: "center" }}
-          disabled={!file || !connected || blocked || running || (!script && !value) || !engine.allTools}
+          disabled={!file || !connected || blocked || running || (!script && !value) || !works}
           onClick={() => void start(active!.id, target())}
         >
           {t("Import file")}
@@ -78,6 +82,7 @@ export function ImportPanel() {
           sql={pending.sql}
           risks={pending.risks}
           more={pending.more}
+          note={pending.irreversible ? t("Some of these statements cannot be undone: MySQL commits them right away, or their tables cannot roll back. If the import stops, what they did stays.") : undefined}
           onConfirm={() => void start(pending.connectionId, pending.target, true)}
           onCancel={decline}
         />
@@ -101,7 +106,11 @@ function Result({ result }: { result: ImportResult }) {
   return (
     <div className="err" role="alert">
       {/* A connection lost at COMMIT leaves the outcome unknown. */}
-      {error.kind !== "connection" && <b>{t("Nothing was imported.")}</b>}
+      {error.partial ? (
+        <b>{t("Part of the file was imported and stays in the database.")}</b>
+      ) : (
+        error.kind !== "connection" && <b>{t("Nothing was imported.")}</b>
+      )}
       <div className="mono">{errorMessage(t, error)}</div>
       {error.line !== null && <div>{t("Line {0} of the file", error.line)}</div>}
       {error.detail && <div className="mono">{errorDetail(t, error)}</div>}

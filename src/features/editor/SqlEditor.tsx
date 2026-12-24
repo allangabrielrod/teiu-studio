@@ -7,11 +7,11 @@ import { drawSelection, EditorView, highlightSpecialChars, keymap, lineNumbers }
 import { tags } from "@lezer/highlight";
 import { useEffect, useRef } from "react";
 import { useActive, useApp, useDatabaseName } from "../../app/store";
-import { engineOf } from "../../app/engines";
+import { engineOf, worksWith } from "../../app/engines";
 import { translate, type Language } from "../../i18n";
 import type { TableColumns, Engine } from "../../ipc";
 import { usePreferences, type Preferences } from "../settings/preferences";
-import { formatKey } from "./format";
+import { formatEditor, formatKey } from "./format";
 import { editorSettings } from "./settings";
 
 export const highlight = HighlightStyle.define([
@@ -92,10 +92,11 @@ export function SqlEditor({ tables, viewRef }: { tables: TableColumns[]; viewRef
         extensions: [
           Prec.highest(keymap.of([
             { key: "Mod-Enter", run: (view) => { void useApp.getState().run(textToRun(view)); return true; } },
-            // The formatter reads PostgreSQL only.
             { ...formatKey, run: (view) => {
               const { connections, activeId } = useApp.getState();
-              return !engineOf(connections.find((c) => c.id === activeId)).allTools || formatKey.run(view);
+              const engine = engineOf(connections.find((c) => c.id === activeId));
+              if (worksWith(engine, "format")) formatEditor(view, engine.id);
+              return true;
             } },
           ])),
           lineNumbers(), history(), drawSelection(), highlightSpecialChars(), bracketMatching(), closeBrackets(),

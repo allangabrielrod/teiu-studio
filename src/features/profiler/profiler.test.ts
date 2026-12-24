@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { StatementStats } from "../../ipc";
-import { explainable, lastMinute, minuteMeans, sample, since, slowCount, slowMinutes, slowest } from "./profiler";
+import { explainable, lastMinute, minuteMeans, sample, since, slowCount, slowMinutes, slowest, runnable } from "./profiler";
 
 const statement = (id: string, calls: number, totalMs: number): StatementStats => ({
   id, calls, totalMs, maxMs: 0, rows: calls, query: id,
@@ -188,5 +188,49 @@ describe("slowMinutes", () => {
 
     // Assert
     expect(slow).toEqual([]);
+  });
+});
+
+describe("explainable with MySQL digests", () => {
+  it("asks for values where the digest has a question mark", () => {
+    // Act
+    const kind = explainable("SELECT * FROM `t` WHERE `id` = ?", "mysql");
+
+    // Assert
+    expect(kind).toBe("needsValues");
+  });
+
+  it("asks for values where the digest folded a list", () => {
+    // Act
+    const kind = explainable("SELECT * FROM `t` WHERE `id` IN (...)", "mysql");
+
+    // Assert
+    expect(kind).toBe("needsValues");
+  });
+
+  it("refuses a digest the server cut", () => {
+    // Act
+    const kind = explainable("SELECT `a` , `b` ...", "mysql");
+
+    // Assert
+    expect(kind).toBeNull();
+  });
+});
+
+describe("runnable", () => {
+  it("removes the space MySQL puts before a function's parenthesis", () => {
+    // Act
+    const sql = runnable("SELECT COUNT ( * ) FROM `t`", "mysql");
+
+    // Assert
+    expect(sql).toBe("SELECT COUNT( * ) FROM `t`");
+  });
+
+  it("leaves a PostgreSQL statement as it is", () => {
+    // Act
+    const sql = runnable("SELECT COUNT ( * ) FROM t", "postgres");
+
+    // Assert
+    expect(sql).toBe("SELECT COUNT ( * ) FROM t");
   });
 });
