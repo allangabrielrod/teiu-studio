@@ -335,11 +335,10 @@ statement outside a transaction: earlier statements of a script may already be c
 Works: connecting (SSL modes and SSH tunnel), the object browser, the editor with highlighting
 and completion (names quoted with backquotes), Run with the row limit, cancel, query timeout
 and errors with a line, history, saved queries, command search (without tables), export of
-results as CSV or JSON, and the confirmation and read-only rules of [Safety](#safety).
+results as CSV or JSON, the [table editor](#table-editor-and-structure-table-structure), and the confirmation and read-only rules of [Safety](#safety).
 
 Not available, shown disabled or with a message: the query planner, the profiler, the ER
-diagram, backup and restore, the table editor and structure, import, SQL inserts in export,
-and **Format**.
+diagram, backup and restore, table structure, import, SQL inserts in export, and **Format**.
 
 A script is split into statements by the app, so `DELIMITER` works as in the `mysql` client,
 and sent one statement at a time. As in that client, a script is not one transaction: the
@@ -488,6 +487,17 @@ current database. When the server does not have it, the screen says so and how t
     connections cannot edit; production needs **Enable writing** to apply.
   - A row is matched by its primary key and by the values loaded for the changed columns (all
     of them for a delete), so a change made by someone else since the load is not overwritten.
+  - With MySQL the database is the schema, and in addition:
+    - The filter cannot write a file on the server or hold an executable comment. It is stopped
+      after 30 seconds.
+    - Binary, geometry and bit values are shown and typed in hexadecimal (`0x0A1B`).
+    - Apply turns on strict mode, so a value that does not fit is refused instead of cut.
+    - A table whose engine cannot undo changes, such as MyISAM, can be read, but its changes
+      are refused at **Review changes**. A trigger that writes to such a table is not undone.
+    - `FLOAT` values are compared as the rounded text shown, so a change smaller than that
+      text shows is not noticed.
+    - If the columns of the table changed since the load, nothing is applied until it is
+      loaded again.
 - **Structure** (**Done**): columns with type, nullability, default and key, indexes with their columns
   and uniqueness, and **Add column**.
   - A column is marked unique only when it is unique by itself; composite keys show in Indexes.

@@ -1,5 +1,6 @@
 import type { ComponentType } from "react";
-import { useApp, useT } from "../../app/store";
+import { engineOf, worksWith } from "../../app/engines";
+import { useActive, useApp, useT } from "../../app/store";
 import { DiagramView } from "../diagram/DiagramView";
 import { DataView } from "./DataView";
 import { StructureView } from "./StructureView";
@@ -22,6 +23,10 @@ export function TableScreen({ table }: { table: OpenTable }) {
   const database = useApp((s) => s.databases[table.connectionId] ?? s.connections.find((c) => c.id === table.connectionId)?.database);
   const connected = useApp((s) => !!s.connected[table.connectionId]);
   const openTable = useApp((s) => s.openTable);
+  const engine = engineOf(useActive());
+  // The data view goes by the table editor; the others by their own screen.
+  const unavailable = (view: TableView) =>
+    worksWith(engine, view === "data" ? "table" : view) ? undefined : t("Not available for {0} yet", engine.name);
 
   const tabs = (
     <>
@@ -31,6 +36,8 @@ export function TableScreen({ table }: { table: OpenTable }) {
           key={view.id}
           className={`tab ${view.id === current.id ? "on" : ""}`}
           aria-current={view.id === current.id ? "page" : undefined}
+          disabled={!!unavailable(view.id)}
+          title={unavailable(view.id)}
           onClick={() => setView(table, view.id)}
         >
           {t(view.label)}

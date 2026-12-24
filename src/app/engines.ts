@@ -16,6 +16,8 @@ export interface EngineInfo {
    * diagram, backups, the table editor, import, SQL inserts and the formatter.
    */
   allTools: boolean;
+  /** The screens written for PostgreSQL that work with it as well. */
+  screens?: string[];
 }
 
 const sslModes = (strictest: string): [SslMode, string][] => [["off", "Off"], ["prefer", "Prefer"], ["require", "Require"], ["verify-full", strictest]];
@@ -23,7 +25,7 @@ const onOff: [SslMode, string][] = [["off", "Off"], ["require", "On"]];
 
 export const engines: EngineInfo[] = [
   { id: "postgres", name: "PostgreSQL", badge: "PG", port: 5432, database: "postgres", sslModes: sslModes("Verify full"), supported: true, allTools: true },
-  { id: "mysql", name: "MySQL", badge: "MY", port: 3306, database: "", sslModes: sslModes("Verify identity"), supported: true, allTools: false },
+  { id: "mysql", name: "MySQL", badge: "MY", port: 3306, database: "", sslModes: sslModes("Verify identity"), supported: true, allTools: false, screens: ["table"] },
   { id: "sqlserver", name: "SQL Server", badge: "MS", port: 1433, database: "", sslModes: sslModes("Verify full"), supported: false, allTools: false },
   { id: "oracle", name: "Oracle", badge: "OR", port: 1521, database: "ORCL", sslModes: onOff, supported: false, allTools: false },
   { id: "mongodb", name: "MongoDB", badge: "MG", port: 27017, database: "admin", sslModes: onOff, supported: false, allTools: false },
@@ -35,10 +37,10 @@ export const engines: EngineInfo[] = [
 export const engineOf = (profile: Pick<Profile, "engine"> | null | undefined): EngineInfo =>
   engines.find((e) => e.id === profile?.engine) ?? engines[0];
 
-const postgresScreens = ["plan", "profiler", "diagram", "backup", "table"];
+const postgresScreens = ["plan", "profiler", "diagram", "backup", "table", "structure"];
 
 /** Whether a screen can be used on a connection of this engine. */
-export const worksWith = (engine: EngineInfo, screen: string) => engine.allTools || !postgresScreens.includes(screen);
+export const worksWith = (engine: EngineInfo, screen: string) => engine.allTools || !postgresScreens.includes(screen) || !!engine.screens?.includes(screen);
 
 /** A new connection moved to `engine`: what was left at the old engine's defaults follows. */
 export function switchEngine(profile: Profile, port: string, engine: EngineInfo): { profile: Profile; port: string } {

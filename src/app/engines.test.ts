@@ -59,6 +59,14 @@ describe("worksWith", () => {
     expect(works).toBe(false);
   });
 
+  it("lets MySQL use the table editor", () => {
+    // Act
+    const works = worksWith(mysql, "table");
+
+    // Assert
+    expect(works).toBe(true);
+  });
+
   it("lets MySQL use the history", () => {
     // Act
     const works = worksWith(mysql, "history");

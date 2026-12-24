@@ -355,4 +355,8 @@ export const extra: Record<string, [string, string, string]> = {
   "Unknown tree node: {0}": ["Nó desconhecido na árvore: {0}", "Nodo desconocido del árbol: {0}", "未知的树节点：{0}"],
   "{0} is older than the server": ["O {0} é mais antigo que o servidor", "{0} es más antiguo que el servidor", "{0} 的版本低于服务器"],
   "{0} was not found on this computer": ["O {0} não foi encontrado neste computador", "No se encontró {0} en este equipo", "在此计算机上找不到 {0}"],
+  "A filter cannot write a file or hold an executable comment": ["Um filtro não pode gravar um arquivo nem conter um comentário executável", "Un filtro no puede escribir un archivo ni contener un comentario ejecutable", "过滤条件不能写入文件或包含可执行注释"],
+  "The columns of this table changed. Reload it and try again.": ["As colunas desta tabela mudaram. Recarregue-a e tente novamente.", "Las columnas de esta tabla cambiaron. Vuelve a cargarla e inténtalo de nuevo.", "此表的列已更改。请重新加载后重试。"],
+  "This table uses the {0} engine, which cannot undo changes, so it cannot be edited here": ["Esta tabela usa o motor {0}, que não desfaz alterações, por isso não pode ser editada aqui", "Esta tabla usa el motor {0}, que no puede deshacer cambios, así que no se puede editar aquí", "此表使用 {0} 引擎，无法撤销更改，因此不能在此编辑"],
+  "{0} takes hexadecimal, such as 0x0A1B": ["{0} aceita hexadecimal, como 0x0A1B", "{0} admite hexadecimal, como 0x0A1B", "{0} 需要十六进制值，例如 0x0A1B"],
 };

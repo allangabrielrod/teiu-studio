@@ -4,7 +4,7 @@ import { api, toDbError, type Profile, type DbError, type TreeNode } from "../..
 import { tableKey } from "../table/store";
 import { nodeKey, useTreeMemory } from "./memory";
 import { errorMessage } from "../../app/errors";
-import { engineOf } from "../../app/engines";
+import { engineOf, worksWith } from "../../app/engines";
 
 const server = { kind: "server" };
 
@@ -111,8 +111,8 @@ function Item({ connectionId, item, depth }: { connectionId: string; item: TreeN
   const toggle = () => item.expandable && setExpanded(!expanded);
   const openTable = useApp((s) => s.openTable);
   const { kind, database, schema, name } = item.node;
-  // Elsewhere a table only opens in the tree: the table editor is PostgreSQL's.
-  const editable = useApp((s) => engineOf(s.connections.find((c) => c.id === connectionId)).allTools);
+  // Elsewhere a table only opens in the tree: the engine has no table editor.
+  const editable = useApp((s) => worksWith(engineOf(s.connections.find((c) => c.id === connectionId)), "table"));
   const table = editable && !item.dir && kind === "table" ? { connectionId, database: database!, schema: schema!, name: name! } : null;
   const shown = useApp(
     (s) => !!table && s.screen.name === "table" && tableKey(s.screen.table) === tableKey(table),
