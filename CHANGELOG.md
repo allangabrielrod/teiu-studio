@@ -6,6 +6,11 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Saved queries and their folders can be renamed and deleted. Deleting a folder keeps its
+  queries, in no folder.
+
 ### Fixed
 
 - The query planner shows the elapsed time while `EXPLAIN ANALYZE` runs.

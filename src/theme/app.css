@@ -99,6 +99,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 .folders { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 1px; }
 .folders .item { flex: none; }
 .folders .item span { overflow: hidden; text-overflow: ellipsis; }
+.folder-acts { flex: none; display: flex; flex-direction: column; gap: 6px; padding-top: 8px; }
 .history tr.picked { background: var(--selected); color: var(--on-selected); }
 .history tr.picked .link { color: inherit; }
 .star, .pick { border: 0; padding: 0; background: transparent; color: inherit; font: inherit; }

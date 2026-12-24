@@ -33,11 +33,13 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [ ] TLS connections (`Require` and `Verify full`) against a server with TLS
 - [ ] SSH tunnel on Windows and Linux
 - [ ] The app running on Windows and Linux
+- [ ] Renaming and deleting saved queries and folders in the native window
 - [ ] The themed icon in the macOS dock, the Windows taskbar and Linux desktops
 
 ## Phase 2 — Remaining screens (PostgreSQL)
 
 - [x] Saved queries
+- [x] Rename and delete saved queries and folders
 - [x] Query history
 - [x] Table editor
 - [x] Table structure

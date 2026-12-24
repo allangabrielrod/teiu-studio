@@ -331,7 +331,12 @@ a star that toggles them, and a read-only preview of the selected query.
 - Last run is updated when a run from the query's tab succeeds, even if the text was edited.
 - Queries stay on this computer and survive deleting their connection. A query that may
   contain a password or secret is not saved.
-- Deleting or renaming queries and folders is not designed.
+- Renaming and deleting are not designed. The preview's bar has **Rename** and **Delete** for
+  the selected query, and a selected folder has **Rename folder** and **Delete folder** under
+  the list. Deleting asks first and cannot be undone.
+- Deleting a folder keeps its queries, in no folder. A folder cannot take the name of another.
+- A renamed query renames its editor tabs. The tabs of a deleted query keep their text, and
+  saving one asks for a name, as for a new query.
 
 ### History (`History`)
 

@@ -380,6 +380,11 @@ export const api = {
   /** Adds the query, or replaces the one with the same id. */
   saveQuery: (query: SavedQuery) => invoke<SavedQuery>("save_query", { query }),
   createFolder: (name: string) => invoke<void>("create_folder", { name }),
+  deleteSaved: (id: string) => invoke<void>("delete_saved", { id }),
+  /** Refused when a folder named `to` already exists. */
+  renameFolder: (from: string, to: string) => invoke<void>("rename_folder", { from, to }),
+  /** Its queries are kept, in no folder. */
+  deleteFolder: (name: string) => invoke<void>("delete_folder", { name }),
   markSavedRun: (id: string) => invoke<void>("mark_saved_run", { id }),
   tableRows: (id: string, table: TableRef, filter: string, limit: number) =>
     invoke<TableData>("table_rows", { id, table, filter, limit }),
