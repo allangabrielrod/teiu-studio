@@ -98,14 +98,15 @@ impl Rejection {
                 fingerprint,
                 file,
                 line,
-            } => detailed(
-                "The SSH server's host key has changed. Someone may be intercepting the connection",
-                format!(
-                    "Received {fingerprint}. The recorded key is on line {line} of {}. \
-                     Remove that line only if you know why the key changed.",
-                    file.display()
-                ),
-            ),
+            } => {
+                let mut error = detailed(
+                    "The SSH server's host key has changed. Someone may be intercepting the connection",
+                    "Received {0}. The recorded key is on line {1} of {2}. Remove that line only if you know why the key changed.",
+                );
+                error.values.detail_args =
+                    vec![fingerprint, line.to_string(), file.display().to_string()];
+                error
+            }
             Self::Revoked => failed("The SSH server's host key is marked as revoked"),
             Self::Certificate(reason) => failed(reason),
             Self::Unreadable(reason) => detailed("Could not read the known hosts file", reason),
@@ -610,8 +611,10 @@ async fn channel(handle: &Handle<Verifier>, host: &str, port: u16) -> Result<Cha
             // The tunnel works; what failed is on the database's side.
             russh::Error::ChannelOpenFailure(ChannelOpenFailure::ConnectFailed) => DbError::new(
                 ErrorKind::Connection,
-                format!("The SSH server could not reach the database at {host}:{port}"),
-            ),
+                "The SSH server could not reach the database at {0}:{1}",
+            )
+            .arg(host)
+            .arg(port),
             russh::Error::ChannelOpenFailure(_) => {
                 detailed("The SSH server does not allow the tunnel", error)
             }
@@ -745,5 +748,21 @@ mod tests {
 
         // Assert
         assert!(preferred.host_key_certificates.is_empty());
+    }
+
+    #[test]
+    fn gives_the_values_of_a_changed_host_key_apart_from_the_text() {
+        // Arrange
+        let rejection = Rejection::Changed {
+            fingerprint: "SHA256:abc".into(),
+            file: PathBuf::from("known_hosts"),
+            line: 3,
+        };
+
+        // Act
+        let error = rejection.into_error();
+
+        // Assert
+        assert_eq!(error.values.detail_args, ["SHA256:abc", "3", "known_hosts"]);
     }
 }

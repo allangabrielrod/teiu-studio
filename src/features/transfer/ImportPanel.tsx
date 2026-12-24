@@ -5,6 +5,7 @@ import { ConfirmDialog } from "../results/ConfirmDialog";
 import { useTableList } from "./tables";
 import { useImport, type ImportResult } from "./import";
 import { Waiting } from "./Waiting";
+import { errorDetail, errorMessage } from "../../app/errors";
 
 export function ImportPanel() {
   const t = useT();
@@ -17,7 +18,7 @@ export function ImportPanel() {
   const [picked, setPicked] = useState<string | null>(null);
 
   useEffect(
-    () => api.onFileDrop(useImport.getState().pick, (error) => useApp.getState().notify(error.message)),
+    () => api.onFileDrop(useImport.getState().pick, (error) => useApp.getState().notifyError(error)),
     [],
   );
 
@@ -98,9 +99,9 @@ function Result({ result }: { result: ImportResult }) {
     <div className="err" role="alert">
       {/* A connection lost at COMMIT leaves the outcome unknown. */}
       {error.kind !== "connection" && <b>{t("Nothing was imported.")}</b>}
-      <div className="mono">{t(error.message)}</div>
+      <div className="mono">{errorMessage(t, error)}</div>
       {error.line !== null && <div>{t("Line {0} of the file", error.line)}</div>}
-      {error.detail && <div className="mono">{error.detail}</div>}
+      {error.detail && <div className="mono">{errorDetail(t, error)}</div>}
       {error.hint && <div>{t(error.hint)}</div>}
     </div>
   );

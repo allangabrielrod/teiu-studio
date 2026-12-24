@@ -7,6 +7,7 @@ import { tableRef, type OpenTable } from "./store";
 import { TableBanner } from "./TableBanner";
 import type { ViewProps } from "./TableScreen";
 import { Art } from "../../theme/Art";
+import { errorMessage } from "../../app/errors";
 
 function useStructure(table: OpenTable) {
   const [structure, setStructure] = useState<TableStructure | null>(null);
@@ -57,8 +58,8 @@ export function StructureView({ table, tabs }: ViewProps) {
       {error && (
         <div className="note-line">
           <div className="err" role="alert">
-            <span className="mono">{t(error.message)}</span>
-            {error.hint && <div>{error.hint}</div>}
+            <span className="mono">{errorMessage(t, error)}</span>
+            {error.hint && <div>{t(error.hint)}</div>}
           </div>
         </div>
       )}

@@ -1,5 +1,6 @@
 import { useDatabaseName, useActive, useApp, useT } from "../../app/store";
 import { tableKey, useTables, type OpenTable } from "./store";
+import { errorDetail, errorMessage } from "../../app/errors";
 
 /** Highlights the string literals of a statement, and its leading command. */
 export function Statement({ sql }: { sql: string }) {
@@ -46,8 +47,8 @@ export function ReviewPanel({ table }: { table: OpenTable }) {
           <div className="err" role="alert">
             {/* A connection lost at COMMIT leaves the outcome unknown. */}
             {applyError.kind !== "connection" && <b>{t("Nothing was applied. Your edits are kept.")}</b>}
-            <div className="mono">{t(applyError.message)}</div>
-            {applyError.detail && <div className="mono">{applyError.detail}</div>}
+            <div className="mono">{errorMessage(t, applyError)}</div>
+            {applyError.detail && <div className="mono">{errorDetail(t, applyError)}</div>}
             {applyError.hint && <div>{t(applyError.hint)}</div>}
           </div>
         </div>

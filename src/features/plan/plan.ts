@@ -1,5 +1,9 @@
 /** Turns PostgreSQL's `EXPLAIN (ANALYZE, VERBOSE, FORMAT JSON)` output into the steps shown. */
 
+import { translate } from "../../i18n";
+
+type Translate = (key: string, ...args: (string | number)[]) => string;
+
 export interface PlanNode {
   "Node Type": string;
   "Actual Total Time"?: number;
@@ -77,25 +81,26 @@ function nameOf(node: PlanNode): string {
 
 const bare = (condition: string) => (condition.startsWith("(") && condition.endsWith(")") ? condition.slice(1, -1) : condition);
 
-function infoOf(node: PlanNode): string {
+function infoOf(node: PlanNode, t: Translate): string {
   const condition = node["Hash Cond"] ?? node["Merge Cond"] ?? node["Index Cond"] ?? node["Join Filter"];
   return [
     node["Index Name"],
     condition && bare(condition),
-    node.Filter && `filter ${bare(node.Filter)}`,
-    node["Sort Key"] && `by ${node["Sort Key"].join(", ")}`,
-    node["Node Type"] === "Limit" && `${node["Actual Rows"] ?? 0} rows`,
+    node.Filter && t("filter {0}", bare(node.Filter)),
+    node["Sort Key"] && t("by {0}", node["Sort Key"].join(", ")),
+    node["Node Type"] === "Limit" && t("{0} rows", node["Actual Rows"] ?? 0),
   ].filter(Boolean).join(" · ");
 }
 
-export function parsePlan(json: unknown): Plan {
+/** `t` words what the steps say about themselves; PostgreSQL's own names stay. */
+export function parsePlan(json: unknown, t: Translate = (key, ...args) => translate("en-US", key, ...args)): Plan {
   const [root] = json as { Plan: PlanNode; "Execution Time": number }[];
   const totalMs = root["Execution Time"];
   const steps: Step[] = [];
 
   /** Adds `node` and what is under it, and returns its time with them. */
   const walk = (node: PlanNode, depth: number, processes: number): number => {
-    const step: Step = { name: nameOf(node), info: infoOf(node), depth, ms: 0, share: 0, note: noteOf(node), node };
+    const step: Step = { name: nameOf(node), info: infoOf(node, t), depth, ms: 0, share: 0, note: noteOf(node), node };
     steps.push(step);
     // Times are averages per loop. Loops of parallel processes overlap on the clock.
     const inclusive = ((node["Actual Total Time"] ?? 0) * (node["Actual Loops"] ?? 0)) / processes;

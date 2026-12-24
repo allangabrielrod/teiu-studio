@@ -302,10 +302,15 @@ pub async fn save_connection(
 }
 
 #[tauri::command]
-pub async fn duplicate_connection(state: State<'_, AppState>, id: String) -> Result<Profile> {
+pub async fn duplicate_connection(
+    state: State<'_, AppState>,
+    id: String,
+    name: String,
+) -> Result<Profile> {
     let mut profile = state.store.get(&id)?;
     profile.id = String::new();
-    profile.name = format!("{} copy", profile.name);
+    // Named by the interface, in its language.
+    profile.name = name;
     let saved = state.store.save(profile)?;
     store::set_password(&saved.id, &store::password(&id)?)?;
     if signing_in_with(&saved, SshMethod::Key).is_some() {

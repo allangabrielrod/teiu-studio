@@ -37,6 +37,18 @@ The interface never talks to a database and never receives a stored password.
 | `src/theme` | CSS variables generated from `tokens.json`; mascot art |
 | `src/i18n` | translations keyed by the English text |
 
+### Translating errors
+
+A `DbError` message written by the app is an English template: values go in `args` through
+`DbError::arg`, never in `format!`, and `errorMessage` in `src/app/errors.ts` translates it.
+An app-written `detail` uses `detail_args` the same way. Server text has no arguments and is
+shown as it came.
+
+`src/i18n/coverage.test.ts` reads the sources of both sides and fails on a `t()` key, a text in
+the markup or a sentence without translations. It recognizes a sentence by its capital first
+letter (or a placeholder or tool name), so a single word in a table or a message that starts
+in lowercase can slip past it.
+
 ### Loading
 
 Startup reads one script plus the mascot drawings of the theme in use. Each screen in

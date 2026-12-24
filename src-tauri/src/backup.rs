@@ -250,11 +250,11 @@ pub fn usable(name: &str, found: Vec<Tool>, server: u32) -> Result<Vec<Tool>> {
     }
     let (message, detail) = match newest {
         None => (
-            format!("{name} was not found on this computer"),
+            "{0} was not found on this computer",
             format!("PostgreSQL {server}"),
         ),
         Some(tool) => (
-            format!("{name} is older than the server"),
+            "{0} is older than the server",
             format!(
                 "PostgreSQL {server}, {name} {} ({})",
                 tool.major,
@@ -262,7 +262,7 @@ pub fn usable(name: &str, found: Vec<Tool>, server: u32) -> Result<Vec<Tool>> {
             ),
         ),
     };
-    let mut error = DbError::other(message);
+    let mut error = DbError::other(message).arg(name);
     error.detail = Some(detail);
     error.hint = Some(
         "Install the PostgreSQL client tools of the server's version or newer, then try again."
@@ -359,12 +359,12 @@ fn connecting(
     Ok(command)
 }
 
-fn cancelled(what: &str) -> DbError {
-    DbError::new(ErrorKind::Cancelled, format!("{what} cancelled"))
+fn cancelled(message: &str) -> DbError {
+    DbError::new(ErrorKind::Cancelled, message)
 }
 
 fn io_error(error: io::Error) -> DbError {
-    DbError::other(format!("Could not read or write the backup file: {error}"))
+    DbError::other("Could not read or write the backup file: {0}").arg(error)
 }
 
 /// A running tool that can be stopped from another task.
@@ -402,16 +402,16 @@ async fn run(
     mut command: Command,
     password: &str,
     mut cancel: watch::Receiver<bool>,
-    what: &str,
+    on_cancel: &str,
     pump: impl FnOnce(&mut Child) -> Pump,
 ) -> Result<(bool, String)> {
     if *cancel.borrow() {
-        return Err(cancelled(what));
+        return Err(cancelled(on_cancel));
     }
     let mut child = command
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| DbError::other(format!("Could not start the tool: {e}")))?;
+        .map_err(|e| DbError::other("Could not start the tool: {0}").arg(e))?;
     let mut stderr = child.stderr.take().expect("stderr is piped");
     let work = pump(&mut child);
     let running = Running(Arc::new(Mutex::new(child)));
@@ -443,7 +443,7 @@ async fn run(
             let done = task.await.map_err(DbError::other)?;
             // It may have finished before it could be stopped.
             if !matches!(&done.1, Ok(status) if status.success()) {
-                return Err(cancelled(what));
+                return Err(cancelled(on_cancel));
             }
             done
         }
@@ -514,7 +514,7 @@ pub fn is_encrypted(path: &Path) -> Result<bool> {
     let mut start = Vec::new();
     File::open(path)
         .and_then(|file| file.take(AGE_HEADER.len() as u64).read_to_end(&mut start))
-        .map_err(|e| DbError::other(format!("Could not open the backup file: {e}")))?;
+        .map_err(|e| DbError::other("Could not open the backup file: {0}").arg(e))?;
     Ok(start == AGE_HEADER)
 }
 
@@ -575,7 +575,7 @@ async fn verify(
         .stdin(Stdio::piped())
         .stdout(Stdio::null());
     let from = archive(path, password)?;
-    let (read_back, _) = run(read, "", cancel, "Backup", feed(from)).await?;
+    let (read_back, _) = run(read, "", cancel, "Backup cancelled", feed(from)).await?;
     Ok(if read_back {
         Check::Verified
     } else {
@@ -764,7 +764,7 @@ async fn write(
     }
     let part = PartFile(path.with_extension("part"));
     let output = Output::create(&part.0, job.encryption)?;
-    let (dumped, errors) = run(command, job.password, cancel, "Backup", |child| {
+    let (dumped, errors) = run(command, job.password, cancel, "Backup cancelled", |child| {
         let mut from = child.stdout.take().expect("stdout is piped");
         Box::new(move |_| output.fill(&mut from))
     })
@@ -854,7 +854,7 @@ pub async fn restore(
             .stdin(Stdio::piped())
             .stdout(Stdio::null());
         let from = archive(job.file, job.encryption)?;
-        let (read, errors) = run(list, "", cancel.clone(), "Restore", feed(from)).await?;
+        let (read, errors) = run(list, "", cancel.clone(), "Restore cancelled", feed(from)).await?;
         if read {
             chosen = Some(candidate);
             break;
@@ -907,7 +907,14 @@ async fn load(
         Target::Replace { .. } => command.args(["--clean", "--if-exists"]),
     };
     let from = archive(job.file, job.encryption)?;
-    let (restored, errors) = run(command, job.password, cancel, "Restore", feed(from)).await?;
+    let (restored, errors) = run(
+        command,
+        job.password,
+        cancel,
+        "Restore cancelled",
+        feed(from),
+    )
+    .await?;
     if !restored {
         return Err(tool_failure(
             forward.as_ref(),

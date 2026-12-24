@@ -42,8 +42,12 @@ export interface HostKey {
 
 export interface DbError {
   kind: ErrorKind;
+  /** The app's own messages have `{0}`… where `args` go, to be translated. */
   message: string;
+  args?: string[];
   detail: string | null;
+  /** As `args`, for a `detail` the app wrote; absent for the server's own. */
+  detailArgs?: string[];
   hint: string | null;
   line: number | null;
   hostKey?: HostKey | null;
@@ -337,7 +341,8 @@ export const api = {
   /** Opens a file dialog; `null` if it was dismissed. */
   pickKeyFile: () => invoke<string | null>("pick_key_file"),
   trustHostKey: (hostKey: HostKey) => invoke<void>("trust_host_key", { hostKey }),
-  duplicateConnection: (id: string) => invoke<Profile>("duplicate_connection", { id }),
+  /** `name` is the copy's name. */
+  duplicateConnection: (id: string, name: string) => invoke<Profile>("duplicate_connection", { id, name }),
   deleteConnection: (id: string) => invoke<void>("delete_connection", { id }),
   connect: (id: string, database: string | null = null) => invoke<void>("connect", { id, database }),
   disconnect: (id: string) => invoke<void>("disconnect", { id }),

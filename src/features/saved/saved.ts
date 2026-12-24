@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { shortDate } from "../../app/dates";
 import { useApp } from "../../app/store";
-import { api, toDbError, type Library, type SavedQuery } from "../../ipc";
+import { api, type Library, type SavedQuery } from "../../ipc";
 
 /** Queries of a folder (all of them when `null`) whose name or SQL contains `text`. */
 export function filterSaved(queries: SavedQuery[], text: string, folder: string | null) {
@@ -37,7 +37,7 @@ export function useSaved() {
       (error) => {
         if (!current) return;
         setLibrary({ queries: [], folders: [] });
-        useApp.getState().notify(toDbError(error).message);
+        useApp.getState().notifyError(error);
       },
     );
     return () => { current = false; };

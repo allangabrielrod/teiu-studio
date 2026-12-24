@@ -131,6 +131,9 @@ desktop may keep showing the default. The tray icon stays monochrome.
 
 - Catalogs are keyed by the English text, with `{0}` for inserted values.
 - Interface text is translated; SQL, object names and result data never are.
+- The app's own error messages are translated too. What PostgreSQL, the client tools, the
+  system and libraries say is shown as it came, as are the PostgreSQL names of plan steps.
+- A duplicated connection is named in the current language, and keeps that name.
 - Layouts allow about 30% more width for Portuguese and Spanish.
 
 ## Connections

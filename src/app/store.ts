@@ -66,7 +66,9 @@ interface State {
   setSearching(searching: boolean): void;
   setTheme(theme: string): void;
   setLanguage(language: Language): void;
-  notify(message: string): void;
+  /** Shows `message` translated, with `args` in its placeholders. */
+  notify(message: string, ...args: (string | number)[]): void;
+  notifyError(error: unknown): void;
   open(id: string): Promise<void>;
   useDatabase(database: string): Promise<void>;
   /** Records a confirmed SSH host key and connects again. */
@@ -137,7 +139,7 @@ const otherConnections = <T extends { connectionId: string }>(record: Record<num
 let themeRequest = 0;
 
 export const useApp = create<State>()((set, get) => {
-  const report = (error: unknown) => get().notify(toDbError(error).message);
+  const report = (error: unknown) => get().notifyError(error);
 
   const updateRun = (tabId: number, number: number, change: (run: Run) => Run) =>
     set((s) => {
@@ -212,10 +214,14 @@ export const useApp = create<State>()((set, get) => {
       document.documentElement.lang = language;
       set({ language });
     },
-    notify(message) {
+    notify(message, ...args) {
       clearTimeout(toastTimer);
-      set({ toast: translate(get().language, message) });
+      set({ toast: translate(get().language, message, ...args) });
       toastTimer = setTimeout(() => set({ toast: "" }), 4000);
+    },
+    notifyError(error) {
+      const { message, args = [] } = toDbError(error);
+      get().notify(message, ...args);
     },
 
     async open(id) {
@@ -233,7 +239,7 @@ export const useApp = create<State>()((set, get) => {
           // so that a server that is down does not lose it.
           await api.connect(id, null);
           set((s) => ({ databases: without(s.databases, id) }));
-          get().notify(translate(get().language, "Could not open {0}. Opened the default database.", picked));
+          get().notify("Could not open {0}. Opened the default database.", picked);
         }
         set((s) => ({ connected: { ...s.connected, [id]: true } }));
         markUsed(id);
@@ -308,7 +314,7 @@ export const useApp = create<State>()((set, get) => {
         treeVersion: { ...s.treeVersion, [id]: (s.treeVersion[id] ?? 0) + 1 },
       }));
       const name = get().connections.find((c) => c.id === id)?.name ?? id;
-      get().notify(translate(get().language, "{0} was disconnected after being idle", name));
+      get().notify("{0} was disconnected after being idle", name);
     },
     refresh(id) {
       set((s) => ({ treeVersion: { ...s.treeVersion, [id]: (s.treeVersion[id] ?? 0) + 1 } }));
@@ -324,7 +330,9 @@ export const useApp = create<State>()((set, get) => {
       await get().open(profile.id);
     },
     async duplicate(id) {
-      await api.duplicateConnection(id).then(() => get().load(), report);
+      const { connections, language } = get();
+      const name = translate(language, "{0} copy", connections.find((c) => c.id === id)!.name);
+      await api.duplicateConnection(id, name).then(() => get().load(), report);
     },
     askDelete: (id) => set({ deleting: id }),
     async remove(id) {

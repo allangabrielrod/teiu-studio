@@ -6,6 +6,7 @@ import { Waiting } from "../transfer/Waiting";
 import { contentsNames, fileSize, useBackup, when } from "./backup";
 import { RestorePanel } from "./RestorePanel";
 import { nextRun } from "./schedule";
+import { errorDetail, errorMessage } from "../../app/errors";
 
 const checks = { verified: "verified", notVerified: "not verified", failed: "failed" };
 
@@ -56,8 +57,8 @@ function Problem({ error }: { error: DbError }) {
   const t = useT();
   return (
     <div className="err" role="alert" style={{ flex: "none" }}>
-      <b>{t(error.message)}</b>
-      {error.detail && <div className="mono" style={{ whiteSpace: "pre-wrap" }}>{error.detail}</div>}
+      <b>{errorMessage(t, error)}</b>
+      {error.detail && <div className="mono" style={{ whiteSpace: "pre-wrap" }}>{errorDetail(t, error)}</div>}
       {error.hint && <div>{t(error.hint)}</div>}
     </div>
   );

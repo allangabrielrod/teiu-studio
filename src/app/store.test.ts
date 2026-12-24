@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const connect = vi.fn();
 const trustHostKey = vi.fn();
@@ -8,8 +8,9 @@ const clearHistory = vi.fn(async () => {});
 const runQuery = vi.fn(async () => ({ status: "done" }));
 const saveQuery = vi.fn();
 const markSavedRun = vi.fn(async () => {});
+const duplicateConnection = vi.fn(async () => {});
 vi.mock("../ipc", () => ({
-  api: { connect, trustHostKey, disconnectIfIdle, disconnect: vi.fn(async () => {}), explainQuery, clearHistory, runQuery, saveQuery, markSavedRun, completion: vi.fn(async () => []) },
+  api: { connect, trustHostKey, disconnectIfIdle, disconnect: vi.fn(async () => {}), explainQuery, clearHistory, runQuery, saveQuery, markSavedRun, duplicateConnection, listConnections: vi.fn(async () => []), completion: vi.fn(async () => []) },
   toDbError: (e: unknown) => ({ kind: "connection", message: String(e) }),
 }));
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
@@ -17,6 +18,21 @@ vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
 const { useApp } = await import("./store");
 const { defaults, usePreferences } = await import("../features/settings/preferences");
 const { useTables, emptyTable } = await import("../features/table/store");
+
+describe("duplicate", () => {
+  afterEach(() => useApp.setState({ language: "en-US", connections: [] }));
+
+  it("names the copy in the interface's language", async () => {
+    // Arrange
+    useApp.setState({ language: "pt-BR", connections: [{ id: "a", name: "shop_dev" } as never] });
+
+    // Act
+    await useApp.getState().duplicate("a");
+
+    // Assert
+    expect(duplicateConnection).toHaveBeenCalledWith("a", "shop_dev (cópia)");
+  });
+});
 
 describe("useDatabase", () => {
   beforeEach(() => {

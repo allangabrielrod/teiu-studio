@@ -57,10 +57,10 @@ interface BackupState {
 }
 
 export const useBackup = create<BackupState>()((set, get) => {
-  const report = (error: unknown) => useApp.getState().notify(toDbError(error).message);
+  const report = (error: unknown) => useApp.getState().notifyError(error);
   const failed = (connectionId: string, error: unknown) => {
     const found = toDbError(error);
-    if (found.kind === "cancelled") useApp.getState().notify(found.message);
+    if (found.kind === "cancelled") useApp.getState().notifyError(error);
     else set({ failure: { connectionId, error: found } });
   };
   const start = (running: "backup" | "restore", runningOn: string) =>
@@ -68,9 +68,9 @@ export const useBackup = create<BackupState>()((set, get) => {
 
   let checking = false;
   const runScheduled = async ({ connectionId }: BackupSchedule) => {
-    const { connections, language } = useApp.getState();
+    const { connections } = useApp.getState();
     const name = connections.find((c) => c.id === connectionId)?.name ?? "";
-    const tell = (message: string) => useApp.getState().notify(translate(language, message, name));
+    const tell = (message: string) => useApp.getState().notify(message, name);
     // It has a session of its own, so no connection is kept from being closed as idle.
     set({ running: "backup", runningOn: null, startedAt: performance.now() });
     try {

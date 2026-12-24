@@ -35,6 +35,7 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [ ] The key file dialog and SSH password storage in the native window
 - [ ] The app running on Windows and Linux
 - [ ] Renaming and deleting saved queries and folders in the native window
+- [ ] Translated errors, window buttons and the duplicated connection's name in the native window
 - [ ] The themed icon in the macOS dock, the Windows taskbar and Linux desktops
 
 ## Phase 2 — Remaining screens (PostgreSQL)
@@ -65,6 +66,7 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [x] SSH tunnel for connections
 - [x] Planner and profiler polish: elapsed time, empty Profile tab and chart description
 - [x] Import lists only tables; **Open backups** after destructive statements that return rows
+- [x] Translate the remaining labels and backend messages (#82)
 
 ## Phase 3 — More engines
 

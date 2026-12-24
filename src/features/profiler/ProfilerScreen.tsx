@@ -5,6 +5,7 @@ import type { StatementStats } from "../../ipc";
 import { Failure, Waiting } from "../results/ResultsPanel";
 import { CHART_MINUTES, SLOW_MS, explainable, formatMs, lastMinute, meanMs, minuteMeans, since, slowCount, slowMinutes, slowest } from "./profiler";
 import { POLL_MS, useProfiler } from "./store";
+import { errorMessage } from "../../app/errors";
 
 const PRELOAD = "shared_preload_libraries = 'pg_stat_statements'";
 const CREATE = "CREATE EXTENSION pg_stat_statements;";
@@ -69,7 +70,7 @@ function Profile({ id, target }: { id: string; target: string }) {
 
   return (
     <main className="main">
-      {error && <div className="err" role="alert">{t(error.message)}</div>}
+      {error && <div className="err" role="alert">{errorMessage(t, error)}</div>}
       <Cards />
       <Chart id={id} />
       <Slowest />
