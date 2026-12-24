@@ -62,6 +62,7 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [x] Object browser remembers open nodes and the last database of each connection
 - [x] SSH tunnel for connections
 - [x] Planner and profiler polish: elapsed time, empty Profile tab and chart description
+- [x] Import lists only tables; **Open backups** after destructive statements that return rows
 
 ## Phase 3 — More engines
 

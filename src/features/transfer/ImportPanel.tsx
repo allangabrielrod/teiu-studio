@@ -11,7 +11,8 @@ export function ImportPanel() {
   const active = useActive();
   const connected = useApp((s) => !!s.activeId && !!s.connected[s.activeId]);
   const writable = useApp((s) => !!s.activeId && !!s.writable[s.activeId]);
-  const tables = useTableList();
+  // Views and materialized views are listed for export, but rows cannot be imported into them.
+  const tables = useTableList().filter((x) => !x.view);
   const { file, running, startedAt, pending, result, choose, start, decline, cancel } = useImport();
   const [picked, setPicked] = useState<string | null>(null);
 

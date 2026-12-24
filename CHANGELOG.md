@@ -19,6 +19,8 @@ All notable changes are listed here. The format follows
 - The mascot keeps animating when the system pauses animated images.
 - The query history also records what the query planner, the table editor's Apply and Add
   column run, including failed runs.
+- **Into table** of an import no longer lists views and materialized views.
+- **Open backups** is also offered after a destructive statement that returns rows.
 
 ## [0.1.0] - 2026-12-23
 
