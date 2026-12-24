@@ -109,7 +109,7 @@ describe("ProfilerScreen", () => {
     expect(host.textContent).toContain("GRANT SELECT ON performance_schema.events_statements_summary_by_digest TO 'u'@'%';");
   });
 
-  it("offers no planner for a MySQL query while MySQL has none", async () => {
+  it("offers the planner for a MySQL query", async () => {
     // Arrange
     onMysql();
     snapshot.mockResolvedValue(ready("SELECT 1"));
@@ -118,7 +118,7 @@ describe("ProfilerScreen", () => {
     await render();
 
     // Assert
-    expect([...host.querySelectorAll("button")].map((b) => b.textContent)).not.toContain("Explain");
+    expect([...host.querySelectorAll("button")].map((b) => b.textContent)).toContain("Explain");
   });
 
   it("shows the connections in use", async () => {

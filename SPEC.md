@@ -339,14 +339,16 @@ statement outside a transaction: earlier statements of a script may already be c
 
 Works: connecting (SSL modes and SSH tunnel), the object browser, the editor with highlighting
 and completion (names quoted with backquotes), Run with the row limit, cancel, query timeout
-and errors with a line, history, saved queries, command search, **Format**, the
+and errors with a line, history, saved queries, command search, **Format**, the query planner, the profiler, backup and restore, the
 [table editor and structure](#table-editor-and-structure-table-structure), the
 [ER diagram](#er-diagram-diagram), [import](#import-and-export-transfer), export of results and tables as CSV, JSON or
 [SQL inserts](#import-and-export-transfer), and the confirmation and read-only rules of
 [Safety](#safety).
 
-Not available, shown disabled or with a message: the query planner, the profiler, backup and
-restore, and import.
+The planner measures only statements that read; a write gets the estimated plan and is never
+run, and it needs MySQL 8.3 or later. The profiler reads `performance_schema` statement
+digests. Backup and restore use `mysqldump` and `mysql`, installed on the computer. Replacing
+a database is not atomic: a failed restore can leave it partly restored.
 
 The structure needs MySQL 8.0.13 or later. **Add column** writes the type's name from a fixed
 list (with its sizes, `unsigned`, `zerofill` or the values of an `enum` or `set`, without

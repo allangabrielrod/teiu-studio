@@ -512,10 +512,6 @@ fn name_parts(table: &str) -> (Option<String>, String) {
     (None, unquoted(table))
 }
 
-fn unavailable() -> DbError {
-    DbError::other("This is not available for {0} yet").arg(Engine::Mysql.name())
-}
-
 fn folder(label: &str, icon: &'static str, kind: &str, parent: &NodeRef) -> Node {
     Node {
         label: label.to_owned(),
