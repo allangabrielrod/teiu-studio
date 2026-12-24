@@ -349,6 +349,10 @@ pub struct SchemaDiagram {
 }
 
 pub type EventSink<'a> = &'a mut (dyn FnMut(QueryEvent) + Send);
+
+/// Told the script just before it is sent to the server, never for one refused
+/// before that. The history records what it receives.
+pub type ScriptSink<'a> = &'a mut (dyn FnMut(&str) + Send);
 /// Fails to stop the read, for example when the rows cannot be written.
 pub type RowSink<'a> = &'a mut (dyn FnMut(ReadItem) -> Result<()> + Send);
 
@@ -359,7 +363,7 @@ pub trait Session: Send + Sync {
     async fn execute(&self, sql: &str, limit: usize, sink: EventSink<'_>) -> Result<()>;
     /// Runs one statement under `EXPLAIN ANALYZE` and returns the plan as JSON.
     /// It executes the statement, and must refuse a script with more than one.
-    async fn explain(&self, sql: &str) -> Result<serde_json::Value>;
+    async fn explain(&self, sql: &str, sent: ScriptSink<'_>) -> Result<serde_json::Value>;
     /// The statement statistics of the database the session is on.
     async fn statement_stats(&self) -> Result<StatsSnapshot>;
     async fn cancel(&self) -> Result<()>;
@@ -378,13 +382,23 @@ pub trait Session: Send + Sync {
     /// The statements `apply_changes` runs for the same changes.
     fn change_statements(&self, table: &TableRef, changes: &[Change]) -> Result<Vec<String>>;
     /// Applies every change in one transaction, or none of them.
-    async fn apply_changes(&self, table: &TableRef, changes: &[Change]) -> Result<()>;
+    async fn apply_changes(
+        &self,
+        table: &TableRef,
+        changes: &[Change],
+        sent: ScriptSink<'_>,
+    ) -> Result<()>;
     async fn table_structure(&self, table: &TableRef) -> Result<TableStructure>;
     /// The tables of a schema and the foreign keys between them.
     async fn schema_diagram(&self, database: &str, schema: &str) -> Result<SchemaDiagram>;
     /// The statement `add_column` runs for the same column.
     fn add_column_statement(&self, table: &TableRef, column: &ColumnDefinition) -> Result<String>;
-    async fn add_column(&self, table: &TableRef, column: &ColumnDefinition) -> Result<()>;
+    async fn add_column(
+        &self,
+        table: &TableRef,
+        column: &ColumnDefinition,
+        sent: ScriptSink<'_>,
+    ) -> Result<()>;
     /// Reads all of a table or view, whole values included, in a read-only
     /// transaction of its own. Stops when `cancel` becomes true.
     async fn read_table(

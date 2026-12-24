@@ -9,6 +9,8 @@ All notable changes are listed here. The format follows
 ### Fixed
 
 - The mascot keeps animating when the system pauses animated images.
+- The query history also records what the query planner, the table editor's Apply and Add
+  column run, including failed runs.
 
 ## [0.1.0] - 2026-12-23
 

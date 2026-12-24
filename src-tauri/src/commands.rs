@@ -13,7 +13,7 @@ use crate::backup_commands::BackupState;
 use crate::drivers::postgres::PgSession;
 use crate::drivers::{
     Change, ColumnDefinition, DbError, ErrorKind, HostKey, Node, NodeRef, Profile, QueryEvent,
-    Result, SchemaDiagram, Session, StatsSnapshot, TableColumns, TableData, TableRef,
+    Result, SchemaDiagram, ScriptSink, Session, StatsSnapshot, TableColumns, TableData, TableRef,
     TableStructure,
 };
 use crate::export::{self, ExportOptions, ExportSource};
@@ -322,11 +322,51 @@ pub enum ExplainOutcome {
     NeedsConfirmation { risks: Vec<PendingRisk> },
 }
 
+/// A script on its way to the server, timed for the history.
+struct Sent {
+    sql: String,
+    started_at: u64,
+    clock: Instant,
+}
+
+impl Sent {
+    fn now(sql: &str) -> Self {
+        Self {
+            sql: sql.to_owned(),
+            started_at: SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis() as u64,
+            clock: Instant::now(),
+        }
+    }
+}
+
+impl AppState {
+    /// Records what was sent to the server, if anything was, once it has ended.
+    fn remember<T>(&self, id: &str, name: String, sent: Option<Sent>, outcome: &Result<T>) {
+        let Some(sent) = sent else {
+            return;
+        };
+        let entry = Entry {
+            id: String::new(),
+            connection_id: id.to_owned(),
+            connection_name: name,
+            sql: sent.sql,
+            started_at: sent.started_at,
+            duration_ms: sent.clock.elapsed().as_millis() as u64,
+        };
+        // The script has already run: failing to remember it must not hide its outcome.
+        let _ = self.history.record_run(entry, outcome);
+    }
+}
+
 /// `EXPLAIN ANALYZE` executes the statement, so it passes the same checks as Run.
 async fn explain_checked(
     session: &dyn Session,
     sql: &str,
     confirmed: bool,
+    sent: ScriptSink<'_>,
 ) -> Result<ExplainOutcome> {
     if guard::statement_count(sql).is_some_and(|count| count != 1) {
         return Err(DbError::new(
@@ -340,7 +380,7 @@ async fn explain_checked(
             return Ok(ExplainOutcome::NeedsConfirmation { risks });
         }
     }
-    let plan = session.explain(sql).await?;
+    let plan = session.explain(sql, sent).await?;
     Ok(ExplainOutcome::Done { plan })
 }
 
@@ -354,7 +394,24 @@ pub async fn explain_query(
 ) -> Result<ExplainOutcome> {
     let session = state.session(&id).await?;
     session.set_query_timeout(timeout).await?;
-    explain_checked(session.as_ref(), &sql, confirmed).await
+    explain_recorded(&state, &id, &sql, confirmed).await
+}
+
+async fn explain_recorded(
+    state: &AppState,
+    id: &str,
+    sql: &str,
+    confirmed: bool,
+) -> Result<ExplainOutcome> {
+    let session = state.session(id).await?;
+    let name = state.store.get(id)?.name;
+    let mut sent = None;
+    let result = explain_checked(session.as_ref(), sql, confirmed, &mut |script| {
+        sent = Some(Sent::now(script));
+    })
+    .await;
+    state.remember(id, name, sent, &result);
+    result
 }
 
 #[tauri::command]
@@ -379,25 +436,12 @@ pub async fn run_query(
         // Fails only if the window is gone, when there is no one left to tell.
         let _ = events.send(event);
     };
-    let connection_name = state.store.get(&id)?.name;
-    let started_at = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as u64;
-    let clock = Instant::now();
+    let name = state.store.get(&id)?.name;
+    let sent = Sent::now(&sql);
     let result = session
         .execute(&sql, limit.clamp(1, 100_000), &mut sink)
         .await;
-    let entry = Entry {
-        id: String::new(),
-        connection_id: id,
-        connection_name,
-        sql,
-        started_at,
-        duration_ms: clock.elapsed().as_millis() as u64,
-    };
-    // The query has already run: failing to remember it must not hide its outcome.
-    let _ = state.history.record_run(entry, &result);
+    state.remember(&id, name, Some(sent), &result);
     result?;
     Ok(RunOutcome::Done)
 }
@@ -778,11 +822,25 @@ pub async fn apply_changes(
     table: TableRef,
     changes: Vec<Change>,
 ) -> Result<()> {
-    state
-        .session(&id)
-        .await?
-        .apply_changes(&table, &changes)
-        .await
+    apply_recorded(&state, &id, &table, &changes).await
+}
+
+async fn apply_recorded(
+    state: &AppState,
+    id: &str,
+    table: &TableRef,
+    changes: &[Change],
+) -> Result<()> {
+    let session = state.session(id).await?;
+    let name = state.store.get(id)?.name;
+    let mut sent = None;
+    let result = session
+        .apply_changes(table, changes, &mut |script| {
+            sent = Some(Sent::now(script));
+        })
+        .await;
+    state.remember(id, name, sent, &result);
+    result
 }
 
 #[tauri::command]
@@ -848,14 +906,32 @@ pub async fn add_column(
     table: TableRef,
     column: ColumnDefinition,
 ) -> Result<()> {
-    state.session(&id).await?.add_column(&table, &column).await
+    add_column_recorded(&state, &id, &table, &column).await
+}
+
+async fn add_column_recorded(
+    state: &AppState,
+    id: &str,
+    table: &TableRef,
+    column: &ColumnDefinition,
+) -> Result<()> {
+    let session = state.session(id).await?;
+    let name = state.store.get(id)?.name;
+    let mut sent = None;
+    let result = session
+        .add_column(table, column, &mut |script| {
+            sent = Some(Sent::now(script));
+        })
+        .await;
+    state.remember(id, name, sent, &result);
+    result
 }
 
 /// Needs the database from dev/docker-compose.yml.
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::drivers::{Environment, SslMode};
+    use crate::drivers::{ColumnValue, Environment, SslMode};
     use crate::history::History;
     use crate::store::Store;
 
@@ -1025,7 +1101,7 @@ mod tests {
         let session = session_with_table().await;
 
         // Act
-        let outcome = explain_checked(&session, "DELETE FROM planned", false).await;
+        let outcome = explain_checked(&session, "DELETE FROM planned", false, &mut |_| {}).await;
         let left = rows_left(&session).await;
 
         // Assert
@@ -1043,7 +1119,7 @@ mod tests {
         let sql = "WITH gone AS (DELETE FROM planned RETURNING *) SELECT * FROM gone";
 
         // Act
-        let outcome = explain_checked(&session, sql, false).await;
+        let outcome = explain_checked(&session, sql, false, &mut |_| {}).await;
         let left = rows_left(&session).await;
 
         // Assert
@@ -1060,7 +1136,7 @@ mod tests {
         let session = session_with_table().await;
 
         // Act
-        let outcome = explain_checked(&session, "DELETE FROM planned", true).await;
+        let outcome = explain_checked(&session, "DELETE FROM planned", true, &mut |_| {}).await;
 
         // Assert
         assert!(matches!(outcome, Ok(ExplainOutcome::Done { .. })));
@@ -1070,7 +1146,7 @@ mod tests {
     async fn a_confirmed_statement_leaves_the_data_as_it_was() {
         // Arrange
         let session = session_with_table().await;
-        explain_checked(&session, "DELETE FROM planned", true)
+        explain_checked(&session, "DELETE FROM planned", true, &mut |_| {})
             .await
             .unwrap();
 
@@ -1087,7 +1163,8 @@ mod tests {
         let session = session_with_table().await;
 
         // Act
-        let outcome = explain_checked(&session, "SELECT 1; DELETE FROM planned", true).await;
+        let outcome =
+            explain_checked(&session, "SELECT 1; DELETE FROM planned", true, &mut |_| {}).await;
         let left = rows_left(&session).await;
 
         // Assert
@@ -1156,6 +1233,218 @@ mod tests {
 
         // Assert
         assert!(!closed);
+    }
+
+    /// A state with a saved connection, a history of its own and a new table
+    /// holding the row `(1, 'a')`, all removed by `finish`.
+    struct Recording {
+        state: AppState,
+        id: String,
+        table: TableRef,
+        dir: PathBuf,
+    }
+
+    impl Recording {
+        async fn new(writable: bool) -> Self {
+            let session = session_with_table().await;
+            let table = TableRef {
+                database: "shop_dev".into(),
+                schema: "public".into(),
+                name: format!("recorded_{}", uuid::Uuid::new_v4().simple()),
+            };
+            let setup = format!(
+                "CREATE TABLE {t} (id int PRIMARY KEY, password text); \
+                 INSERT INTO {t} VALUES (1, 'a')",
+                t = table.name
+            );
+            session.execute(&setup, 1, &mut |_| {}).await.unwrap();
+            if !writable {
+                session.set_writable(false).await.unwrap();
+            }
+            let dir = std::env::temp_dir().join(format!("teiu-{}", table.name));
+            let store = Store::new(dir.clone());
+            let profile = Profile {
+                id: String::new(),
+                name: "shop_dev".into(),
+                host: "127.0.0.1".into(),
+                port: 55432,
+                database: "shop_dev".into(),
+                user: "teiu".into(),
+                ssl: SslMode::Prefer,
+                environment: Environment::Development,
+                read_only: false,
+                ssh: None,
+            };
+            let id = store.save(profile).unwrap().id;
+            let state = AppState::new(store, History::new(dir.clone()), dir.join("known_hosts"));
+            state
+                .sessions
+                .lock()
+                .await
+                .insert(id.clone(), Arc::new(session));
+            Self {
+                state,
+                id,
+                table,
+                dir,
+            }
+        }
+
+        /// Sets the password of the row `id`.
+        async fn apply(&self, id: &str, password: &str) -> Result<()> {
+            let value = |column: &str, value: &str| ColumnValue {
+                column: column.into(),
+                value: Some(value.into()),
+            };
+            let change = Change::Update {
+                key: vec![value("id", id)],
+                values: vec![value("password", password)],
+                old: vec![],
+            };
+            apply_recorded(&self.state, &self.id, &self.table, &[change]).await
+        }
+
+        async fn add_column(&self, name: &str) -> Result<()> {
+            let column = ColumnDefinition {
+                name: name.into(),
+                data_type: "text".into(),
+                nullable: true,
+                default: None,
+            };
+            add_column_recorded(&self.state, &self.id, &self.table, &column).await
+        }
+
+        /// The recorded scripts, newest first.
+        async fn finish(self) -> Vec<String> {
+            let entries = self.state.history.list().unwrap();
+            let session = self.state.session(&self.id).await.unwrap();
+            session.set_writable(true).await.unwrap();
+            let drop = format!("DROP TABLE {}", self.table.name);
+            session.execute(&drop, 1, &mut |_| {}).await.unwrap();
+            std::fs::remove_dir_all(&self.dir).unwrap();
+            entries.into_iter().map(|e| e.sql).collect()
+        }
+    }
+
+    #[tokio::test]
+    async fn an_explained_statement_is_recorded_as_it_was_sent() {
+        // Arrange
+        let recording = Recording::new(true).await;
+
+        // Act
+        explain_recorded(&recording.state, &recording.id, "SELECT 1", false)
+            .await
+            .unwrap();
+
+        // Assert
+        assert_eq!(
+            recording.finish().await,
+            ["EXPLAIN (ANALYZE, VERBOSE, FORMAT JSON) SELECT 1"]
+        );
+    }
+
+    #[tokio::test]
+    async fn an_explain_that_the_server_rejects_is_recorded() {
+        // Arrange
+        let recording = Recording::new(true).await;
+
+        // Act
+        let outcome = explain_recorded(&recording.state, &recording.id, "SELEC 1", true).await;
+
+        // Assert
+        assert!(outcome.is_err());
+        assert_eq!(recording.finish().await.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn an_explain_waiting_for_confirmation_is_not_recorded() {
+        // Arrange
+        let recording = Recording::new(true).await;
+        let sql = format!("DELETE FROM {}", recording.table.name);
+
+        // Act
+        explain_recorded(&recording.state, &recording.id, &sql, false)
+            .await
+            .unwrap();
+
+        // Assert
+        assert!(recording.finish().await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn applied_changes_are_recorded_with_secrets_masked() {
+        // Arrange
+        let recording = Recording::new(true).await;
+        let table = recording.table.name.clone();
+
+        // Act
+        recording.apply("1", "hunter2").await.unwrap();
+
+        // Assert
+        assert_eq!(
+            recording.finish().await,
+            [format!(
+                "UPDATE \"public\".\"{table}\" SET \"password\" = <redacted> \
+                 WHERE \"id\" = <redacted>;"
+            )]
+        );
+    }
+
+    #[tokio::test]
+    async fn an_apply_that_fails_is_recorded() {
+        // Arrange
+        let recording = Recording::new(true).await;
+
+        // Act
+        let outcome = recording.apply("2", "b").await;
+
+        // Assert
+        assert!(outcome.is_err());
+        assert_eq!(recording.finish().await.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn an_apply_refused_by_a_read_only_session_is_not_recorded() {
+        // Arrange
+        let recording = Recording::new(false).await;
+
+        // Act
+        let outcome = recording.apply("1", "b").await;
+
+        // Assert
+        assert!(outcome.is_err());
+        assert!(recording.finish().await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_added_column_is_recorded() {
+        // Arrange
+        let recording = Recording::new(true).await;
+        let table = recording.table.name.clone();
+
+        // Act
+        recording.add_column("note").await.unwrap();
+
+        // Assert
+        assert_eq!(
+            recording.finish().await,
+            [format!(
+                "ALTER TABLE \"public\".\"{table}\" ADD COLUMN \"note\" text;"
+            )]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_column_that_the_server_rejects_is_recorded() {
+        // Arrange
+        let recording = Recording::new(true).await;
+
+        // Act
+        let outcome = recording.add_column("id").await;
+
+        // Assert
+        assert!(outcome.is_err());
+        assert_eq!(recording.finish().await.len(), 1);
     }
 }
 

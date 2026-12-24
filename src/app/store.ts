@@ -85,6 +85,8 @@ interface State {
   /** Loads a query into a new tab, on its connection if it still exists. Does not run it. */
   openQuery(sql: string, connectionId: string): Promise<void>;
   clearHistory(): Promise<void>;
+  /** A script may have been sent to the server: the history is read again. */
+  historyChanged(): void;
   /** Opens the save dialog for the current tab, or closes it. */
   askSave(open: boolean): void;
   saveTab(query: SavedQuery): Promise<void>;
@@ -341,11 +343,12 @@ export const useApp = create<State>()((set, get) => {
     async clearHistory() {
       try {
         await api.clearHistory();
-        set((s) => ({ historyVersion: s.historyVersion + 1 }));
+        get().historyChanged();
       } catch (error) {
         report(error);
       }
     },
+    historyChanged: () => set((s) => ({ historyVersion: s.historyVersion + 1 })),
     askSave(open) {
       if (!open) return set({ saving: null });
       const { tabs, tabId } = get();
@@ -433,7 +436,7 @@ export const useApp = create<State>()((set, get) => {
       } catch (error) {
         finish({ status: "failed", error: toDbError(error) });
       }
-      set((s) => ({ historyVersion: s.historyVersion + 1 }));
+      get().historyChanged();
     },
     decline() {
       const { tabId, runs } = get();
@@ -468,6 +471,7 @@ export const useApp = create<State>()((set, get) => {
       } catch (error) {
         finish({ status: "failed", error: toDbError(error) });
       }
+      get().historyChanged();
     },
     declineExplain() {
       set((s) => {
@@ -495,6 +499,12 @@ export const useApp = create<State>()((set, get) => {
       }
     },
   };
+});
+
+// The table editor records its Apply; its store cannot import this one.
+useTables.subscribe((state, previous) => {
+  const applied = Object.entries(previous.tables).some(([key, table]) => table.applying && state.tables[key]?.applying === false);
+  if (applied) useApp.getState().historyChanged();
 });
 
 useApp.subscribe((state, previous) => {

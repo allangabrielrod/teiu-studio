@@ -568,7 +568,10 @@ async fn applies_table_edits_through_the_tunnel() {
     };
 
     // Act
-    let result = items.session.apply_changes(&items.table, &[insert]).await;
+    let result = items
+        .session
+        .apply_changes(&items.table, &[insert], &mut |_| {})
+        .await;
 
     // Assert
     let count = items.count().await;
@@ -602,7 +605,10 @@ async fn adds_a_column_through_the_tunnel() {
     };
 
     // Act
-    let result = items.session.add_column(&items.table, &column).await;
+    let result = items
+        .session
+        .add_column(&items.table, &column, &mut |_| {})
+        .await;
 
     // Assert
     items.drop().await;
@@ -645,7 +651,7 @@ async fn explains_a_query_through_the_tunnel() {
     let session = bastion.connect_trusted().await;
 
     // Act
-    let plan = session.explain("SELECT 1").await;
+    let plan = session.explain("SELECT 1", &mut |_| {}).await;
 
     // Assert
     assert!(plan.is_ok(), "{plan:?}");
