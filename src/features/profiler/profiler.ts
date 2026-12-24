@@ -74,16 +74,21 @@ export const slowCount = (statements: StatementStats[]) =>
 export const formatMs = (ms: number) => `${ms.toFixed(ms >= 10 ? 0 : ms >= 1 ? 1 : 2)} ms`;
 
 /** How the planner can take a statement: as it is, after values are filled in, or not at all. */
+/** The declarations SQL Server puts before a parameterized statement: `(@1 int,@2 decimal(10,2))`. */
+const declarations = /^\((?=@)(?:[^()]|\([^()]*\))*\)/;
+
 export function explainable(query: string, engine: Engine = "postgres"): "ready" | "needsValues" | null {
-  const text = query.replace(/^(\s|\/\*[\s\S]*?\*\/|--[^\n]*\n)+/, "");
-  // A cut statement is no longer the statement.
+  const sent = engine === "sqlserver" ? query.replace(declarations, "") : query;
+  const text = sent.replace(/^(\s|\/\*[\s\S]*?\*\/|--[^\n]*\n)+/, "");
   const mysql = engine === "mysql";
   // A cut statement is no longer the statement. MySQL marks its own cut with "...".
   if (!/^(select|with|insert|update|delete|merge)\b/i.test(text) || text.endsWith("…") || (mysql && text.endsWith("..."))) return null;
+  // SQL Server names them, and variables too, `@name`.
+  if (engine === "sqlserver") return /(^|[^@\w])@\w/.test(text) ? "needsValues" : "ready";
   // The statistics replace constants with $1, $2… (MySQL: ? and ...), which have no value to run with.
   return (mysql ? /\?|\(\.\.\.\)/ : /\$\d/).test(text) ? "needsValues" : "ready";
 }
 
 /** A MySQL digest writes `COUNT ( * )`, which the server refuses with that space. */
 export const runnable = (query: string, engine: Engine) =>
-  engine === "mysql" ? query.replace(/\b([A-Z_0-9]+) \(/g, "$1(") : query;
+  engine === "mysql" ? query.replace(/\b([A-Z_0-9]+) \(/g, "$1(") : engine === "sqlserver" ? query.replace(declarations, "") : query;

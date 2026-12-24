@@ -86,8 +86,10 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [x] MySQL: formatter (#120)
 - [x] SQL Server: connection, object browser, editor, history, CSV and JSON export, safety (#27)
 - [ ] SQL Server: table editor, table structure and ER diagram (#27)
-- [ ] SQL Server: import, SQL inserts, and backup and restore (#27)
-- [ ] SQL Server: formatter, query planner and profiler (#27)
+- [x] SQL Server: import of CSV, JSON and SQL files (#27)
+- [ ] SQL Server: SQL inserts, and backup and restore (#27)
+- [x] SQL Server: query planner and profiler (#27)
+- [ ] SQL Server: formatter (#27)
 - [ ] SQL Server: Windows and Microsoft Entra ID authentication (#27)
 - [ ] Oracle (check the state of the Rust drivers first)
 - [ ] MongoDB, Redis, Cassandra

@@ -263,6 +263,16 @@ a change there needs a way out added to the tests in `tsql/tests.rs` and
 `tests/sqlserver.rs`. The driver values arrive typed, and `drivers/sqlserver_value.rs` writes
 them as text.
 
+`sqlserver_import.rs` runs a file in one transaction with `XACT_ABORT` on. A rollback does not
+tell whether a file committed from inside dynamic text, so a temporary table is created in the
+transaction: if it is there afterwards, without the transaction, it was committed. The checks
+on the file's batches are in `tsql/tools.rs`.
+
+`sqlserver_plan.rs` compiles every statement under `SHOWPLAN_XML` first, which runs nothing, and
+measures only a single query that `tsql::reads_only` accepts. The interface parses the XML.
+
+`sqlserver_profile.rs` reads `sys.dm_exec_query_stats` on the catalog connection.
+
 ## Adding an engine
 
 1. Implement `Session` in `src-tauri/src/drivers/`, and open it in `drivers::connect`, the only

@@ -234,3 +234,31 @@ describe("runnable", () => {
     expect(sql).toBe("SELECT COUNT ( * ) FROM t");
   });
 });
+
+describe("explainable with SQL Server statements", () => {
+  const parameterized = "(@1 decimal(10,2))SELECT [id] FROM [t] WHERE [total]=@1";
+
+  it("asks for values where the statement has parameters", () => {
+    // Act
+    const kind = explainable(parameterized, "sqlserver");
+
+    // Assert
+    expect(kind).toBe("needsValues");
+  });
+
+  it("takes a statement without parameters as it is", () => {
+    // Act
+    const kind = explainable("SELECT @@VERSION", "sqlserver");
+
+    // Assert
+    expect(kind).toBe("ready");
+  });
+
+  it("leaves out the parameter declarations", () => {
+    // Act
+    const text = runnable(parameterized, "sqlserver");
+
+    // Assert
+    expect(text).toBe("SELECT [id] FROM [t] WHERE [total]=@1");
+  });
+});

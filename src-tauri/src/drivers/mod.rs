@@ -13,6 +13,9 @@ mod postgres_edit;
 mod postgres_profile;
 mod postgres_structure;
 pub mod sqlserver;
+pub mod sqlserver_import;
+mod sqlserver_plan;
+mod sqlserver_profile;
 mod sqlserver_value;
 
 use std::sync::Arc;
