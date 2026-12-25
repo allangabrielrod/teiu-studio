@@ -17,8 +17,12 @@ pub mod oracle;
 mod oracle_diagram;
 mod oracle_edit;
 pub(crate) mod oracle_export;
+pub mod oracle_import;
 mod oracle_literal;
+mod oracle_plan;
+mod oracle_profile;
 mod oracle_relay;
+mod oracle_stop;
 mod oracle_structure;
 mod oracle_value;
 pub mod postgres;
@@ -26,9 +30,10 @@ mod postgres_diagram;
 mod postgres_edit;
 mod postgres_profile;
 mod postgres_structure;
-mod redis_gate;
+pub(crate) mod redis_gate;
 pub mod redis_store;
 pub mod sqlserver;
+pub mod sqlserver_backup;
 mod sqlserver_diagram;
 mod sqlserver_edit;
 mod sqlserver_export;
@@ -195,6 +200,27 @@ pub struct OracleOptions {
     pub wallet: String,
 }
 
+/// How the servers of a Redis connection are arranged.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RedisMode {
+    #[default]
+    Standalone,
+    /// The host and port are those of a Sentinel, which says where the master is.
+    Sentinel,
+    /// The host and port are those of any node of the cluster.
+    Cluster,
+}
+
+/// What only Redis connections have.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RedisOptions {
+    pub mode: RedisMode,
+    /// The name Sentinel knows the master by.
+    pub master: String,
+}
+
 /// A saved connection. The password is never part of it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -218,6 +244,9 @@ pub struct Profile {
     /// `None` for other engines, and then Oracle's defaults apply.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub oracle: Option<OracleOptions>,
+    /// `None` for other engines, and then the server is a standalone one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub redis: Option<RedisOptions>,
 }
 
 impl Profile {
@@ -610,6 +639,10 @@ pub trait Session: Send + Sync {
     }
     /// The key operations of an engine that stores keys rather than tables.
     fn keys(&self) -> Option<&dyn keys::KeyStore> {
+        None
+    }
+    /// The backups of an engine whose server writes and reads them itself.
+    fn server_backups(&self) -> Option<&dyn sqlserver_backup::ServerBackups> {
         None
     }
     async fn children(&self, node: &NodeRef) -> Result<Vec<Node>>;

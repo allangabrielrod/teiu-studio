@@ -110,6 +110,18 @@ describe("ProfilerScreen", () => {
     expect(host.textContent).toContain("GRANT VIEW SERVER PERFORMANCE STATE TO [u];");
   });
 
+  it("says which grants let an Oracle user read the statistics", async () => {
+    // Arrange
+    useApp.setState((s) => ({ connections: s.connections.map((c) => ({ ...c, engine: "oracle" as const })) }));
+    snapshot.mockResolvedValue({ status: "noPrivilege" });
+
+    // Act
+    await render();
+
+    // Assert
+    expect(host.textContent).toContain("GRANT SELECT ON sys.v_$sqlarea TO u;");
+  });
+
   it("says which grant lets the user read the digests", async () => {
     // Arrange
     onMysql();

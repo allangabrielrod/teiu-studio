@@ -30,6 +30,7 @@ use super::{
     TableStructure,
 };
 use super::{oracle_diagram, oracle_export, oracle_structure};
+use super::{oracle_import, oracle_plan, oracle_profile};
 use crate::import::{ImportData, Imported};
 use crate::oraclesql::{self, Statement};
 use crate::ssh::{Forward, SshAccess, Tunnel};
@@ -49,12 +50,12 @@ const MOST_OBJECTS: usize = 500;
 type DriverResult<T> = std::result::Result<T, oracledb::Error>;
 type Rows = Vec<Vec<Option<String>>>;
 
-fn code_of(error: &oracledb::Error) -> Option<usize> {
+pub(super) fn code_of(error: &oracledb::Error) -> Option<usize> {
     error.db_error_code()
 }
 
 /// Whether the connection can take no more requests.
-fn is_dead(error: &oracledb::Error) -> bool {
+pub(super) fn is_dead(error: &oracledb::Error) -> bool {
     matches!(
         error.kind(),
         DriverKind::DeadConnection | DriverKind::NotConnected | DriverKind::UnableToRecover
@@ -62,7 +63,7 @@ fn is_dead(error: &oracledb::Error) -> bool {
 }
 
 /// Turns a driver error into the app's error. None of them carries the password.
-fn db_error(error: oracledb::Error) -> DbError {
+pub(super) fn db_error(error: oracledb::Error) -> DbError {
     if let DriverKind::DbError(server) = error.kind() {
         let kind = match server.code() {
             1013 => return DbError::new(ErrorKind::Cancelled, "Query cancelled"),
@@ -96,7 +97,7 @@ fn number_after(message: &str, marker: &str) -> Option<u32> {
 }
 
 /// As [`db_error`], with the line of the script where the server found it.
-fn script_error(error: oracledb::Error, statement: &Statement) -> DbError {
+pub(super) fn script_error(error: oracledb::Error, statement: &Statement) -> DbError {
     let position = match error.kind() {
         DriverKind::DbError(server) => Some((server.offset(), server.message().to_owned())),
         _ => None,
@@ -138,7 +139,7 @@ async fn blocking<T: Send + 'static>(
 }
 
 /// The rows of a query of the app's own, as text.
-fn fetch(conn: &Connection, sql: &str, binds: &[String]) -> DriverResult<Rows> {
+pub(super) fn fetch(conn: &Connection, sql: &str, binds: &[String]) -> DriverResult<Rows> {
     let params: Vec<&dyn ToDbValue> = binds.iter().map(|v| v as &dyn ToDbValue).collect();
     let cursor = conn.query(sql, &params)?;
     let columns = cursor.columns().to_vec();
@@ -296,15 +297,15 @@ fn destination(profile: &Profile) -> Result<Destination> {
 pub(super) struct Link {
     /// Taken only when the link is dropped.
     conn: Option<Arc<Connection>>,
-    relay: Option<Relay>,
+    pub(super) relay: Option<Relay>,
     _forward: Option<Forward>,
     /// The server refuses every write of this session.
-    sealed: bool,
+    pub(super) sealed: bool,
     dead: bool,
 }
 
 impl Link {
-    fn conn(&self) -> &Arc<Connection> {
+    pub(super) fn conn(&self) -> &Arc<Connection> {
         self.conn.as_ref().expect("present until dropped")
     }
 
@@ -332,7 +333,7 @@ impl Link {
         self.call(move |conn| conn.set_call_timeout(time)).await
     }
 
-    async fn call<T: Send + 'static>(
+    pub(super) async fn call<T: Send + 'static>(
         &mut self,
         call: impl FnOnce(&Connection) -> DriverResult<T> + Send + 'static,
     ) -> Result<T> {
@@ -482,7 +483,7 @@ impl Server {
     }
 }
 
-fn is_query(sql: &str) -> bool {
+pub(super) fn is_query(sql: &str) -> bool {
     oraclesql::lex(sql)
         .0
         .iter()
@@ -538,7 +539,10 @@ fn defined_object(sql: &str) -> Option<(String, Option<String>, String, u32)> {
 }
 
 /// The errors the server recorded for an object it created anyway.
-fn compile_errors(conn: &Connection, statement: &Statement) -> DriverResult<Option<DbError>> {
+pub(super) fn compile_errors(
+    conn: &Connection,
+    statement: &Statement,
+) -> DriverResult<Option<DbError>> {
     let Some((kind, owner, name, start)) = defined_object(&statement.sql) else {
         return Ok(None);
     };
@@ -926,6 +930,8 @@ pub struct OracleSession {
     catalog: Mutex<Option<Link>>,
     /// The tables the editor loaded.
     shapes: Shapes,
+    /// Cancels the running planner; `false` beside it if nothing can interrupt it.
+    planning: StdMutex<Option<(watch::Sender<bool>, bool)>>,
 }
 
 fn locked<T>(mutex: &StdMutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -959,6 +965,7 @@ impl OracleSession {
             timeout: Default::default(),
             catalog: Default::default(),
             shapes: Default::default(),
+            planning: Default::default(),
         })
     }
 
@@ -1318,15 +1325,42 @@ impl Session for OracleSession {
         Ok(())
     }
 
-    async fn explain(&self, _: &str, _: ScriptSink<'_>) -> Result<serde_json::Value> {
-        Err(unavailable())
+    async fn explain(&self, sql: &str, sent: ScriptSink<'_>) -> Result<serde_json::Value> {
+        let (cancel, cancelled) = watch::channel(false);
+        {
+            let mut planning = locked(&self.planning);
+            if planning.is_some() {
+                return Err(busy());
+            }
+            *planning = Some((cancel, true));
+        }
+        let timeout = locked(&self.timeout).map(|s| Duration::from_secs(s.into()));
+        let result = async {
+            // A query is planned and measured on a session that cannot write. The
+            // server only explains a write on one that can, and runs nothing.
+            let read_only = is_query(sql) || !self.writable();
+            let mut link = self.server.open(read_only).await?;
+            if let Some(planning) = locked(&self.planning).as_mut() {
+                planning.1 = link.relay.is_some();
+            }
+            oracle_plan::explain(&mut link, sql, timeout, cancelled, sent).await
+        }
+        .await;
+        locked(&self.planning).take();
+        result
     }
 
     async fn statement_stats(&self) -> Result<StatsSnapshot> {
-        Err(unavailable())
+        oracle_profile::snapshot(self).await
     }
 
     async fn cancel(&self) -> Result<()> {
+        if let Some((cancel, interruptible)) = locked(&self.planning).as_ref() {
+            let _ = cancel.send(true);
+            if !interruptible {
+                return Err(DbError::other(CANNOT_CANCEL));
+            }
+        }
         // Nothing to stop when the editor is idle.
         if self.query.try_lock().is_ok() {
             return Ok(());
@@ -1506,8 +1540,19 @@ impl Session for OracleSession {
         stream(&mut link, sql, Some(plan), sink, cancel).await
     }
 
-    async fn import(&self, _: &ImportData, _: watch::Receiver<bool>) -> Result<Imported> {
-        Err(unavailable())
+    async fn irreversible(&self, statements: &[crate::import::Statement]) -> Result<Vec<usize>> {
+        Ok(oracle_import::irreversible(statements))
+    }
+
+    async fn import(&self, data: &ImportData, cancel: watch::Receiver<bool>) -> Result<Imported> {
+        if !self.writable() {
+            return Err(DbError::new(
+                ErrorKind::ReadOnly,
+                "This connection is read-only",
+            ));
+        }
+        let mut link = self.server.open(false).await?;
+        oracle_import::import(&mut link, data, cancel).await
     }
 
     async fn server_version(&self) -> Result<u32> {

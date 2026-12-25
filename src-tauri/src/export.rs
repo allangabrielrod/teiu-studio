@@ -485,11 +485,11 @@ impl<W: Write> Exporter<W> {
 
 /// The file being written. It takes the chosen name only when complete, so a
 /// failed or cancelled export leaves nothing and keeps a file it would replace.
-struct PartFile(PathBuf);
+pub(crate) struct PartFile(pub(crate) PathBuf);
 
 impl PartFile {
     /// A name of its own in the directory of `path`.
-    fn beside(path: &Path) -> Self {
+    pub(crate) fn beside(path: &Path) -> Self {
         Self(path.with_file_name(format!(".teiu-{}.part", uuid::Uuid::new_v4())))
     }
 }

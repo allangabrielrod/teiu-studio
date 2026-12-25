@@ -30,6 +30,8 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [ ] MySQL backup and restore with client tools installed on the computer (macOS, Windows,
   Linux): the tests use those of the sample database's container
 - [ ] MySQL backup with `Verify identity` against a certificate the system trusts
+- [ ] SQL Server backup and restore against SQL Server 2022 and on Windows (the tests use Azure
+  SQL Edge), with a login that is not `sysadmin`, and in the native window
 - [ ] A scheduled backup firing in the native window, with the password read from the system
   store while the app is in the background
 - [ ] Native window on macOS, including the position of the window buttons
@@ -88,18 +90,20 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [x] SQL Server: table editor and table structure (#27)
 - [x] SQL Server: ER diagram, SQL inserts in export and formatter (#27)
 - [x] SQL Server: import of CSV, JSON and SQL files (#27)
-- [ ] SQL Server: backup and restore (#27)
+- [x] SQL Server: backup and restore (#150)
 - [x] SQL Server: query planner and profiler (#27)
 - [ ] SQL Server: Windows and Microsoft Entra ID authentication (#27)
 - [x] Oracle: connection, object browser, editor, history, CSV and JSON export, safety (#28)
 - [x] Oracle: table editor, table structure, ER diagram, SQL inserts and formatter (#151)
-- [ ] Oracle: import, and backup and restore (#28)
-- [ ] Oracle: query planner and profiler (#28)
+- [x] Oracle: import of CSV, JSON and SQL files, query planner and profiler (#152)
+- [x] Oracle: backup and restore left disabled, since Data Pump and RMAN run on the server (#152)
 - [ ] Oracle: wallet password, cancel over TLS, `DBMS_OUTPUT`; test against 19c and a TLS server (#28)
 - [x] MongoDB: connection, object browser, documents screen, safety (#29)
 - [ ] MongoDB: import and export, sorting and projection, private certificate authorities (#29)
 - [x] Redis: standalone connection, TLS, SSH tunnel, key tree, keys screen and safety (#30)
-- [ ] Redis: Sentinel and Cluster modes (#30)
+- [x] Redis: Sentinel and Cluster modes (#30, #155)
+- [x] Redis: console with history and saved commands, slow log, export and import of keys (#155)
+- [ ] Redis: follow a failover or an `ASK` redirection, export streams, try TLS against real servers
 - [x] Cassandra: connection, tree, CQL editor with the table's keys, safety (#31)
 - [ ] Cassandra: try TLS against a real server, and the screens in the native window (#31)
 

@@ -49,11 +49,12 @@ export function Unsupported() {
 function SqlWorkspace() {
   const screen = useApp((s) => s.screen);
   const engine = engineOf(useActive());
+  const keyConsole = useApp((s) => s.keyConsole);
   return (
     <>
       <ObjectTree />
       <Suspense fallback={loading}>
-        {screen.name !== "table" ? engine.keyValue ? <KeysScreen /> : engine.documents ? <DocumentsScreen /> : <Workspace /> : worksWith(engine, "table") ? <TableScreen table={screen.table} /> : <Unsupported />}
+        {screen.name !== "table" ? engine.keyValue && !keyConsole ? <KeysScreen /> : engine.documents ? <DocumentsScreen /> : <Workspace /> : worksWith(engine, "table") ? <TableScreen table={screen.table} /> : <Unsupported />}
       </Suspense>
     </>
   );

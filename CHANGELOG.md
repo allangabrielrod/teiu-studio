@@ -10,6 +10,9 @@ All notable changes are listed here. The format follows
 
 - Oracle tables: the structure with **Add column**, the table editor, which reviews the SQL
   before applying it in one transaction, the ER diagram, SQL inserts in export and **Format**.
+- SQL Server backup and restore, manual and scheduled, with SQL Server's own `BACKUP` and
+  `RESTORE`. The files stay on the server's disk. Restores are verified first, and replacing a
+  database leaves it untouched if the restore fails.
 - MongoDB connections, by fields or a connection string, with TLS and SSH tunnel, an object
   browser, and a documents screen with a JSON filter, tree, JSON and table views, and adding,
   editing and deleting one document. Read-only and production connections cannot write.
@@ -19,14 +22,21 @@ All notable changes are listed here. The format follows
 - Redis connections to standalone servers, with TLS and SSH tunnel, a tree of databases, key
   prefixes and ACL users, and a keys screen that searches with `SCAN` and shows, edits,
   expires and deletes strings, hashes, lists, sets and sorted sets. Read-only and production
-  connections cannot write, and deleting is confirmed. Sentinel and Cluster are not supported
-  yet.
+  connections cannot write, and deleting is confirmed.
+- Redis: a command console with history and saved commands, the slow log as the profiler,
+  export and import of keys as JSON, and Sentinel and Cluster connections. The console only
+  sends commands of an allow-list, never writes on a read-only connection, confirms those that
+  remove or replace data and keeps passwords out of the history.
 - Oracle connections by service name, SID or TNS name, with role, TLS and SSH tunnel, without
   Oracle client libraries; an object browser with packages, materialized views, synonyms and
   types, and a PL/SQL editor with completion, `/`-terminated blocks, errors with their line,
   cancel and query timeout; history, saved queries and CSV and JSON export. Changes wait for
   `COMMIT`. Read-only and production connections only run queries, and destructive statements
-  are confirmed. Import, planner, profiler and backup do not work with Oracle yet.
+  are confirmed.
+- Oracle import of CSV, JSON and SQL files, with statements that may not be undone confirmed
+  first; a query planner that measures queries and only estimates the plan of statements that
+  write; and a profiler over the statements in the shared pool. Backup and restore are not
+  offered for Oracle: Data Pump and RMAN run on the server, and the app says so.
 - Cassandra connections with contact points, local datacenter, keyspace, TLS and SSH tunnel,
   a tree of keyspaces, tables, materialized views, user types, functions and roles, and a CQL
   editor with completion that shows the partition and clustering keys of the table queried.

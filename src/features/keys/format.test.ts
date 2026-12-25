@@ -39,11 +39,11 @@ describe("valueText", () => {
 });
 
 describe("worksWith", () => {
-  it("offers no import or export for a key-value engine", () => {
+  it("offers import and export of the keys of a key-value engine", () => {
     // Act
     const offered = worksWith(engineOf({ engine: "redis" }), "transfer");
 
     // Assert
-    expect(offered).toBe(false);
+    expect(offered).toBe(true);
   });
 });

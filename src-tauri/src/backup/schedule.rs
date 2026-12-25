@@ -149,7 +149,10 @@ pub async fn run_scheduled(
     // Recorded after the attempt, so one cut short by closing the app runs again.
     backups.ran(&profile.id)?;
     let backup = result?;
+    // The files of SQL Server are on the server's disk, where nothing here can
+    // remove them, so their rows stay too.
     if let Some(keep) = settings.keep
+        && profile.engine != drivers::Engine::SqlServer
         && backup.check != Check::Failed
     {
         backups.prune(&profile.id, &settings.database, keep)?;

@@ -13,6 +13,7 @@ use crate::backup_commands::BackupState;
 use crate::drivers;
 use crate::drivers::keys::{KeyDetails, KeyPage, KeyStore, KeyValue, SaveOutcome};
 use crate::drivers::mysql_import;
+use crate::drivers::oracle_import;
 use crate::drivers::sqlserver_import;
 use crate::drivers::{
     Change, ColumnDefinition, ConnectBy, DbError, Engine, ErrorKind, HostKey, Node, NodeRef,
@@ -34,11 +35,11 @@ pub struct AppState {
     history: History,
     sessions: Mutex<HashMap<String, Arc<dyn Session>>>,
     /// Stops the export that is writing a file, if there is one.
-    export: Mutex<Option<watch::Sender<bool>>>,
+    pub(crate) export: Mutex<Option<watch::Sender<bool>>>,
     /// The files chosen or dropped to be imported, by the token the interface has.
     files: std::sync::Mutex<HashMap<String, Picked>>,
     /// Stops the import that is running, if there is one.
-    import: Mutex<Option<watch::Sender<bool>>>,
+    pub(crate) import: Mutex<Option<watch::Sender<bool>>>,
 }
 
 impl AppState {
@@ -126,6 +127,9 @@ fn same_destination(saved: &Profile, next: &Profile) -> bool {
         && saved.uses_connection_string() == next.uses_connection_string()
         && tunnel(saved) == tunnel(next)
         && tns_target(saved) == tns_target(next)
+        // The mode and the master decide which server a Redis password goes to.
+        // A profile saved without the options is a standalone one.
+        && saved.redis.clone().unwrap_or_default() == next.redis.clone().unwrap_or_default()
         && next.ssl >= saved.ssl
 }
 
@@ -670,7 +674,7 @@ pub async fn set_writable(state: State<'_, AppState>, id: String, writable: bool
 }
 
 /// The session's key operations, which only a key-value engine has.
-fn keys_of(session: &dyn Session) -> Result<&dyn KeyStore> {
+pub(crate) fn keys_of(session: &dyn Session) -> Result<&dyn KeyStore> {
     session.keys().ok_or_else(|| {
         DbError::other("This is not available for {0} yet").arg(session.engine().name())
     })
@@ -802,7 +806,21 @@ struct Picked {
     path: PathBuf,
     /// The script that is waiting for confirmation, and the session it was
     /// checked for. What was checked is what runs, even if the file changes.
-    review: Option<(Arc<dyn Session>, String)>,
+    review: Option<Review>,
+}
+
+/// What was shown for confirmation.
+pub(crate) struct Review {
+    session: Arc<dyn Session>,
+    pub(crate) text: String,
+    /// The keys an import of Redis keys was said to replace.
+    pub(crate) replace: Vec<String>,
+}
+
+impl Review {
+    pub(crate) fn is_for(&self, session: &Arc<dyn Session>) -> bool {
+        Arc::ptr_eq(&self.session, session)
+    }
 }
 
 /// What the interface learns about a file to import: never its path.
@@ -832,6 +850,35 @@ impl AppState {
                 .unwrap_or_default(),
             format,
         })
+    }
+}
+
+impl AppState {
+    /// The file behind a token, and what was confirmed about it, which is used
+    /// only once.
+    pub(crate) fn picked(&self, token: &str) -> Result<(PathBuf, Option<Review>)> {
+        let mut files = self.files.lock().unwrap_or_else(|e| e.into_inner());
+        let picked = files
+            .get_mut(token)
+            .ok_or_else(|| DbError::other("Choose the file again"))?;
+        Ok((picked.path.clone(), picked.review.take()))
+    }
+
+    pub(crate) fn keep_review(
+        &self,
+        token: &str,
+        session: &Arc<dyn Session>,
+        text: String,
+        replace: Vec<String>,
+    ) {
+        let mut files = self.files.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(picked) = files.get_mut(token) {
+            picked.review = Some(Review {
+                session: session.clone(),
+                text,
+                replace,
+            });
+        }
     }
 }
 
@@ -949,16 +996,10 @@ async fn import_picked(
     confirmed: bool,
     cancel: watch::Receiver<bool>,
 ) -> Result<ImportOutcome> {
-    let (path, review) = {
-        let mut files = state.files.lock().unwrap_or_else(|e| e.into_inner());
-        let picked = files
-            .get_mut(token)
-            .ok_or_else(|| DbError::other("Choose the file again"))?;
-        (picked.path.clone(), picked.review.take())
-    };
+    let (path, review) = state.picked(token)?;
     let reviewed = review
-        .filter(|(on, _)| confirmed && Arc::ptr_eq(on, &session))
-        .map(|(_, text)| text);
+        .filter(|review| confirmed && review.is_for(&session))
+        .map(|review| review.text);
     let confirmed = reviewed.is_some();
     let text = match reviewed {
         Some(text) => text,
@@ -970,16 +1011,15 @@ async fn import_picked(
             mysql_import::statements(&text)?
         } else if session.engine() == Engine::SqlServer {
             sqlserver_import::statements(&text)?
+        } else if session.engine() == Engine::Oracle {
+            oracle_import::statements(&text)?
         } else {
             let statements = import::split(&text);
             import::refuse(&statements)?;
             statements
         };
         if !confirmed && let Some(risks) = script_risks(session.as_ref(), &statements).await? {
-            let mut files = state.files.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(picked) = files.get_mut(token) {
-                picked.review = Some((session, text));
-            }
+            state.keep_review(token, &session, text, Vec::new());
             return Ok(ImportOutcome::NeedsConfirmation { risks });
         }
         ImportData::Script(statements)
@@ -1198,6 +1238,7 @@ mod tests {
             ssh: None,
             mongo: None,
             oracle: None,
+            redis: None,
         };
         let session = PgSession::connect(profile, "teiu".into())
             .await
@@ -1315,6 +1356,7 @@ mod tests {
             ssh: None,
             mongo: None,
             oracle: None,
+            redis: None,
         }
     }
 
@@ -1567,6 +1609,7 @@ mod tests {
                 ssh: None,
                 mongo: None,
                 oracle: None,
+                redis: None,
             };
             let id = store.save(profile).unwrap().id;
             let state = AppState::new(store, History::new(dir.clone()), dir.join("known_hosts"));
@@ -1744,7 +1787,7 @@ mod tests {
 #[cfg(test)]
 mod destination_tests {
     use super::*;
-    use crate::drivers::{Environment, OracleOptions, SslMode};
+    use crate::drivers::{Environment, OracleOptions, RedisMode, RedisOptions, SslMode};
 
     fn tunneled() -> Profile {
         Profile {
@@ -1767,6 +1810,7 @@ mod destination_tests {
             }),
             mongo: None,
             oracle: None,
+            redis: None,
         }
     }
 
@@ -1774,6 +1818,41 @@ mod destination_tests {
         let mut profile = tunneled();
         change(profile.ssh.as_mut().unwrap());
         profile
+    }
+
+    #[test]
+    fn keeps_the_password_of_a_redis_profile_saved_without_a_mode() {
+        // Arrange
+        let saved = tunneled();
+        let next = Profile {
+            redis: Some(Default::default()),
+            ..saved.clone()
+        };
+
+        // Act
+        let same = same_destination(&saved, &next);
+
+        // Assert
+        assert!(same);
+    }
+
+    #[test]
+    fn drops_the_password_when_the_redis_mode_changes() {
+        // Arrange
+        let saved = tunneled();
+        let next = Profile {
+            redis: Some(RedisOptions {
+                mode: RedisMode::Sentinel,
+                master: "mymaster".into(),
+            }),
+            ..saved.clone()
+        };
+
+        // Act
+        let same = same_destination(&saved, &next);
+
+        // Assert
+        assert!(!same);
     }
 
     #[test]
@@ -1878,6 +1957,7 @@ mod destination_tests {
         let next = Profile {
             ssh: None,
             oracle: None,
+            redis: None,
             ..tunneled()
         };
 

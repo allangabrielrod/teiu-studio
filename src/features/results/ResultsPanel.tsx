@@ -46,7 +46,7 @@ export function ResultsPanel({ mode, setMode }: { mode: Mode; setMode(mode: Mode
         <button className={`tab ${view === "history" ? "on" : ""}`} aria-pressed={view === "history"} onClick={() => show("history")}>{t("History")}</button>
         <button className={`tab ${view === "profile" ? "on" : ""}`} aria-pressed={view === "profile"} onClick={() => show("profile")}>{t("Profile")}</button>
         <span className="sp mu">{view === "results" ? summary : ""}</span>
-        <button className="btn" disabled={view !== "results" || !canExport(run)} onClick={() => useApp.getState().show({ name: "transfer" })}>{t("Export")}</button>
+        <button className="btn" disabled={view !== "results" || !canExport(run) || engineOf(active).keyValue} onClick={() => useApp.getState().show({ name: "transfer" })}>{t("Export")}</button>
         <button className="btn" aria-pressed={mode === "max"} onClick={() => toggle("max")}>{t(mode === "max" ? "Restore" : "Maximize")}</button>
         <button className="btn" aria-pressed={mode === "hidden"} onClick={() => toggle("hidden")}>{t(mode === "hidden" ? "Show" : "Hide")}</button>
       </div>

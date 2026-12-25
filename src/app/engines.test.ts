@@ -142,12 +142,12 @@ describe("worksWith", () => {
     expect(works).toBe(true);
   });
 
-  it("keeps backup closed for SQL Server", () => {
+  it("opens backup for SQL Server", () => {
     // Act
     const works = worksWith(sqlServer, "backup");
 
     // Assert
-    expect(works).toBe(false);
+    expect(works).toBe(true);
   });
 });
 
