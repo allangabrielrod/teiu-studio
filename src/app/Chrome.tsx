@@ -1,4 +1,4 @@
-import { mascot, themes } from "../theme";
+import { mascot } from "../theme";
 import { DatabaseSelect } from "./DatabaseSelect";
 import { Icon } from "./icons";
 import { modKey } from "./platform";
@@ -80,16 +80,6 @@ export function Rail() {
         </button>
       ))}
     </nav>
-  );
-}
-
-export function ThemeSelect() {
-  const t = useT();
-  const { theme, setTheme } = useApp();
-  return (
-    <select aria-label={t("Theme")} value={theme} onChange={(e) => setTheme(e.target.value)}>
-      {themes.map((x) => <option key={x.id} value={x.id}>{t(x.name)}</option>)}
-    </select>
   );
 }
 

@@ -15,23 +15,25 @@ All notable changes are listed here. The format follows
 - PostgreSQL: a menu on each object, with **New query**, **Copy name** and **Drop…**, which
   asks for confirmation.
 - A **Filter objects** field above the object tree.
-- SQL Server: the tree has a **SQL Server Agent jobs** folder with the names of the jobs, and
-  says when the server has no Agent or you may not see them (#186).
 - In the table editor, `json` and `jsonb` values open in a side panel to view and edit them as a
   tree or as text, with validation. Numbers keep every digit (#108).
 - Open `.sql` files in editor tabs: from **Open file…**, by dropping them on the window, or
   from the system with the file association. Nothing runs until you press Run.
 - Every editor tab can be closed. With none open you get **New query**, **Open file…** and your
   recent files.
+- SQL Server: the tree has a **SQL Server Agent jobs** folder with the names of the jobs, and
+  says when the server has no Agent or you may not see them (#186).
 
 ### Changed
 
-- SQL Server: **Logins** is inside a **Security** folder in the tree (#186).
+- The first run screen has a **Choose a theme** button that opens Settings, as in the design,
+  in place of the theme list (#187).
 - **Review changes** shows a diff by row, unified or side by side, with long lines wrapped and
   each row collapsible. The statements that **Apply** runs are in a **SQL** tab, and the review
   covers the table while it is open (#109).
 - PostgreSQL: clicking a table in the tree opens its tab. The table editor is one click away,
   in **Edit data**.
+- SQL Server: **Logins** is inside a **Security** folder in the tree (#186).
 
 ### Fixed
 
