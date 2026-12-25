@@ -20,8 +20,11 @@ All notable changes are listed here. The format follows
 - Redis connections to standalone servers, with TLS and SSH tunnel, a tree of databases, key
   prefixes and ACL users, and a keys screen that searches with `SCAN` and shows, edits,
   expires and deletes strings, hashes, lists, sets and sorted sets. Read-only and production
-  connections cannot write, and deleting is confirmed. Sentinel and Cluster are not supported
-  yet.
+  connections cannot write, and deleting is confirmed.
+- Redis: a command console with history and saved commands, the slow log as the profiler,
+  export and import of keys as JSON, and Sentinel and Cluster connections. The console only
+  sends commands of an allow-list, never writes on a read-only connection, confirms those that
+  remove or replace data and keeps passwords out of the history.
 - Oracle connections by service name, SID or TNS name, with role, TLS and SSH tunnel, without
   Oracle client libraries; an object browser with packages, materialized views, synonyms and
   types, and a PL/SQL editor with completion, `/`-terminated blocks, errors with their line,

@@ -25,7 +25,7 @@ mod postgres_diagram;
 mod postgres_edit;
 mod postgres_profile;
 mod postgres_structure;
-mod redis_gate;
+pub(crate) mod redis_gate;
 pub mod redis_store;
 pub mod sqlserver;
 pub mod sqlserver_backup;
@@ -195,6 +195,27 @@ pub struct OracleOptions {
     pub wallet: String,
 }
 
+/// How the servers of a Redis connection are arranged.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RedisMode {
+    #[default]
+    Standalone,
+    /// The host and port are those of a Sentinel, which says where the master is.
+    Sentinel,
+    /// The host and port are those of any node of the cluster.
+    Cluster,
+}
+
+/// What only Redis connections have.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RedisOptions {
+    pub mode: RedisMode,
+    /// The name Sentinel knows the master by.
+    pub master: String,
+}
+
 /// A saved connection. The password is never part of it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -218,6 +239,9 @@ pub struct Profile {
     /// `None` for other engines, and then Oracle's defaults apply.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub oracle: Option<OracleOptions>,
+    /// `None` for other engines, and then the server is a standalone one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub redis: Option<RedisOptions>,
 }
 
 impl Profile {

@@ -5,6 +5,7 @@ import { useActive, useApp, useDatabaseName, useT } from "../../app/store";
 import { api, toDbError, type DbError, type KeyDetails, type KeyInfo, type KeyValue, type Profile } from "../../ipc";
 import { ConnectionError } from "../connections/ConnectionError";
 import { EditDialog } from "./EditDialog";
+import { KeyViews } from "./KeyViews";
 import { timeLeft, valueText } from "./format";
 import { startingWith, useKeysRequest } from "./request";
 
@@ -206,6 +207,7 @@ function Keys({ profile, database }: { profile: Profile; database: string }) {
       )}
       <div style={{ display: "flex", gap: 10, flex: 1, minHeight: 0 }}>
         <section className="panel" style={{ width: 320, padding: 8, gap: 2 }}>
+          <div style={{ display: "flex", gap: 6, marginBottom: 6 }}><KeyViews /></div>
           <form onSubmit={(e) => { e.preventDefault(); void load(pattern, null); }} style={{ display: "flex", marginBottom: 6 }}>
             <input aria-label={t("Key pattern")} title={t("Key pattern")} value={pattern} onChange={(e) => setPattern(e.target.value)} className="mono key-pattern" autoCapitalize="off" autoComplete="off" spellCheck={false} />
           </form>

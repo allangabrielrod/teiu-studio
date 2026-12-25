@@ -20,5 +20,6 @@ export const startingWith = (prefix: string) =>
 export async function openKeys(connectionId: string, database: string, what: { key?: string; prefix?: string }) {
   if (!(await useApp.getState().openOn(connectionId, database))) return;
   useKeysRequest.setState({ request: { connectionId, database, ...what } });
+  useApp.getState().showKeyConsole(false);
   useApp.getState().show({ name: "workspace" });
 }

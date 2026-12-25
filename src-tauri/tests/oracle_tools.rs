@@ -49,6 +49,7 @@ fn profile(user: &str) -> Profile {
         read_only: false,
         ssh: None,
         oracle: None,
+        redis: None,
         mongo: None,
     }
 }

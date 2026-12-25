@@ -24,6 +24,7 @@ async fn connect(environment: Environment, read_only: bool) -> PgSession {
         ssh: None,
         mongo: None,
         oracle: None,
+        redis: None,
     };
     PgSession::connect(profile, "teiu".into())
         .await

@@ -40,6 +40,7 @@ fn profile(database: &str) -> Profile {
         ssh: None,
         mongo: None,
         oracle: None,
+        redis: None,
     }
 }
 

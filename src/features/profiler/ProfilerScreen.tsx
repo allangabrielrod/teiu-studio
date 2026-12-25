@@ -6,6 +6,7 @@ import type { StatementStats } from "../../ipc";
 import { Failure, Waiting } from "../results/ResultsPanel";
 import { CHART_MINUTES, SLOW_MS, explainable, formatMs, lastMinute, meanMs, minuteMeans, runnable, since, slowCount, slowMinutes, slowest } from "./profiler";
 import { POLL_MS, useProfiler } from "./store";
+import { SlowLogScreen } from "./SlowLog";
 import { errorMessage } from "../../app/errors";
 
 const PRELOAD = "shared_preload_libraries = 'pg_stat_statements'";
@@ -51,6 +52,8 @@ export function ProfilerScreen() {
       </main>
     );
   }
+  // Redis keeps no statement statistics: its profiler is the slow log.
+  if (engineOf(active).keyValue) return <SlowLogScreen key={active.id} id={active.id} />;
   return <Profile id={active.id} target={`${active.id}/${active.host}:${active.port}/${database}`} />;
 }
 

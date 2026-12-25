@@ -22,6 +22,7 @@ fn profile(environment: Environment, read_only: bool) -> Profile {
         ssh: None,
         mongo: None,
         oracle: None,
+        redis: None,
     }
 }
 

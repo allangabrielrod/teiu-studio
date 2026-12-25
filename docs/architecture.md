@@ -307,11 +307,18 @@ the stream itself, a socket or a channel of the SSH tunnel, adds TLS with rustls
 over, so no local port is opened. It keeps one connection for the keys screen and one for each
 other database the tree opens.
 
-A key-value engine has no scripts or tables. `Session::keys` returns its `KeyStore`
-(`drivers/keys.rs`), which the keys screen uses; the SQL methods of `Session` answer that they
-are not available. `drivers/redis_gate.rs` is the only way a command leaves the session: an
-allow-list, with writes only on a writable one. An edit watches the key, compares it with what
-was read and writes in `MULTI`.
+A key-value engine has no tables. `Session::keys` returns its `KeyStore`
+(`drivers/keys.rs`), which the keys screen, the slow log and the transfer of keys use; the
+table methods of `Session` answer that they are not available. `Session::execute` runs the
+console: `redis_script.rs` reads one command per line, for the driver, `guard.rs` and
+`redact.rs`. `drivers/redis_gate.rs` is the only way a command leaves the session: an
+allow-list that says whether each reads, writes, removes or replaces, with writes only on a
+writable session. A change there needs tests. An edit watches the key, compares it with what
+was read and writes in `MULTI`. `key_transfer.rs` writes keys to JSON and back.
+
+With Sentinel the driver asks for the master's address, and with a cluster it reads `CLUSTER
+SLOTS` and routes each command itself (redis-rs's cluster client cannot be handed a stream, so
+it could not go through the tunnel).
 
 ## Oracle
 

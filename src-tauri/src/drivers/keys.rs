@@ -70,6 +70,49 @@ pub enum SaveOutcome {
     },
 }
 
+/// A key as it is written to a file and read back.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct StoredKey {
+    pub key: String,
+    /// Milliseconds it had left; `None` when it did not expire.
+    #[serde(default)]
+    pub ttl_ms: Option<u64>,
+    pub value: KeyValue,
+}
+
+/// A whole key, read to be written to a file.
+#[derive(Debug, PartialEq)]
+pub enum Dump {
+    Gone,
+    /// A type that is not exported, such as a stream.
+    Unsupported,
+    Key(StoredKey),
+}
+
+/// One command of the server's slow log.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SlowCommand {
+    /// Seconds since the Unix epoch.
+    pub at: u64,
+    pub micros: u64,
+    pub command: String,
+    /// The address of the client that sent it, and its name if it gave one.
+    pub client: String,
+    /// The node that ran it, in a cluster.
+    pub node: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SlowLog {
+    /// Commands slower than this are logged; `None` when the server does not say.
+    pub threshold_micros: Option<i64>,
+    /// The slowest first.
+    pub commands: Vec<SlowCommand>,
+}
+
 /// The operations of the keys screen. Every write needs a writable session.
 #[async_trait]
 pub trait KeyStore: Send + Sync {
@@ -88,4 +131,12 @@ pub trait KeyStore: Send + Sync {
     ) -> Result<SaveOutcome>;
     /// Deletes a key. It does nothing unless `confirmed`.
     async fn delete(&self, key: &str, confirmed: bool) -> Result<()>;
+    /// Reads all of a key, however long.
+    async fn dump(&self, key: &str) -> Result<Dump>;
+    /// Those of `keys` that exist.
+    async fn existing(&self, keys: &[String]) -> Result<Vec<String>>;
+    /// Writes a whole key with its expiry. One that exists is replaced only if
+    /// `replace`; otherwise nothing is written and the answer is `false`.
+    async fn restore(&self, entry: &StoredKey, replace: bool) -> Result<bool>;
+    async fn slowlog(&self) -> Result<SlowLog>;
 }

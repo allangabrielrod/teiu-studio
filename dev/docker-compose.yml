@@ -110,6 +110,58 @@ services:
       test: ["CMD-SHELL", "redis-cli -a teiu --no-auth-warning exists seeded | grep -q 1"]
       interval: 2s
       retries: 30
+  # A master and the Sentinel that names it, in one container: the address the Sentinel
+  # announces, 127.0.0.1, then reaches the master from inside and outside it. The password
+  # is the master's; the Sentinel asks for none.
+  redis-sentinel:
+    image: redis:7-alpine
+    command:
+      - sh
+      - -c
+      - |
+        redis-server --port 56380 --save "" --appendonly no --requirepass teiu --daemonize yes
+        until redis-cli -p 56380 -a teiu --no-auth-warning ping | grep -q PONG; do sleep 1; done
+        printf '%s\n' "port 56381" "sentinel monitor mymaster 127.0.0.1 56380 1" \
+          "sentinel auth-pass mymaster teiu" > /tmp/sentinel.conf
+        exec redis-sentinel /tmp/sentinel.conf
+    ports:
+      - "127.0.0.1:56380:56380"
+      - "127.0.0.1:56381:56381"
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -p 56381 sentinel get-master-addr-by-name mymaster | grep -q 56380"]
+      interval: 2s
+      retries: 30
+  # A cluster of three masters in one container, for the same reason. The nodes talk to each
+  # other on ports 16390-16392, which are not published.
+  redis-cluster:
+    image: redis:7-alpine
+    command:
+      - sh
+      - -c
+      - |
+        for n in 0 1 2; do
+          redis-server --port 5639$$n --requirepass teiu --masterauth teiu --save "" --appendonly no \
+            --cluster-enabled yes --cluster-config-file /tmp/nodes-$$n.conf --cluster-port 1639$$n \
+            --cluster-announce-ip 127.0.0.1 --cluster-announce-bus-port 1639$$n --daemonize yes
+        done
+        for n in 0 1 2; do
+          until redis-cli -p 5639$$n -a teiu --no-auth-warning ping | grep -q PONG; do sleep 1; done
+        done
+        redis-cli -a teiu --no-auth-warning --cluster create \
+          127.0.0.1:56390 127.0.0.1:56391 127.0.0.1:56392 --cluster-yes
+        exec tail -f /dev/null
+    ports:
+      - "127.0.0.1:56390:56390"
+      - "127.0.0.1:56391:56391"
+      - "127.0.0.1:56392:56392"
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >
+          for n in 0 1 2; do redis-cli -p 5639$$n -a teiu --no-auth-warning cluster info
+          | grep -q cluster_state:ok || exit 1; done
+      interval: 2s
+      retries: 30
   oracle:
     image: container-registry.oracle.com/database/free:23.26.3.0-lite
     environment:
