@@ -54,7 +54,7 @@ The installers are not signed with a developer certificate, so the first opening
 
 ## Requirements
 
-A PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Redis or Cassandra server to connect to. To build the app from source: [Node.js](https://nodejs.org/) 24, [Rust](https://rustup.rs/) (stable) and the Tauri system libraries. [Docker](https://www.docker.com/) is only needed for the sample database and the tests.
+A PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Redis or Cassandra server to connect to. On macOS the app needs 10.15 (Catalina) or later. To build the app from source: [Node.js](https://nodejs.org/) 24, [Rust](https://rustup.rs/) (stable) and the Tauri system libraries. [Docker](https://www.docker.com/) is only needed for the sample database and the tests.
 
 ## Install the tools
 
