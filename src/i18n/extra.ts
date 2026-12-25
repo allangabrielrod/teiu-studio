@@ -765,4 +765,11 @@ export const extra: Record<string, [string, string, string]> = {
   "The value of {0} is not a CQL {1}": ["O valor de {0} não é um {1} CQL", "El valor de {0} no es un {1} de CQL", "{0} 的值不是 CQL 的 {1}"],
   "{0} of {1} changes were applied before this one, and they stay": ["{0} de {1} alterações foram aplicadas antes desta, e permanecem", "{0} de {1} cambios se aplicaron antes de este, y se quedan", "此项之前已应用 {0}/{1} 项更改，这些更改仍然保留"],
   "{0} writes ran before this one, and they stay": ["{0} escritas foram executadas antes desta, e permanecem", "{0} escrituras se ejecutaron antes de esta, y se quedan", "此项之前已执行 {0} 次写入，结果仍然保留"],
+  "Give the assistant a name of up to 80 characters": ["Dê ao assistente um nome de até 80 caracteres", "Ponle al asistente un nombre de hasta 80 caracteres", "请为助手命名，最多 80 个字符"],
+  "The row limit must be 100, 500 or 1000": ["O limite de linhas deve ser 100, 500 ou 1000", "El límite de filas debe ser 100, 500 o 1000", "行数上限必须是 100、500 或 1000"],
+  "The timeout must be 10, 30 or 60 seconds": ["O tempo limite deve ser de 10, 30 ou 60 segundos", "El tiempo límite debe ser de 10, 30 o 60 segundos", "超时时间必须是 10、30 或 60 秒"],
+  "There is already an assistant with this name": ["Já existe um assistente com este nome", "Ya hay un asistente con este nombre", "已存在同名的助手"],
+  "Unknown assistant": ["Assistente desconhecido", "Asistente desconocido", "未知的助手"],
+  "Write a hidden column as table.column or *.column, not {0}": ["Escreva uma coluna oculta como tabela.coluna ou *.coluna, e não {0}", "Escribe una columna oculta como tabla.columna o *.columna, no {0}", "隐藏列请写成 表.列 或 *.列，而不是 {0}"],
+  "Write is not offered on production": ["Escrita não é oferecida em produção", "La escritura no se ofrece en producción", "生产环境不提供写入权限"],
 };

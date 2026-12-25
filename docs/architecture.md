@@ -4,6 +4,7 @@
 React (src/)  ──invoke──▶  commands.rs  ──▶  Session trait  ──▶  PostgreSQL, MySQL, SQL Server, Oracle, Redis, Cassandra
               ◀─Channel──                    (drivers/)
                            store.rs  ──▶  connections.json + system password store
+assistant ──stdio──▶  mcp/ ──▶ Session trait (read-only); mcp/bridge.rs asks the running app
                            ssh.rs    ──▶  tunnel and host key verification
                            history.rs ─▶  history.json (passwords removed by redact.rs)
                            saved.rs ───▶  saved_queries.json, saved_folders.json
@@ -373,6 +374,52 @@ lightweight transaction, and `cql::is_literal` is what lets a typed value into a
 `trace.rs` the planner. `cassandra_value.rs` writes values as CQL literals, which CQL inserts
 replay; a change there needs the value added to the round trip in `tests/cassandra.rs`.
 
+## AI access (MCP)
+
+`teiu-studio mcp` is a process of its own, started by the assistant: `main.rs` hands it to
+`mcp::run_stdio` before Tauri starts, so no window opens. It speaks MCP on standard input and
+output through `rmcp`, the official SDK. It reads `connections.json` and `mcp.json` on every
+call, reads passwords from the system's password store and connects by itself. The app is the
+only writer of `mcp.json` (`mcp_commands.rs`); changing where a connection leads, or deleting
+it, removes what assistants were given on it.
+
+A call goes through `mcp::service`: server on, token known, connection given, tool allowed,
+checks of the request, approval when the tool is Ask (after which the permissions are read
+again), then a session opened as read-only with the row and time limits, and the activity log.
+
+| File in `src-tauri/src/mcp/` | |
+|---|---|
+| `config.rs` | tools, presets, limits, assistants and tokens |
+| `service.rs` | the steps of a call |
+| `server.rs` | the protocol, and the list of tools |
+| `engines/` | `EngineTools`, what each tool does per engine |
+| `sql.rs` | what an SQL or CQL read may be, with and without hidden columns |
+| `hidden.rs` | hidden names, and their removal from values |
+| `bridge.rs` | asking the running app, over a socket or named pipe |
+| `activity.rs` | the log |
+
+**What a read may be.** The session is opened with `read_only`, so each driver's own guard
+applies. `sql.rs` then accepts only what its small lexer can read for certain: one `SELECT`, no
+comments, functions from a list. With hidden columns the query must also fit a grammar in which
+every column is found in the catalog. Widening either needs tests that try to get through it.
+
+**The bridge.** The app writes a random secret and the socket's address to `mcp_bridge.json`,
+readable by the user alone. Both sides sign their message with it, the answer included, over
+the request's nonce. Any failure is a refusal.
+
+### Adding a tool
+
+1. Add its method to `EngineTools` and write it for SQL and Cassandra, MongoDB and Redis; an
+   engine it does not apply to is excluded in `Tool::applies_to`.
+2. Parse its arguments in `Service::answer`, check what can be checked before anyone is asked,
+   and give the statement exactly as it will run: that is what the user approves.
+3. Add it to `server::tools` with its schema, and to `Tool::implemented`. Until both, it is
+   not listed and cannot be called.
+4. Apply the hidden columns to everything it returns, and the limits of the grant. A tool that
+   writes needs its own session without `read_only`, only after approval, `Limits::destructive`
+   for `DELETE`, `DROP` and `TRUNCATE`, and must stay unavailable on production.
+5. Add tests in `tests/mcp.rs` that try to get past each rule, on every engine.
+
 ## Adding an engine
 
 1. Implement `Session` in `src-tauri/src/drivers/`, and open it in `drivers::connect`, the only
@@ -383,3 +430,4 @@ replay; a change there needs the value added to the round trip in `tests/cassand
 4. Say which screens work with it (`allTools` and `worksWith` in `engines.ts`) and disable the
    others: the formatter, the planner, the profiler and backup are written for PostgreSQL.
 5. Add tests against a real server in `dev/docker-compose.yml`.
+6. Give MCP its `EngineTools` and, for an SQL engine, its rules in `mcp/sql.rs`.
