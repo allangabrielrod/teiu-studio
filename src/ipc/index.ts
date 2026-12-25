@@ -139,7 +139,7 @@ export type ImportOutcome =
   | { status: "needsConfirmation"; risks: Risk[]; more: number; sql: string; irreversible: boolean };
 
 export interface Risk {
-  kind: "deleteAll" | "updateAll" | "drop" | "truncate" | "mergeDelete" | "rewrite" | "replace" | "unknown";
+  kind: "delete" | "deleteAll" | "updateAll" | "drop" | "truncate" | "mergeDelete" | "rewrite" | "replace" | "unknown";
   object: string | null;
   rows: number | null;
 }
@@ -196,6 +196,12 @@ export interface TableColumns {
   /** A view or materialized view, not a table. */
   view: boolean;
   columns: { name: string; dataType: string }[];
+}
+
+/** The primary key of the table a CQL script reads. */
+export interface TableKeys {
+  partition: string[];
+  clustering: { name: string; descending: boolean }[];
 }
 
 export interface HistoryEntry {
@@ -440,6 +446,8 @@ export const api = {
   deleteDocument: (id: string, collection: CollectionRef, original: string, confirmed: boolean) =>
     invoke<void>("delete_document", { id, collection, original, confirmed }),
   completion: (id: string) => invoke<TableColumns[]>("completion", { id }),
+  /** `null` when the script names no table, or the engine has no such keys. */
+  tableKeys: (id: string, sql: string) => invoke<TableKeys | null>("table_keys", { id, sql }),
   /** `timeout` is in seconds; `null` leaves the server's own. */
   runQuery(id: string, sql: string, limit: number, confirmed: boolean, timeout: number | null, onEvent: (e: QueryEvent) => void) {
     const events = new Channel<QueryEvent>();

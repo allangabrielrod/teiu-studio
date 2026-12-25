@@ -1,6 +1,6 @@
 import { acceptCompletion, autocompletion, closeBrackets, completionKeymap, type Completion } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
-import { MSSQL, MySQL, PLSQL, PostgreSQL, sql, type SQLNamespace } from "@codemirror/lang-sql";
+import { Cassandra, MSSQL, MySQL, PLSQL, PostgreSQL, sql, type SQLNamespace } from "@codemirror/lang-sql";
 import { bracketMatching, HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { Compartment, EditorState, Prec } from "@codemirror/state";
 import { drawSelection, EditorView, highlightSpecialChars, keymap, lineNumbers } from "@codemirror/view";
@@ -35,9 +35,9 @@ const states = new Map<number, EditorState>();
 /** Inserted quoted when the server would otherwise read another name. */
 function nameSuggestion(label: string, type: string, detail: string, engine: Engine): Completion {
   const option = { label, type, detail };
-  // MySQL and SQL Server keep the case of a name; PostgreSQL folds an unquoted one to
-  // lower case, and Oracle to upper case.
-  const plain = engine === "postgres" ? /^[a-z_][a-z_\d]*$/ : engine === "oracle" ? /^[A-Z][A-Z\d_$#]*$/ : /^[A-Za-z_][\w$]*$/;
+  // MySQL and SQL Server keep the case of a name; PostgreSQL and Cassandra fold an unquoted one
+  // to lower case, and Oracle to upper case.
+  const plain = engine === "postgres" || engine === "cassandra" ? /^[a-z_][a-z_\d]*$/ : engine === "oracle" ? /^[A-Z][A-Z\d_$#]*$/ : /^[A-Za-z_][\w$]*$/;
   if (plain.test(label)) return option;
   const [open, close] = engine === "mysql" ? ["`", "`"] : engine === "sqlserver" ? ["[", "]"] : ['"', '"'];
   return { ...option, apply: `${open}${label.split(close).join(close + close)}${close}` };
@@ -47,11 +47,11 @@ function nameSuggestion(label: string, type: string, detail: string, engine: Eng
 const namespaceKey = (name: string) => name.replace(/\./g, "\\.");
 
 /**
- * `database` is the one a MySQL script runs on, and the user of an Oracle connection; the default
+ * `database` is the one a MySQL or CQL script runs on, and the user of an Oracle connection; the default
  * schema of PostgreSQL is `public`, and of SQL Server `dbo`.
  */
 export function sqlSupport(tables: TableColumns[], locale: Language = "en-US", engine: Engine = "postgres", database = "") {
-  const defaultSchema = engine === "mysql" ? database : engine === "oracle" ? database.toUpperCase() : engine === "sqlserver" ? "dbo" : "public";
+  const defaultSchema = engine === "mysql" || engine === "cassandra" ? database : engine === "oracle" ? database.toUpperCase() : engine === "sqlserver" ? "dbo" : "public";
   const namespace = (name: string, detail: string, children: SQLNamespace) =>
     [namespaceKey(name), { self: nameSuggestion(name, "type", translate(locale, detail), engine), children }] as const;
   // lang-sql always suggests the default schema, so it is described even when it has no tables.
@@ -62,7 +62,7 @@ export function sqlSupport(tables: TableColumns[], locale: Language = "en-US", e
     return namespace(name, "Schema", Object.fromEntries(relations));
   }));
   return sql({
-    dialect: engine === "mysql" ? MySQL : engine === "sqlserver" ? MSSQL : engine === "oracle" ? PLSQL : PostgreSQL,
+    dialect: engine === "mysql" ? MySQL : engine === "sqlserver" ? MSSQL : engine === "oracle" ? PLSQL : engine === "cassandra" ? Cassandra : PostgreSQL,
     schema,
     defaultSchema: defaultSchema || undefined,
     upperCaseKeywords: true,

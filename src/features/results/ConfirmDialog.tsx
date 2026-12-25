@@ -4,6 +4,7 @@ import { useActive, useApp, useDatabaseName, useT } from "../../app/store";
 import type { Risk } from "../../ipc";
 
 const sentences: Record<Risk["kind"], string> = {
+  delete: "Deletes data from {0}.",
   deleteAll: "Deletes every row in {0}.",
   updateAll: "Changes every row in {0}.",
   truncate: "Empties {0}.",

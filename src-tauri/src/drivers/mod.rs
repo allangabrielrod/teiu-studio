@@ -1,5 +1,8 @@
 //! Contract every database engine implements, and where an engine's driver is chosen.
 
+pub mod cassandra;
+mod cassandra_tls;
+mod cassandra_value;
 pub mod documents;
 pub mod keys;
 pub mod mongo;
@@ -84,6 +87,9 @@ pub async fn connect(
         Engine::SqlServer => Ok(Arc::new(
             sqlserver::SqlServerSession::connect_with(profile, password, ssh).await?,
         )),
+        Engine::Cassandra => Ok(Arc::new(
+            cassandra::CassandraSession::connect_with(profile, password, ssh).await?,
+        )),
         Engine::MongoDb => Ok(Arc::new(
             mongo::MongoSession::connect_with(profile, password, ssh).await?,
         )),
@@ -93,7 +99,6 @@ pub async fn connect(
         Engine::Oracle => Ok(Arc::new(
             oracle::OracleSession::connect_with(profile, password, ssh).await?,
         )),
-        engine => Err(DbError::other("{0} is not supported yet").arg(engine.name())),
     }
 }
 
@@ -554,6 +559,19 @@ pub struct SchemaDiagram {
     pub relations: Vec<DiagramRelation>,
 }
 
+/// The primary key of a wide-column table.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TableKeys {
+    pub partition: Vec<String>,
+    pub clustering: Vec<ClusteringKey>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ClusteringKey {
+    pub name: String,
+    pub descending: bool,
+}
+
 pub type EventSink<'a> = &'a mut (dyn FnMut(QueryEvent) + Send);
 
 /// Told the script just before it is sent to the server, never for one refused
@@ -593,6 +611,11 @@ pub trait Session: Send + Sync {
     /// The planner's row estimate for a table, if it has one.
     async fn estimate_rows(&self, table: &str) -> Result<Option<i64>>;
     async fn completion(&self) -> Result<Vec<TableColumns>>;
+    /// The keys of the first table a script names, for engines whose queries
+    /// depend on them.
+    async fn table_keys(&self, _script: &str) -> Result<Option<TableKeys>> {
+        Ok(None)
+    }
     /// Reads at most `limit` rows matching `filter`, a `WHERE` condition.
     async fn table_rows(&self, table: &TableRef, filter: &str, limit: usize) -> Result<TableData>;
     /// The statements `apply_changes` runs for the same changes.
@@ -661,14 +684,6 @@ pub trait Session: Send + Sync {
 mod tests {
     use super::*;
 
-    fn profile(engine: &str) -> Profile {
-        serde_json::from_value(serde_json::json!({
-            "name": "shop", "engine": engine, "host": "localhost", "port": 1, "database": "shop",
-            "user": "teiu", "ssl": "off", "environment": "development", "readOnly": false
-        }))
-        .unwrap()
-    }
-
     #[test]
     fn reads_a_profile_saved_without_an_engine_as_postgres() {
         // Arrange
@@ -680,15 +695,5 @@ mod tests {
 
         // Assert
         assert_eq!(profile.engine, Engine::Postgres);
-    }
-
-    #[tokio::test]
-    async fn refuses_to_connect_an_engine_without_a_driver() {
-        // Act
-        let result = connect(profile("cassandra"), String::new(), &SshAccess::default()).await;
-
-        // Assert
-        let error = result.err().unwrap();
-        assert_eq!(error.values.args, ["Cassandra"]);
     }
 }

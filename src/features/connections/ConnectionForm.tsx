@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { useApp, useT } from "../../app/store";
 import { api, toDbError, type DbError, type Environment, type HostKey, type OracleOptions, type Profile, type SshMethod } from "../../ipc";
 import { walker } from "../../theme";
-import { engineOf, engines, switchEngine } from "../../app/engines";
+import { cassandraHost, engineOf, engines, joinCassandraHost, switchEngine } from "../../app/engines";
 import { ConnectionError } from "./ConnectionError";
 import { sshDraft, tunnelSettings, typedSecret, type SshDraft } from "./tunnel";
 import { Art } from "../../theme/Art";
@@ -50,6 +50,9 @@ export function ConnectionForm({ id }: { id: string | null }) {
   const [server, instance = ""] = sqlServer ? profile.host.split(/\\(.*)/) : [profile.host];
   const setServer = (name: string, instanceName: string) => set("host", instanceName ? `${name}\\${instanceName}` : name);
 
+  const cassandra = engine.id === "cassandra";
+  const [contacts, datacenter] = cassandra ? cassandraHost(profile.host) : ["", ""];
+
   const pickEngine = (next: (typeof engines)[number]) => {
     const moved = switchEngine(profile, port, next);
     setProfile(moved.profile);
@@ -88,7 +91,7 @@ export function ConnectionForm({ id }: { id: string | null }) {
 
   const submit = async (save: boolean) => {
     const current = ++attempt.current;
-    const value: Profile = { ...profile, name: profile.name.trim() || (redis ? profile.host : profile.database), port: Number(port), ssh: tunnelSettings(sshOn, ssh), oracle: oracle ? options : null };
+    const value: Profile = { ...profile, name: profile.name.trim() || (redis ? profile.host : profile.database || cassandraHost(profile.host)[0]), port: Number(port), ssh: tunnelSettings(sshOn, ssh), oracle: oracle ? options : null };
     if (mongo) value.mongo = { replicaSet: byString ? "" : profile.mongo?.replicaSet ?? "", connectionString: byString };
     else delete value.mongo;
     // The string says these itself.
@@ -165,7 +168,7 @@ export function ConnectionForm({ id }: { id: string | null }) {
         <section className="panel" style={{ flex: 1 }}>
           <div className="bar"><b>{engine.name}</b></div>
           <form className="form-grid" onSubmit={(e) => { e.preventDefault(); void submit(true); }}>
-            {text("Connection name", profile.name, (v) => set("name", v), { placeholder: redis ? profile.host : profile.database, autoFocus: true })}
+            {text("Connection name", profile.name, (v) => set("name", v), { placeholder: redis ? profile.host : profile.database || contacts, autoFocus: true })}
             {mongo && (
               <div className="wide">
                 {text("Connection string (optional)", connectionString, (v) => { setConnectionString(v); setResult(null); }, { type: "password", placeholder: savedString ? t("Saved. Leave blank to keep it") : "mongodb://" })}
@@ -176,17 +179,21 @@ export function ConnectionForm({ id }: { id: string | null }) {
             {!byString && (<>
             {oracle && pills("Connect by", connectBy.map(([value, label]) => [value, label]), options.connectBy, (v) => setOracle("connectBy", v))}
             {sqlServer && text("Server", server, (v) => setServer(v, instance), { required: true })}
-            {!sqlServer && !tns && text("Host", profile.host, (v) => set("host", v), { required: true })}
+            {cassandra && text("Contact points", contacts, (v) => set("host", joinCassandraHost(v, datacenter)), { required: true, placeholder: "db1.example.com, db2.example.com" })}
+            {!sqlServer && !cassandra && !tns && text("Host", profile.host, (v) => set("host", v), { required: true })}
             {!tns && text("Port", port, setPort, { required: true, type: "number", min: 1, max: 65535 })}
             {sqlServer && text("Instance name", instance, (v) => setServer(server, v))}
+            {cassandra && text("Local datacenter", datacenter, (v) => set("host", joinCassandraHost(contacts, v)))}
             {redis
               ? text("Database number", profile.database, (v) => set("database", v), { required: true, type: "number", min: 0 })
-              : mongo
-                ? text("Auth database", profile.database, (v) => set("database", v))
-                : text(oracle ? connectBy.find(([value]) => value === options.connectBy)![2] : "Database", profile.database, (v) => set("database", v), { required: true })}
+              : cassandra
+                ? text("Keyspace", profile.database, (v) => set("database", v))
+                : mongo
+                  ? text("Auth database", profile.database, (v) => set("database", v))
+                  : text(oracle ? connectBy.find(([value]) => value === options.connectBy)![2] : "Database", profile.database, (v) => set("database", v), { required: true })}
             {oracle && text("Wallet folder", options.wallet, (v) => setOracle("wallet", v))}
             {mongo && text("Replica set", profile.mongo?.replicaSet ?? "", (v) => set("mongo", { replicaSet: v, connectionString: false }))}
-            {text(redis ? "User (optional)" : "User", profile.user, (v) => set("user", v), { required: !redis && !mongo })}
+            {text(redis ? "User (optional)" : "User", profile.user, (v) => set("user", v), { required: !redis && !mongo && !cassandra })}
             {text("Password", password, setPassword, { type: "password", placeholder: id && !hadString ? t("Saved. Leave blank to keep it") : "" })}
             {instance && <div className="mu wide">{t("The server is asked for the port of a named instance, so Port is not used.")}</div>}
             {sqlServer && (
@@ -213,7 +220,7 @@ export function ConnectionForm({ id }: { id: string | null }) {
             )}
             {sqlServer
               ? pills("Encryption", engine.sslModes, profile.ssl === "prefer" ? "require" : profile.ssl, (v) => set("ssl", v))
-              : !tns && pills(mongo || redis ? "TLS" : "SSL mode", engine.sslModes, profile.ssl, (v) => set("ssl", v))}
+              : !tns && pills(mongo || redis || cassandra ? "TLS" : "SSL mode", engine.sslModes, profile.ssl, (v) => set("ssl", v))}
             {tns && <div className="mu wide">{t("The TNS name or descriptor gives the address and whether TLS is used. Names are looked up in tnsnames.ora, in the wallet folder or else in TNS_ADMIN.")}</div>}
             {oracle && profile.ssl !== "off" && !tns && <div className="mu wide">{t("The server's certificate is checked. A query cannot be cancelled over TLS, and an SSH tunnel cannot be used with it.")}</div>}
             {oracle && pills("Role", roles, options.role, (v) => setOracle("role", v))}
@@ -226,7 +233,8 @@ export function ConnectionForm({ id }: { id: string | null }) {
             {sqlServer && profile.ssl === "prefer" && <div className="mu wide">{t("The server's certificate is not checked. Use it only with a server you reach safely.")}</div>}
             {sqlServer && profile.ssl === "off" && <div className="mu wide">{t("Optional encrypts the sign-in only, unless the server requires more, and does not check the certificate.")}</div>}
             {mongo && profile.ssl !== "off" && <div className="mu wide">{t("The server's certificate is checked against public certificate authorities only.")}</div>}
-            {!sqlServer && !mongo && !redis && profile.ssl === "require" && <div className="mu wide">{t("Require does not check the server certificate. Use {0} to check it.", t(engine.sslModes.find(([mode]) => mode === "verify-full")?.[1] ?? "Verify full"))}</div>}
+            {cassandra && profile.ssl === "require" && <div className="mu wide">{t("The certificate is checked against the system's trusted authorities. It must name the address of its node or a contact point.")}</div>}
+            {!sqlServer && !mongo && !redis && !cassandra && profile.ssl === "require" && <div className="mu wide">{t("Require does not check the server certificate. Use {0} to check it.", t(engine.sslModes.find(([mode]) => mode === "verify-full")?.[1] ?? "Verify full"))}</div>}
             {redis && profile.ssl === "require" && <div className="mu wide">{t("TLS checks the server certificate against the system's trusted authorities.")}</div>}
             </>)}
             {pills("Environment", environments, profile.environment, (v) => set("environment", v))}
@@ -259,6 +267,7 @@ export function ConnectionForm({ id }: { id: string | null }) {
                 {ssh.method === "password" && text("SSH password", sshPassword, setSshPassword, { type: "password", required: stored !== "password", placeholder: stored === "password" ? t("Saved. Leave blank to keep it") : "" })}
                 {ssh.method === "agent" && <div className="mu wide">{t("The keys loaded in ssh-agent are used. No key or passphrase is stored.")}</div>}
                 <div className="mu wide">{t("The host and port of the database are the ones the SSH server sees.")}</div>
+                {cassandra && <div className="mu wide">{t("Through a tunnel only the first contact point is used, and it passes every request to the other nodes. While connected, a local port open to other programs of this computer leads to it.")}</div>}
               </>
             )}
             <div className="mu wide">{t("Passwords are saved in your system's password store: Windows Credential Manager, macOS Keychain or the Linux keyring.")}</div>

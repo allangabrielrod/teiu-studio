@@ -2,6 +2,7 @@ mod app_icon;
 pub mod backup;
 mod backup_commands;
 mod commands;
+mod cql;
 mod document_commands;
 pub mod drivers;
 pub mod export;
@@ -65,6 +66,7 @@ pub fn run() {
             document_commands::replace_document,
             document_commands::delete_document,
             commands::completion,
+            commands::table_keys,
             commands::run_query,
             commands::explain_query,
             commands::profile_snapshot,

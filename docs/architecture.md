@@ -1,7 +1,7 @@
 # Architecture
 
 ```
-React (src/)  ──invoke──▶  commands.rs  ──▶  Session trait  ──▶  PostgreSQL, MySQL, SQL Server, Oracle, Redis
+React (src/)  ──invoke──▶  commands.rs  ──▶  Session trait  ──▶  PostgreSQL, MySQL, SQL Server, Oracle, Redis, Cassandra
               ◀─Channel──                    (drivers/)
                            store.rs  ──▶  connections.json + system password store
                            ssh.rs    ──▶  tunnel and host key verification
@@ -11,6 +11,7 @@ React (src/)  ──invoke──▶  commands.rs  ──▶  Session trait  ─�
                            mysql_script.rs ─▶ MySQL statements and what may run read-only
                            tsql.rs ───▶  T-SQL batches, read-only check and risks
                            oraclesql.rs ▶ Oracle statements, read-only check and risks
+                           cql.rs ────▶  CQL statements, read-only check and risks
                            export.rs ──▶  CSV, JSON and SQL files
                            import.rs ◀──  CSV, JSON and SQL files
                            backup.rs ──▶  pg_dump, pg_restore, mysqldump, mysql, backups.json
@@ -323,6 +324,22 @@ only has the driver's time limit.
 described in [SPEC.md](../SPEC.md#safety); a change there needs a way out added to the tests in
 `oraclesql/tests.rs` and `tests/oracle.rs`. The profile's `oracle` field holds what only Oracle
 has (connect by, role, wallet folder), and `database` the service name, SID or TNS name.
+
+## Cassandra
+
+`drivers/cassandra.rs` uses `scylla`, the maintained driver of ScyllaDB, which also speaks to
+Apache Cassandra, with rustls. `cql.rs` lexes a script, splits it and keeps the read-only
+allow-list; the protocol takes one statement per request, so a split that differed from the
+server's would fail rather than run more. `USE` goes through the driver, which applies it to
+all its connections. As SQL Server does with the instance, the profile's host also holds the
+local datacenter: `contact1,contact2/datacenter1`.
+
+The driver takes no stream, so a tunneled session keeps one `Forward` for its life, every node
+address is translated to it and only one node gets a connection pool. `cassandra_tls.rs` also
+takes a certificate that names a contact point, since the driver asks for the node's address.
+
+Cancel only stops waiting. `Session::table_keys` tells the editor the keys of a table; other
+engines answer that there are none.
 
 ## Adding an engine
 

@@ -15,6 +15,7 @@ use rustls::server::Acceptor;
 use teiu_studio_lib::backup::{
     self, Backup, Backups, Check, Contents, Job, Restore, ScheduleSettings, Target,
 };
+use teiu_studio_lib::drivers::cassandra::CassandraSession;
 use teiu_studio_lib::drivers::documents::{CollectionRef, DocumentStore};
 use teiu_studio_lib::drivers::keys::KeyStore;
 use teiu_studio_lib::drivers::mongo::MongoSession;
@@ -1797,6 +1798,43 @@ async fn an_oracle_query_is_cancelled_through_the_tunnel() {
 
     // Assert
     assert_eq!(result.unwrap_err().kind, ErrorKind::Cancelled);
+}
+
+#[tokio::test]
+async fn reads_cassandra_through_the_tunnel() {
+    let listening = std::net::TcpStream::connect("127.0.0.1:59042").is_ok();
+    if !listening && std::env::var_os("CI").is_none_or(|v| v.is_empty()) {
+        eprintln!("skipped: no Cassandra on 127.0.0.1:59042");
+        return;
+    }
+    // Arrange
+    let bastion = bastion_to(59042).await;
+    bastion.record("", &bastion.host_key);
+    let profile = Profile {
+        engine: Engine::Cassandra,
+        host: format!("{DATABASE_HOST}/datacenter1"),
+        port: 9042,
+        database: "events".into(),
+        ssl: SslMode::Off,
+        ..bastion.profile()
+    };
+    let session = CassandraSession::connect_with(profile, "teiu".into(), &bastion.access(""))
+        .await
+        .unwrap();
+    let mut cell = None;
+
+    // Act
+    session
+        .execute("SELECT done FROM seeded", 10, &mut |event| {
+            if let QueryEvent::Rows { rows } = event {
+                cell = rows[0][0].clone();
+            }
+        })
+        .await
+        .unwrap();
+
+    // Assert
+    assert_eq!(cell, Some("1".into()));
 }
 
 #[tokio::test]

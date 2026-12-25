@@ -5,6 +5,7 @@ import { modKey } from "../../app/platform";
 import { engineOf, worksWith } from "../../app/engines";
 import { useActive, useApp, useT } from "../../app/store";
 import { ResultsPanel } from "../results/ResultsPanel";
+import { CqlKeys } from "./CqlKeys";
 import { formatEditor } from "./format";
 import { SqlEditor, textToRun } from "./SqlEditor";
 
@@ -58,6 +59,7 @@ export function Workspace() {
           </div>
         )}
         <SqlEditor tables={tables} viewRef={view} />
+        {active && engineOf(active).id === "cassandra" && <CqlKeys key={active.id} connectionId={active.id} />}
       </section>
       <div
         className="split" role="separator" aria-orientation="horizontal" aria-label={t("Resize editor and results")} aria-valuenow={height} tabIndex={0}

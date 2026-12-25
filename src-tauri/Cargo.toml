@@ -37,6 +37,8 @@ mysql_async = { version = "0.37.1", default-features = false, features = ["defau
 rustls-native-certs = "0.8"
 # Oracle's own thin driver, in beta: it needs no client libraries. Pinned.
 oracledb = "=26.0.0-beta.7"
+# Cassandra. The driver ScyllaDB maintains, which also speaks to Apache Cassandra.
+scylla = { version = "1.10", features = ["rustls-023"] }
 uuid = { version = "1.30.0", features = ["v4"] }
 keyring = "4.2.0"
 async-trait = "0.1.92"
