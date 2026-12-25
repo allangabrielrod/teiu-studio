@@ -20,6 +20,8 @@ vi.mock("../../ipc", () => ({
     completion: vi.fn(async () => []),
     setWritable: vi.fn(),
     cancelBackup: vi.fn(),
+    backupToolOffer: vi.fn(async () => null),
+    listDownloadedTools: vi.fn(async () => []),
   },
   toDbError: (e: unknown) => e,
 }));

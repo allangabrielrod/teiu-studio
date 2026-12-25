@@ -22,10 +22,10 @@ use tokio_postgres::{CancelToken, Client, Config, SimpleQueryMessage};
 use tokio_postgres_rustls::MakeRustlsConnect;
 
 use super::{
-    Change, Column, ColumnDefinition, ColumnType, ColumnValue, DbError, ErrorKind, EventSink,
-    Index, Node, NodeRef, Profile, QueryEvent, ReadItem, Result, RowSink, SchemaDiagram,
-    ScriptSink, Session, SslMode, StatsSnapshot, StructureColumn, TableColumns, TableData,
-    TableRef, TableStructure,
+    Change, Column, ColumnDefinition, ColumnType, ColumnValue, DbError, DumpTable, ErrorKind,
+    EventSink, Index, Node, NodeRef, Profile, QueryEvent, ReadItem, Result, RowSink, SchemaDiagram,
+    ScriptSink, Session, Snapshot, SslMode, StatsSnapshot, StructureColumn, TableColumns,
+    TableData, TableRef, TableStructure,
 };
 use super::{
     postgres_diagram, postgres_edit, postgres_objects, postgres_profile, postgres_structure,
@@ -986,6 +986,43 @@ impl Session for PgSession {
     async fn drop_statement(&self, object: &NodeRef) -> Result<String> {
         let client = self.meta(object.database.as_deref()).await?;
         postgres_objects::drop_statement(&client, object).await
+    }
+
+    async fn dump_tables(&self, database: &str) -> Result<Vec<DumpTable>> {
+        let client = self.meta(Some(database)).await?;
+        // Tables of extensions are created with their extension, not dumped.
+        let sql = "SELECT n.nspname::text, c.relname::text, \
+                   CASE WHEN c.reltuples < 0 THEN NULL ELSE c.reltuples::bigint END \
+                   FROM pg_catalog.pg_class c \
+                   JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace \
+                   WHERE c.relkind IN ('r', 'p') AND c.relpersistence <> 't' \
+                   AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema' \
+                   AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_depend d \
+                   WHERE d.classid = 'pg_catalog.pg_class'::regclass AND d.objid = c.oid \
+                   AND d.deptype = 'e') \
+                   ORDER BY 1, 2";
+        let rows = client.query(sql, &[]).await.map_err(|e| db_error(e, sql))?;
+        Ok(rows
+            .into_iter()
+            .map(|row| DumpTable {
+                schema: row.get(0),
+                name: row.get(1),
+                rows: row.get(2),
+            })
+            .collect())
+    }
+
+    async fn export_snapshot(&self, database: &str) -> Result<Snapshot> {
+        // Its own session: the snapshot lasts as long as this transaction.
+        let client = self.open_session(database).await?;
+        batch(&client, "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY").await?;
+        let sql = "SELECT pg_catalog.pg_export_snapshot()";
+        let row = client.query_one(sql, &[]).await;
+        let name = row.map_err(|e| db_error(e, sql))?.get(0);
+        Ok(Snapshot {
+            name,
+            held: Box::new(client),
+        })
     }
 
     async fn drop_object(

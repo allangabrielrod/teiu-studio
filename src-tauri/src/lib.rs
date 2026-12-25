@@ -58,10 +58,12 @@ pub fn run() {
                 .path()
                 .document_dir()
                 .or_else(|_| app.path().home_dir())?;
-            app.manage(backup_commands::BackupState::new(backup::Backups::new(
-                dir.clone(),
-                documents.join("Teiú Studio").join("backups"),
-            )));
+            // Large, and only for this computer: not the folder that may follow the user.
+            let tools = app.path().app_local_data_dir()?.join("tools");
+            app.manage(backup_commands::BackupState::new(
+                backup::Backups::new(dir.clone(), documents.join("Teiú Studio").join("backups")),
+                backup::Downloads::new(tools),
+            ));
             app.manage(saved::SavedQueries::new(dir.clone()));
             app.manage(sql_files::Recent::new(dir.clone()));
             let cwd = std::env::current_dir().unwrap_or_default();
@@ -161,6 +163,15 @@ pub fn run() {
             backup_commands::choose_restore_file,
             backup_commands::restore_backup,
             backup_commands::cancel_backup,
+            backup_commands::backup_tool_offer,
+            backup_commands::list_downloaded_tools,
+            backup_commands::download_backup_tools,
+            backup_commands::cancel_download,
+            backup_commands::remove_downloaded_tools,
+            backup_commands::list_dump_tables,
+            backup_commands::preview_sql_dump,
+            backup_commands::choose_dump_file,
+            backup_commands::export_sql_dump,
             mcp_commands::mcp_state,
             mcp_commands::set_mcp_enabled,
             mcp_commands::create_assistant,

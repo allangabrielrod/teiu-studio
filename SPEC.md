@@ -283,7 +283,9 @@ column of a table opens it on **Columns**. The tab shows the name and kind, **Ne
 - **Drop…** shows the statement, written by the server with every name quoted, and asks first,
   in production with the connection name. It runs without `CASCADE`, in a transaction of its
   own, and is recorded in the history. A read-only session refuses it.
-- **Export SQL** and **Export SQL dump…** are disabled until the SQL export screen exists.
+- **Export SQL** and **Export SQL dump…** open the [SQL dump](#sql-dump-dumpsql) with only that
+  table selected. They work for tables; for the other kinds they are disabled, since the dump
+  chooses tables.
 
 **Filter objects** shows the objects whose name matches, with the nodes above them. It searches
 what has been loaded since the connection was opened or refreshed, and asks the server nothing.
@@ -1180,6 +1182,55 @@ File drop uses Tauri's drag-and-drop event, not HTML5 drop.
     data-only backup adds its rows.
 - After a confirmed destructive statement, the result offers **Open backups**, also when the
   statement returns rows.
+
+#### SQL dump (`DumpSql`)
+
+**Partial**: PostgreSQL only; not tried in the native window. The **Full backups** and **SQL
+dump** tabs are shown for PostgreSQL connections only: MySQL's full backups are SQL already.
+
+- **Tables** of the database in use, of every schema but PostgreSQL's own, each with
+  **Structure** and **Data** boxes and the planner's row estimate (— when never analyzed).
+  **Select all** checks every box. Tables of extensions are not listed.
+- **Options:** method (**Custom** or **Quick**: every table with structure and data, without
+  the other options); data as `INSERT`, `INSERT` with column names or `COPY`; 100, 1 or 1000
+  rows per `INSERT`; **DROP … IF EXISTS** (checked); **CREATE DATABASE**; owners and
+  permissions; gzip; file name.
+- **Preview:** the start of the script of the first selected table, read from the server. It
+  may show rows.
+- **Export dump** asks where to save, then runs `pg_dump` (installed or downloaded) and writes
+  the file, which only the user can read and which is not encrypted. The progress has
+  **Cancel**. A failed or cancelled export leaves no file and does not touch an existing one.
+- With the structure of every table selected, the whole database is dumped, with its views,
+  functions and types. Otherwise only the selected tables are, with their schemas: what they
+  depend on is not in the file, and the screen says so.
+- Rows of a table whose structure is not selected take one `pg_dump` run for each section of
+  the script, all on the same snapshot.
+- **CREATE DATABASE** is written by the app, followed by `\connect`: `pg_dump --create` with
+  `--clean` would drop the database.
+- The app does not restore these files; run them with `psql`. Schedules make full backups only.
+
+Differences from the design: several schemas are listed together, with `schema.table` names;
+the file is saved through a save dialog, which starts in the backups folder; the preview is
+real; the screen says that the file is not encrypted and what a partial dump leaves out.
+
+#### Downloading the tools
+
+When the computer has no `pg_dump` and `pg_restore`, or `mysqldump` and `mysql`, that work
+with the server, the screen offers to download them, showing version, size and origin, with
+progress and **Cancel**. The design has no screen for this.
+
+- An installed tool that works is always used before a downloaded one.
+- Nothing is downloaded until **Download** is pressed.
+- Versions are pinned, fetched over HTTPS from fixed origins, and checked against a SHA-256
+  built into the app before anything is unpacked: PostgreSQL 14 to 19 from
+  [theseus-rs/postgresql-binaries](https://github.com/theseus-rs/postgresql-binaries), a third
+  party; MySQL 8.4 and 9.7 from Oracle's `cdn.mysql.com` (GPL, so never part of the installers).
+- They are kept in the app's local data folder, listed under **Downloaded tools** with their
+  size, and removed with **Remove**.
+- Not offered: MySQL 8.4 for Intel Macs (Oracle publishes 9.7 only), MySQL on Windows ARM64,
+  PostgreSQL 14 and 15 on Windows ARM64, MongoDB's tools, and MySQL newer than 9.
+- The macOS builds need macOS 14 (MySQL) or 15 (PostgreSQL); the Linux ones need system
+  libraries that may be missing on an old distribution.
 
 #### MySQL
 

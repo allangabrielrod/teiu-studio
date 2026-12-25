@@ -8,6 +8,12 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- PostgreSQL: an **SQL dump** tab in Backup and restore writes tables to a `.sql` script, with a
+  preview and options for data format, `DROP`, `CREATE DATABASE`, owners and gzip. **Export
+  SQL** of a table opens it (#105).
+- When `pg_dump`/`pg_restore` or `mysqldump`/`mysql` are missing, the backup screen offers to
+  download them: pinned versions, checked by SHA-256, removable. This is a new connection, to
+  github.com or cdn.mysql.com, made only when you ask (#136).
 - Cells of query results and of the table editor can be selected with the mouse or the
   keyboard and copied as tab-separated text, with column names, as CSV or as JSON (#178).
 - PostgreSQL: tables, views, materialized views, functions, sequences and types open in tabs,
