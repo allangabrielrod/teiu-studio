@@ -84,7 +84,9 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [x] PostgreSQL: users, groups, table privileges, review and apply (#137, #138, #139, #140)
 - [ ] Try the users and permissions screens in the native window, and as a role with
   `CREATEROLE` that is not a superuser
-- [ ] Users and permissions for MySQL, SQL Server and Oracle (#141)
+- [x] Users and permissions for MySQL, SQL Server and Oracle (#141)
+- [ ] Try them in the native window, on SQL Server 2022 (only Azure SQL Edge was at hand), on
+  Azure SQL Database, on Oracle 19, and with accounts that are not administrators
 - [x] Download `pg_dump`/`pg_restore` and `mysqldump`/`mysql` when missing (#136)
 - [x] No file open: close every tab, New query, Open file and recent files (#107)
 - [x] Open `.sql` files from the system and by drag and drop (#92)

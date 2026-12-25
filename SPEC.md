@@ -567,10 +567,12 @@ Features that need more than the oldest server the app connects to:
 | MySQL | Table structure | 8.0.13 | Disabled |
 | MySQL | Query planner | 8.3 | Disabled |
 | MySQL | A `vector` column in **Add column** | 9.0 | Refused |
+| MySQL | Users and permissions | 8.0 | Refused |
 | Oracle | Read-only session kept by the server | 23 | Reads run in read-only transactions ([Safety](#safety)) |
 
 **MariaDB is not supported.** It connects with the unsupported mark. On MariaDB 11.8 the planner,
-profiler, table structure and backup are disabled, since each failed or was not tried. The
+profiler, table structure and backup are disabled, and users and permissions refused, since each
+failed or was not tried. The
 editor, the table editor, import and the ER diagram passed their tests, except for: MariaDB
 has no `TABLE` or `VALUES ROW` statements or `CAST(… AS JSON)`, some lists of the object tree
 (columns, stored routines) differ from MySQL's, a diagram column type reads differently, and
@@ -877,7 +879,8 @@ definition holds. The real guarantee is a database user with only the `read` rol
 
 ### Users and permissions (`Users`, `Groups`)
 
-**Partial: PostgreSQL only** (other engines: #141).
+**Done** for PostgreSQL, MySQL, SQL Server and Oracle. What follows is PostgreSQL; the others
+differ as said at the end.
 
 - Opened from **Login/Group roles** in the object browser, on the folder or on a role, and from
   the command search. It shows the roles of the server and the tables of the connected database.
@@ -907,6 +910,40 @@ definition holds. The real guarantee is a database user with only the `read` rol
 - A new password is kept only in memory until applied. The server receives a SCRAM-SHA-256
   verifier computed by the app (PostgreSQL 10 or newer), masked in the diff, the SQL, the
   history and errors. The server's own statement log records the verifier.
+
+#### MySQL, SQL Server and Oracle
+
+The same screen, review and protections, with what each server has:
+
+- Opened also from the **Users** folders of the tree and SQL Server's **Security > Logins**.
+- **MySQL** (8.0 or newer; not MariaDB): accounts `user@host` and roles. Attributes: Can log
+  in (account lock), Create users (`CREATE USER` on `*.*`), connection limit and password.
+  New roles are `name@%`. A granted role is added to the account's default roles, unless the
+  server turns all roles on at login.
+- **SQL Server**: **Logins**, **Users** (of the connected database) and **Roles**. A login has
+  Can log in (enable or disable), password and server roles. A user is created for a login and
+  has database roles and permissions. Server roles cannot be created. Azure SQL Database has
+  no **Logins** tab. A deleted user or role hands its schemas and roles to another; database
+  users of a deleted login stay without one.
+- **Oracle**: users and roles. Attributes: Account unlocked, Can log in (`CREATE SESSION`),
+  Create users (`CREATE USER`) and password. New names are uppercase. A user that owns objects
+  is not deleted: only `CASCADE` would do it, which destroys them. The account needs to read
+  the `DBA_` views. Quotas, profiles and expiry are not shown.
+- Privileges are SELECT, INSERT, UPDATE and DELETE on tables. What a wider grant gives is
+  locked and names it (`db.*`, `*.*`, `SELECT ON SCHEMA`, `SELECT ANY TABLE`, a fixed role);
+  SQL Server's `DENY` shows as denied and locked. Column privileges a table statement would
+  change are stated again. The server has the last word on what the account may grant.
+- The connection's account cannot be deleted, lose a role, an attribute or a privilege, and
+  neither can a role it belongs to (on Oracle, not counting the grant that only lets it manage
+  a role it created).
+- **SQL Server** applies in one transaction. **MySQL and Oracle commit each statement**: the
+  review says so, the SQL has no `BEGIN`, a failure says which statement failed and that the
+  ones before it stay applied, and the screen reads the server again.
+- These servers take a new password in the statement. The app masks it in the diff, the SQL,
+  the history and errors, and drops the server's message about such a statement, keeping its
+  code. MySQL rewrites it in its general, slow and binary logs (unless `--log-raw`); SQL
+  Server hides it from traces and audits; Oracle hides it from auditing and `V$SQL`, but SQL
+  traces may record it. Without encryption it travels readable.
 
 ## Other screens
 

@@ -1,15 +1,19 @@
 import { describe, expect, it } from "vitest";
 import type { Privileges, Role, Roles } from "../../ipc";
 import { diff, emptyDraft, inheritedFrom, nameError, privilegeKey, prune, rebase, toEdits, without, wouldLoop, memberships } from "./model";
+import { dialectFor } from "./dialect";
+
+const postgres = dialectFor("postgres");
 
 const role = (name: string, more: Partial<Role> = {}): Role => ({
   name, login: false, superuser: false, createdb: false, createrole: false, replication: false,
   connectionLimit: -1, validUntil: null, system: false, current: false, inherit: true,
-  editable: true, passwordEditable: true, grantable: true, version: "v", ...more,
+  editable: true, passwordEditable: true, grantable: true, group: false, server: false, connect: false, mapped: null, version: "v", ...more,
 });
 
 const data: Roles = {
   canCreate: true,
+  logins: false,
   roles: [role("app", { login: true }), role("readers"), role("writers"), role("manual")],
   memberships: [
     { group: "readers", member: "writers", inherits: true, admin: false },
@@ -20,6 +24,8 @@ const data: Roles = {
 const privileges: Privileges = {
   version: "s", schema: "public", schemas: ["public"],
   tables: [{ name: "orders", grantable: ["SELECT", "INSERT", "UPDATE", "DELETE"] }],
+  implied: [],
+  denied: [],
   grants: [
     { role: "readers", table: "orders", privilege: "SELECT" },
     { role: "manual", table: "orders", privilege: "DELETE" },
@@ -58,7 +64,7 @@ describe("inherited privileges", () => {
 describe("pending edits", () => {
   it("are dropped when they return to what the server has", () => {
     // Act
-    const left = prune(data, schemas, "app", { groups: { writers: true }, privileges: { [key]: false }, login: true });
+    const left = prune(postgres, data, schemas, "app", { groups: { writers: true }, privileges: { [key]: false }, login: true });
 
     // Assert
     expect(left).toBeNull();
@@ -66,7 +72,7 @@ describe("pending edits", () => {
 
   it("forget the password of a role that no longer logs in", () => {
     // Act
-    const left = prune(data, schemas, "app", { ...emptyDraft, login: false, password: "secret" });
+    const left = prune(postgres, data, schemas, "app", { ...emptyDraft, login: false, password: "secret" });
 
     // Assert
     expect(left?.password).toBeUndefined();
@@ -74,7 +80,7 @@ describe("pending edits", () => {
 
   it("lose the roles that are gone when read again", () => {
     // Act
-    const left = rebase(data, schemas, { ghost: { ...emptyDraft, createdb: true } });
+    const left = rebase(postgres, data, schemas, { ghost: { ...emptyDraft, createdb: true } });
 
     // Assert
     expect(left).toEqual({});
@@ -111,7 +117,7 @@ describe("pending edits", () => {
 describe("the diff", () => {
   it("never shows the password", () => {
     // Act
-    const lines = diff(data, schemas, { app: { ...emptyDraft, password: "hunter2" } })[0].lines;
+    const lines = diff(postgres, data, schemas, { app: { ...emptyDraft, password: "hunter2" } })[0].lines;
 
     // Assert
     expect(lines).toEqual([{ sign: "−", text: "PASSWORD: ••••••••" }, { sign: "+", text: "PASSWORD: •••••••• (new)" }]);
@@ -119,7 +125,7 @@ describe("the diff", () => {
 
   it("puts a new group before the changed users", () => {
     // Act
-    const names = diff(data, schemas, { app: { ...emptyDraft, createdb: true }, team: { ...emptyDraft, create: true } }).map((r) => r.name);
+    const names = diff(postgres, data, schemas, { app: { ...emptyDraft, createdb: true }, team: { ...emptyDraft, create: true } }).map((r) => r.name);
 
     // Assert
     expect(names).toEqual(["team", "app"]);
@@ -129,7 +135,7 @@ describe("the diff", () => {
 describe("a new name", () => {
   it("has to be lowercase", () => {
     // Act
-    const error = nameError(data, {}, "Maria");
+    const error = nameError(postgres, data, {}, "Maria");
 
     // Assert
     expect(error).not.toBeNull();
@@ -137,7 +143,7 @@ describe("a new name", () => {
 
   it("cannot be taken", () => {
     // Act
-    const error = nameError(data, {}, "readers");
+    const error = nameError(postgres, data, {}, "readers");
 
     // Assert
     expect(error).toBe("A user or group with this name already exists.");

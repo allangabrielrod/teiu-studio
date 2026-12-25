@@ -21,6 +21,8 @@ use mssql_tds::error::Error;
 use tokio::sync::{Mutex, watch};
 
 use super::postgres::{MAX_CELL_CHARS, ROWS_PER_EVENT, clip};
+use super::roles::RoleStore;
+use super::roles_admin;
 use super::sqlserver_backup::ServerBackups;
 use super::sqlserver_edit::{self, Shapes};
 use super::sqlserver_structure;
@@ -498,6 +500,8 @@ pub struct SqlServerSession {
     catalog: Mutex<Option<Link>>,
     /// The tables the editor loaded.
     shapes: Shapes,
+    /// The last review of the users screen.
+    pub(super) role_plan: roles_admin::Kept,
 }
 
 fn locked<T>(mutex: &StdMutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -532,7 +536,13 @@ impl SqlServerSession {
             planning: Default::default(),
             catalog: Default::default(),
             shapes: Default::default(),
+            role_plan: Default::default(),
         })
+    }
+
+    /// A connection of its own for the users screen.
+    pub(super) async fn open_admin(&self) -> Result<Link> {
+        self.server.open(&self.server.profile.database).await
     }
 
     /// A connection of its own on `master`, to work on whole databases.
@@ -717,6 +727,10 @@ impl Session for SqlServerSession {
     }
 
     fn server_backups(&self) -> Option<&dyn ServerBackups> {
+        Some(self)
+    }
+
+    fn roles(&self) -> Option<&dyn RoleStore> {
         Some(self)
     }
 

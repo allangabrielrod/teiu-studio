@@ -68,9 +68,13 @@ pub(crate) async fn apply_recorded(
     let session = state.session(id).await?;
     let name = state.store.get(id)?.name;
     let mut sent = None;
-    // The script arrives with its passwords masked.
+    // The script arrives with its passwords masked. It arrives again, shorter, when an
+    // engine that commits each statement stopped before the end.
     let result = store(session.as_ref())?
-        .apply(token, typed, &mut |script| sent = Some(Sent::now(script)))
+        .apply(token, typed, &mut |script| match &mut sent {
+            Some(sent) => Sent::only(sent, script),
+            None => sent = Some(Sent::now(script)),
+        })
         .await;
     state.remember(id, name, sent, &result);
     result

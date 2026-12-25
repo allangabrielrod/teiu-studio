@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from "react";
+import { engineOf } from "../../app/engines";
 import { errorDetail, errorMessage } from "../../app/errors";
 import { useActive, useApp, useT } from "../../app/store";
 import { Code } from "../code/Code";
 import { TableBanner } from "../table/TableBanner";
+import { label, words, type Dialect } from "./dialect";
 import { diff } from "./model";
 import { emptyUsers, targetKey, useUsers, type Target } from "./store";
 
-export function ReviewPanel({ target }: { target: Target }) {
+export function ReviewPanel({ target, dialect }: { target: Target; dialect: Dialect }) {
   const t = useT();
   const active = useActive();
   const writable = useApp((s) => !!s.writable[target.connectionId]);
@@ -27,9 +29,11 @@ export function ReviewPanel({ target }: { target: Target }) {
   if (!review || !active || !data) return null;
 
   // An edit closes the review, so these are the edits its statements were written from.
-  const roles = diff(data, schemas, drafts);
+  const roles = diff(dialect, data, schemas, drafts);
   const total = (sign: "+" | "−") => roles.reduce((sum, r) => sum + r.lines.filter((l) => l.sign === sign).length, 0);
   const blocked = active.readOnly || (active.environment === "production" && !writable);
+  const transaction = dialect.engine === "sqlserver" ? ["BEGIN TRANSACTION;", "COMMIT TRANSACTION;"] : ["BEGIN;", "COMMIT;"];
+  const statements = review.atomic ? [transaction[0], ...review.statements, transaction[1]] : review.statements;
   const confirm = async () => {
     if (!(await apply(target))) return;
     useApp.getState().historyChanged();
@@ -53,11 +57,15 @@ export function ReviewPanel({ target }: { target: Target }) {
         </button>
       </div>
       <TableBanner connectionId={target.connectionId} />
+      {!review.atomic && (
+        <div className="note-line mu">{t("{0} commits each statement on its own, so these changes are not all-or-nothing. If one fails, the statements before it stay applied.", engineOf(active).name)}</div>
+      )}
+      {Object.values(drafts).some((d) => d.password) && !dialect.loginIsKind && <div className="note-line mu">{t(dialect.passwordNote)}</div>}
       {applyError && (
         <div className="note-line">
           <div className="err" role="alert">
             {/* A connection lost at COMMIT leaves the outcome unknown. */}
-            {applyError.kind !== "connection" && <b>{t("Nothing was applied. Your edits are kept.")}</b>}
+            {review.atomic && applyError.kind !== "connection" && <b>{t("Nothing was applied. Your edits are kept.")}</b>}
             <div className="mono">{errorMessage(t, applyError)}</div>
             {applyError.detail && <div className="mono">{errorDetail(t, applyError)}</div>}
             {applyError.hint && <div>{t(applyError.hint)}</div>}
@@ -75,8 +83,8 @@ export function ReviewPanel({ target }: { target: Target }) {
             <div key={r.name} className="gfile">
               <div className="ghead">
                 <span className={`gbadge ${r.created ? "add" : ""}`} aria-hidden="true">{r.created ? "A" : "M"}</span>
-                <span className="mono">{r.name}</span>
-                <span className="mu">{t(r.created ? (r.group ? "New group" : "New user") : r.group ? "Modified group" : "Modified user")}</span>
+                <span className="mono">{label(r.name)}</span>
+                <span className="mu">{t(words(dialect, r.group ? "groups" : r.server ? "logins" : "users")[r.created ? "create" : "edited"])}</span>
               </div>
               <div className="glines mono">
                 {r.lines.map((line, i) => (
@@ -92,8 +100,8 @@ export function ReviewPanel({ target }: { target: Target }) {
       ) : (
         <div className="gbody">
           <div className="gsql mono">
-            {["BEGIN;", ...review.statements, "COMMIT;"].map((sql, i) => (
-              <div key={i} className="sl"><span><Code code={sql} engine="postgres" /></span></div>
+            {statements.map((sql, i) => (
+              <div key={i} className="sl"><span><Code code={sql} engine={dialect.engine} /></span></div>
             ))}
           </div>
         </div>
