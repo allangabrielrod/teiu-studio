@@ -90,18 +90,27 @@ impl Tool {
         matches!(self, Self::RunWrite | Self::Import | Self::Restore)
     }
 
-    /// Whether this version runs it. A tool that is not implemented is never listed.
-    pub fn implemented(self) -> bool {
-        matches!(self, Self::DescribeSchema | Self::RunRead)
-    }
-
-    /// Whether the tool means anything for an engine.
+    /// Whether the tool means anything for an engine: whether the app does the
+    /// same there. SQL Server's backups are files of the server's own disk,
+    /// which cannot be kept from changing after an approval, so they are not
+    /// restored by an assistant.
     pub fn applies_to(self, engine: Engine) -> bool {
+        use Engine::*;
         match self {
-            Self::ErDiagram => !matches!(engine, Engine::MongoDb | Engine::Redis),
-            Self::Explain => engine != Engine::Redis,
+            Self::ErDiagram => !matches!(engine, MongoDb | Redis),
+            Self::Explain => engine != Redis,
+            Self::Profile => engine != Cassandra,
+            Self::ListBackups | Self::Backup => {
+                matches!(engine, Postgres | Mysql | SqlServer | MongoDb)
+            }
+            Self::Restore => matches!(engine, Postgres | Mysql | MongoDb),
             _ => true,
         }
+    }
+
+    /// Why hidden columns take the tool away: what it gives cannot be cleaned.
+    pub fn refuses_hidden_columns(self) -> bool {
+        matches!(self, Self::Explain | Self::Backup | Self::Restore)
     }
 }
 
@@ -417,6 +426,26 @@ mod tests {
 
         // Assert
         assert_eq!(config, Config::default());
+    }
+
+    #[test]
+    fn offers_to_restore_only_what_can_be_restored_from_a_private_copy() {
+        // Act
+        let engines: Vec<Engine> = [
+            Engine::Postgres,
+            Engine::Mysql,
+            Engine::SqlServer,
+            Engine::Oracle,
+            Engine::MongoDb,
+            Engine::Redis,
+            Engine::Cassandra,
+        ]
+        .into_iter()
+        .filter(|&engine| Tool::Restore.applies_to(engine))
+        .collect();
+
+        // Assert
+        assert_eq!(engines, [Engine::Postgres, Engine::Mysql, Engine::MongoDb]);
     }
 
     #[test]

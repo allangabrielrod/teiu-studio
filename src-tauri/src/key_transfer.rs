@@ -101,6 +101,25 @@ pub async fn export(
     Ok(done)
 }
 
+/// Writes keys already in hand, in the format [`parse`] reads.
+pub fn write_keys(keys: &[StoredKey], path: &Path) -> Result<()> {
+    let part = PartFile::beside(path);
+    let mut file = BufWriter::new(File::create_new(&part.0).map_err(unwritten)?);
+    write!(
+        file,
+        "{{\"format\":\"{FORMAT}\",\"version\":{VERSION},\"keys\":["
+    )
+    .map_err(unwritten)?;
+    for (at, key) in keys.iter().enumerate() {
+        let line = serde_json::to_string(key).map_err(unwritten)?;
+        let comma = if at == 0 { "" } else { "," };
+        write!(file, "{comma}\n{line}").map_err(unwritten)?;
+    }
+    write!(file, "\n]}}\n").map_err(unwritten)?;
+    file.into_inner().map_err(unwritten)?;
+    fs::rename(&part.0, path).map_err(unwritten)
+}
+
 /// What keeps a key from being written, if anything does.
 fn wrong(entry: &StoredKey) -> bool {
     let empty = match &entry.value {

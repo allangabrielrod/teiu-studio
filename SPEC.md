@@ -1335,8 +1335,7 @@ Shortcuts, Editor, Connections and safety, and About are done. Backups has the d
 ## AI access (MCP)
 
 Screens `Mcp` and `McpApproval`. **Partial.** The server, the permissions, the approval bridge,
-the activity log, `describe_schema` and `run_read` work on every engine. The two screens and
-the other tools do not exist yet, and an unimplemented tool is not listed to assistants.
+the activity log and the tools below work. The two screens do not exist yet.
 
 Teiú Studio runs an MCP server that assistants start with:
 
@@ -1360,8 +1359,39 @@ per database; each tool is **Off**, Ask or Allow.
 | Move data | `export`, `import`* |
 | Backup and restore | `list_backups`, `backup`, `restore`* |
 
-\* Changes data: never more than Ask, and unavailable on production. `er_diagram` exists only
-for SQL databases; `explain` not for Redis.
+\* Changes data: never more than Ask, and unavailable on production and on read-only
+connections.
+
+A tool that an engine cannot do, or that a connection does not allow, is not listed for it:
+
+| Tool | PostgreSQL | MySQL | SQL Server | Oracle | MongoDB | Redis | Cassandra |
+|---|---|---|---|---|---|---|---|
+| `er_diagram` | yes | yes | yes | yes | no | no | yes |
+| `explain` | yes | yes | yes | yes | yes | no | yes |
+| `profile` | yes | yes | yes | yes | yes | slow log | no |
+| `list_backups`, `backup` | yes | yes | yes | no | yes | no | no |
+| `restore` | yes | yes | no | no | yes | no | no |
+
+The other tools exist on every engine. SQL Server's backups are files on the server, which
+cannot be kept from changing after an approval, so an assistant does not restore them.
+
+What each tool that writes or reads files does:
+
+- `run_write` runs one SQL or CQL statement, one Redis command, or inserts, replaces or deletes
+  one MongoDB document. Only a plain `INSERT … VALUES`, an `UPDATE … WHERE` that calls only
+  built-in functions, and their equivalents count as removing nothing. Everything else is
+  treated as `DELETE`, `DROP` or `TRUNCATE`, and is refused while these are blocked. It
+  returns no rows.
+- `export` and `import` take a bare file name in `mcp_files/<assistant>/<connection>` inside
+  the app's data folder. An export never overwrites and keeps to the row limit. An import file
+  has at most 20 MB, is read once, and what was read is what runs after the approval, which
+  shows its size and SHA-256.
+- `list_backups` shows this connection's backups. `backup` writes to the app's backup folder,
+  unencrypted. `restore` takes a backup of that list, copies it before asking, and restores the
+  copy into a new database or, unless blocked, over the one it was made of. Encrypted backups
+  are restored in the app.
+- `history` and `saved_queries` show only this connection's. `save_query` never replaces a
+  query.
 
 | Preset | Allows |
 |---|---|
@@ -1382,11 +1412,19 @@ and the server's error messages are not passed on. **Not covered:** views and fu
 database that expose the data under another name, copies of it in other tables or keys, and
 text that holds it without naming the column. The screen must say so.
 
+The other tools keep to this. `explain`, `backup` and `restore` are not available while columns
+are hidden. `run_write` accepts only written-out values into named columns, with conditions
+like those of a read; in MongoDB only inserts. An import runs no script, and Redis accepts no
+command that rewrites part of a string. `history`, `saved_queries` and `profile` show no value:
+a single read is shown with its strings and numbers masked, and other statements by their
+first word.
+
 A request that must be asked is denied when the app is not running, its window is closed or
 minimized, or the dialog is not listening. It runs only exactly as shown.
 
 A write request opens a dialog with the database, the number of rows and the statement, with
-**Deny** and **Allow once**. No answer in 60 seconds means deny. An activity log keeps time,
+**Deny** and **Allow once**. No answer in 60 seconds means deny. A tool that changes data is
+asked about every time. An activity log keeps time,
 assistant, database, request and result. **Revoke on all databases** removes an assistant's
 access. Passwords and connection settings are never exposed.
 

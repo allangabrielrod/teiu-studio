@@ -5,16 +5,27 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
-use tokio::sync::Semaphore;
+use tokio::sync::{Semaphore, watch};
 
 use super::activity::{self, Entry, Outcome};
+use super::backups::{self, BackupArgs, BackupPlan, NoArgs, RestoreArgs, RestorePlan};
 use super::bridge::{self, Decision};
-use super::config::{self, Access, Assistant, Grant, TOOLS, Tool};
-use super::engines::{EngineTools, Failure, ReadArgs, SchemaArgs, Target, tools_for};
+use super::config::{self, Access, Assistant, Destructive, Grant, TOOLS, Tool};
+use super::engines::{
+    EngineTools, ExportArgs, Failure, ImportArgs, Plan, ReadArgs, SampleArgs, SchemaArgs, Target,
+    WriteArgs, tools_for,
+};
+use super::files;
 use super::hidden::Hidden;
+use super::library::{self, SearchArgs};
+use super::text::scrub;
+use crate::backup;
 use crate::drivers::{self, DbError, ErrorKind, Profile, Result, Session};
+use crate::export::Format;
 use crate::redact::redact_for;
+use crate::saved::SavedQuery;
 use crate::ssh::{self, SshAccess};
 use crate::store::{self, Store};
 
@@ -23,6 +34,10 @@ pub const LIST_CONNECTIONS: &str = "list_connections";
 
 /// Calls that may reach a database at the same time.
 const AT_ONCE: usize = 4;
+/// Time given to stop cleanly after the time limit: a query, and what has files
+/// or a new database to remove.
+const STOPPING: Duration = Duration::from_secs(5);
+const CLEANING: Duration = Duration::from_secs(60);
 
 /// The secrets a connection signs in with.
 #[derive(Default)]
@@ -57,6 +72,8 @@ pub struct Service {
     vault: Box<dyn Vault>,
     token: String,
     running: Semaphore,
+    /// The folders of the backup tools, when not those of this computer.
+    tools: Option<Vec<PathBuf>>,
 }
 
 /// Why a call was not answered, as the assistant and the log get it.
@@ -90,6 +107,12 @@ const NOT_AVAILABLE: &str = "No connection with that id is available to you. \
 const OFF: &str = "The MCP server is off. It is turned on in Teiú Studio, under AI access.";
 const UNKNOWN: &str = "This assistant is not known to Teiú Studio. Add it under AI access and \
     copy its configuration again.";
+const READ_ONLY: &str = "This connection is read-only or on production, so nothing is changed";
+const WITH_HIDDEN: &str = "is not available while this connection has hidden columns, since what \
+    it gives cannot be cleaned of them";
+const BLOCKED: &str = "This could delete, drop or truncate data, which is blocked for this \
+    assistant on this connection. Only a plain INSERT, or an UPDATE with a WHERE, and their \
+    equivalents, are known to remove nothing";
 
 /// The part of a call that is filled in as it goes, for the log.
 #[derive(Default)]
@@ -97,60 +120,6 @@ struct Noted {
     assistant: String,
     connection: String,
     request: String,
-}
-
-/// Takes out of a server's message what would tell how the app connects.
-fn scrub(message: &str, profile: &Profile) -> String {
-    let mut text = message.to_owned();
-    let ssh = profile.ssh.iter().flat_map(|s| [&s.host, &s.user]);
-    let hosts = profile.host.split([',', '/']).map(str::trim);
-    for secret in hosts.chain(ssh.map(String::as_str)) {
-        if secret.len() >= 3 {
-            text = text.replace(secret, "…");
-        }
-    }
-    if !profile.user.is_empty() {
-        for quote in ['\'', '"'] {
-            text = text.replace(
-                &format!("{quote}{}{quote}", profile.user),
-                &format!("{quote}…{quote}"),
-            );
-        }
-    }
-    // MySQL names the client's address: `'user'@'10.0.0.1'`.
-    while let Some(at) = text.find("@'") {
-        let end = text[at + 2..].find('\'').map_or(text.len(), |n| at + n + 3);
-        text.replace_range(at..end, "@…");
-    }
-    scrub_addresses(&text)
-}
-
-/// Replaces IPv4 addresses.
-fn scrub_addresses(text: &str) -> String {
-    let mut out = String::new();
-    let mut run = String::new();
-    let flush = |run: &mut String, out: &mut String| {
-        let trimmed = run.trim_end_matches('.');
-        let address = trimmed.split('.').count() == 4
-            && trimmed.split('.').all(|part| part.parse::<u8>().is_ok());
-        if address {
-            out.push('…');
-            out.push_str(&run[trimmed.len()..]);
-        } else {
-            out.push_str(run);
-        }
-        run.clear();
-    };
-    for c in text.chars() {
-        if c.is_ascii_digit() || c == '.' {
-            run.push(c);
-        } else {
-            flush(&mut run, &mut out);
-            out.push(c);
-        }
-    }
-    flush(&mut run, &mut out);
-    out
 }
 
 /// What the assistant is told when the database answers with an error.
@@ -180,7 +149,15 @@ fn database_error(error: DbError, profile: &Profile, hidden: &Hidden) -> Stopped
     for (at, value) in error.values.args.iter().enumerate() {
         message = message.replace(&format!("{{{at}}}"), value);
     }
-    failed(format!("{}{line}", scrub(&message, profile)), detail)
+    let partial = if error.values.partial {
+        ". Part of it may have been written"
+    } else {
+        ""
+    };
+    failed(
+        format!("{}{line}{partial}", scrub(&message, profile)),
+        detail,
+    )
 }
 
 fn stopped_by(failure: Failure, profile: &Profile, hidden: &Hidden) -> Stopped {
@@ -197,6 +174,23 @@ impl Service {
             vault,
             token,
             running: Semaphore::new(AT_ONCE),
+            tools: None,
+        })
+    }
+
+    /// As [`Service::new`], with the backup tools of the given folders.
+    pub fn with_tools(
+        dir: PathBuf,
+        vault: Box<dyn Vault>,
+        token: String,
+        tools: Vec<PathBuf>,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            dir,
+            vault,
+            token,
+            running: Semaphore::new(AT_ONCE),
+            tools: Some(tools),
         })
     }
 
@@ -269,10 +263,7 @@ impl Service {
                 let grant = assistant.grants.get(&profile.id)?;
                 let tools: Vec<&str> = TOOLS
                     .into_iter()
-                    .filter(|t| t.implemented())
-                    .filter(|&t| {
-                        grant.access(t, profile.engine, profile.environment) != Access::Off
-                    })
+                    .filter(|&t| access(grant, t, &profile).is_ok())
                     .map(Tool::name)
                     .collect();
                 // Nothing of how to reach it: its name, what it is, what may be done.
@@ -305,7 +296,7 @@ impl Service {
         }
         let tool = TOOLS
             .into_iter()
-            .find(|t| t.name() == name && t.implemented())
+            .find(|t| t.name() == name)
             .ok_or_else(|| refused("There is no such tool"))?;
         let Value::Object(mut arguments) = arguments else {
             return Err(refused("The arguments must be an object"));
@@ -316,43 +307,33 @@ impl Service {
             .ok_or_else(|| refused("Name the connection in `connection`"))?;
         let (profile, grant) = self.connection(&assistant, &named)?;
         noted.connection.clone_from(&profile.name);
-        let access = grant.access(tool, profile.engine, profile.environment);
-        if access == Access::Off {
-            return Err(refused(format!(
-                "{name} is off for this assistant on this connection"
-            )));
-        }
+        let access = access(&grant, tool, &profile)?;
         let hidden = Hidden::new(&grant.limits.hidden_columns);
         let engine = tools_for(profile.engine);
-        let arguments = Value::Object(arguments);
-        let invalid = |e: serde_json::Error| refused(format!("The arguments are not valid: {e}"));
-        let call = match tool {
-            Tool::RunRead => {
-                let args: ReadArgs = serde_json::from_value(arguments).map_err(invalid)?;
-                // Logged even when refused.
-                let asked = args
-                    .query
-                    .clone()
-                    .or_else(|| args.find.as_ref().map(|f| format!("{f:?}")))
-                    .unwrap_or_default();
-                noted.request = redact_for(profile.engine, &asked);
-                let statement = engine.check_read(&args, &hidden).map_err(refused)?;
-                noted.request = redact_for(profile.engine, &statement);
-                Call::Read(args, statement)
-            }
-            Tool::DescribeSchema => {
-                let args: SchemaArgs =
-                    serde_json::from_value(arguments.clone()).map_err(invalid)?;
-                let statement = format!("describe_schema {arguments}");
-                noted.request.clone_from(&statement);
-                Call::Describe(args, statement)
-            }
-            _ => return Err(refused("There is no such tool")),
-        };
+        let call = self
+            .prepare(
+                &*engine,
+                &assistant,
+                &profile,
+                &grant,
+                &hidden,
+                tool,
+                Value::Object(arguments),
+                noted,
+            )
+            .await?;
 
-        if access == Access::Ask {
-            self.approve(&assistant, &profile, tool, &grant, call.statement())
-                .await?;
+        // What changes data is always asked about, whatever the grant says.
+        if access == Access::Ask || tool.changes_data() {
+            self.approve(
+                &assistant,
+                &profile,
+                tool,
+                &grant,
+                &call.statement,
+                call.rows,
+            )
+            .await?;
         }
 
         let _turn = self
@@ -360,31 +341,298 @@ impl Service {
             .acquire()
             .await
             .map_err(|_| refused("Stopping"))?;
-        let session = self.open(&profile).await?;
-        let limit = Duration::from_secs(grant.limits.timeout_seconds.into());
-        let target = Target {
-            session: &*session,
-            profile: &profile,
-            hidden: &hidden,
+        self.perform(&*engine, &profile, &grant, &hidden, tool, call.action)
+            .await
+    }
+
+    /// Reads the arguments and refuses what can be refused before anyone is
+    /// asked, and gives what the user will be shown.
+    #[allow(clippy::too_many_arguments)]
+    async fn prepare(
+        &self,
+        engine: &dyn EngineTools,
+        assistant: &Assistant,
+        profile: &Profile,
+        grant: &Grant,
+        hidden: &Hidden,
+        tool: Tool,
+        arguments: Value,
+        noted: &mut Noted,
+    ) -> std::result::Result<Call, Stopped> {
+        let shown = format!("{} {arguments}", tool.name());
+        noted.request = redact_for(profile.engine, &shown);
+        let blocked = |destructive: bool| {
+            if destructive && grant.limits.destructive == Destructive::Block {
+                Err(refused(BLOCKED))
+            } else {
+                Ok(())
+            }
         };
+        let mut rows = None;
+        let (action, statement) = match tool {
+            Tool::RunRead | Tool::Explain => {
+                let args: ReadArgs = parsed(arguments)?;
+                // Logged even when refused.
+                let asked = args
+                    .query
+                    .clone()
+                    .or_else(|| args.find.as_ref().map(|f| format!("{f:?}")))
+                    .unwrap_or_default();
+                noted.request = redact_for(profile.engine, &asked);
+                let statement = engine.check_read(&args, hidden).map_err(refused)?;
+                noted.request = redact_for(profile.engine, &statement);
+                match tool {
+                    Tool::RunRead => (Action::Read(args), statement),
+                    _ => (Action::Explain(args), format!("explain {statement}")),
+                }
+            }
+            Tool::DescribeSchema => (Action::Describe(parsed(arguments)?), shown),
+            Tool::SampleRows => (Action::Sample(parsed(arguments)?), shown),
+            Tool::ErDiagram => (Action::Diagram(parsed(arguments)?), shown),
+            Tool::Profile => {
+                let args: SchemaArgs = parsed(arguments)?;
+                (Action::Profile(args.database), shown)
+            }
+            Tool::History => (Action::History(parsed(arguments)?), shown),
+            Tool::SavedQueries => (Action::Saved(parsed(arguments)?), shown),
+            Tool::SaveQuery => {
+                let (query, statement) =
+                    library::draft(profile, parsed(arguments)?).map_err(refused)?;
+                noted.request = redact_for(profile.engine, &query.sql);
+                (Action::Save(query), statement)
+            }
+            Tool::RunWrite => {
+                let args: WriteArgs = parsed(arguments)?;
+                if let Some(query) = &args.query {
+                    noted.request = redact_for(profile.engine, query);
+                }
+                let write = engine.check_write(&args, hidden).map_err(refused)?;
+                noted.request = redact_for(profile.engine, &write.statement);
+                blocked(write.destructive)?;
+                rows = write.rows;
+                (Action::Write(args), write.statement)
+            }
+            Tool::Export => {
+                let args: ExportArgs = parsed(arguments)?;
+                engine.check_export(&args, hidden).map_err(refused)?;
+                let folder =
+                    files::folder(&self.dir, &assistant.id, &profile.id).map_err(refused)?;
+                let extension = match args.format.as_str() {
+                    "csv" => Format::Csv,
+                    "sql" => Format::Sql,
+                    _ => Format::Json,
+                }
+                .extension(profile.engine);
+                if !args.file.ends_with(&format!(".{extension}")) {
+                    return Err(refused(format!("Name the file so it ends in .{extension}")));
+                }
+                let path = files::new_file(&folder, &args.file).map_err(refused)?;
+                (Action::Export(args, path), shown)
+            }
+            Tool::Import => {
+                let args: ImportArgs = parsed(arguments)?;
+                let folder =
+                    files::folder(&self.dir, &assistant.id, &profile.id).map_err(refused)?;
+                let file = files::read(&folder, &args.file).map_err(refused)?;
+                // What the file would do depends on what is there.
+                let session = self.open(profile, false).await?;
+                let target = Target {
+                    session: &*session,
+                    profile,
+                    hidden,
+                };
+                let limit = Duration::from_secs(grant.limits.timeout_seconds.into());
+                let plan = tokio::time::timeout(limit, engine.plan_import(target, &args, &file))
+                    .await
+                    .map_err(|_| failed("Reading took longer than the time limit", "Timed out"))?
+                    .map_err(|failure| stopped_by(failure, profile, hidden))?;
+                let statement = format!(
+                    "import the file {} ({} bytes, sha256 {}): {}",
+                    file.name,
+                    file.bytes.len(),
+                    file.sha256,
+                    plan.summary
+                );
+                noted.request = redact_for(profile.engine, &statement);
+                blocked(plan.destructive)?;
+                rows = plan.rows;
+                (Action::Import(plan), statement)
+            }
+            Tool::ListBackups => {
+                let NoArgs {} = parsed(arguments)?;
+                (Action::ListBackups, shown)
+            }
+            Tool::Backup => {
+                let args: BackupArgs = parsed(arguments)?;
+                let plan = BackupPlan::new(profile, args).map_err(refused)?;
+                let statement = plan.statement();
+                (Action::Backup(plan), statement)
+            }
+            Tool::Restore => {
+                let args: RestoreArgs = parsed(arguments)?;
+                let plan = RestorePlan::new(&self.dir, profile, args).map_err(refused)?;
+                let statement = plan.statement();
+                noted.request.clone_from(&statement);
+                blocked(plan.replace)?;
+                (Action::Restore(plan), statement)
+            }
+        };
+        Ok(Call {
+            action,
+            statement,
+            rows,
+        })
+    }
+
+    /// Does what was asked, within the time limit.
+    async fn perform(
+        &self,
+        engine: &dyn EngineTools,
+        profile: &Profile,
+        grant: &Grant,
+        hidden: &Hidden,
+        tool: Tool,
+        action: Action,
+    ) -> std::result::Result<(Value, Option<u64>), Stopped> {
+        let rows = usize::from(grant.limits.rows);
+        let listed = |found: std::result::Result<(Value, u64), String>| {
+            found
+                .map(|(value, count)| (value, Some(count)))
+                .map_err(refused)
+        };
+        // What needs no database.
+        let action = match action {
+            Action::History(args) => {
+                return listed(library::history(&self.dir, profile, hidden, &args, rows));
+            }
+            Action::Saved(args) => {
+                return listed(library::saved_queries(
+                    &self.dir, profile, hidden, &args, rows,
+                ));
+            }
+            Action::ListBackups => return listed(backups::list(&self.dir, profile, rows)),
+            Action::Save(query) => {
+                return library::save(&self.dir, profile.engine, query)
+                    .map(|value| (value, None))
+                    .map_err(refused);
+            }
+            action => action,
+        };
+
+        let session = self.open(profile, tool.changes_data()).await?;
+        let limit = Duration::from_secs(grant.limits.timeout_seconds.into());
         session
             .set_query_timeout(Some(grant.limits.timeout_seconds.into()))
             .await
-            .map_err(|e| database_error(e, &profile, &hidden))?;
-        let work = run(&*engine, target, &call, grant.limits.rows.into());
-        let done = tokio::time::timeout(limit, work).await;
-        match done {
-            Ok(Ok(answer)) => Ok(answer),
-            Ok(Err(failure)) => Err(stopped_by(failure, &profile, &hidden)),
+            .map_err(|e| database_error(e, profile, hidden))?;
+        let target = Target {
+            session: &*session,
+            profile,
+            hidden,
+        };
+        let grace = match action {
+            Action::Backup(_) | Action::Restore(_) | Action::Import(_) => CLEANING,
+            _ => STOPPING,
+        };
+        let (stop, cancel) = watch::channel(false);
+        let work = self.run(engine, target, action, rows, cancel);
+        tokio::pin!(work);
+        let done = match tokio::time::timeout(limit, &mut work).await {
+            Ok(done) => Some(done),
             Err(_) => {
                 // Stops it on the server too, where the engine can.
+                let _ = stop.send(true);
                 let _ = session.cancel().await;
-                Err(failed(
-                    "The query took longer than its time limit",
-                    "Timed out",
-                ))
+                // It may have finished before it could be stopped.
+                tokio::time::timeout(grace, &mut work)
+                    .await
+                    .ok()
+                    .filter(|done| done.is_ok())
             }
+        };
+        match done {
+            Some(Ok(answer)) => Ok(answer),
+            Some(Err(failure)) => Err(stopped_by(failure, profile, hidden)),
+            None if tool.changes_data() => Err(failed(
+                "It took longer than the time limit and was stopped. It may or may not have \
+                 been applied",
+                "Timed out",
+            )),
+            None => Err(failed(
+                "The query took longer than its time limit",
+                "Timed out",
+            )),
         }
+    }
+
+    async fn run(
+        &self,
+        engine: &dyn EngineTools,
+        target: Target<'_>,
+        action: Action,
+        rows: usize,
+        cancel: watch::Receiver<bool>,
+    ) -> std::result::Result<(Value, Option<u64>), Failure> {
+        let profile = target.profile;
+        let session = target.session;
+        let tools = || {
+            self.tools
+                .clone()
+                .unwrap_or_else(|| backup::system_dirs(profile.engine))
+        };
+        let password = || {
+            self.vault
+                .secrets(profile)
+                .map(|secrets| secrets.password)
+                .map_err(|_| Failure::Refused("The password could not be read".into()))
+        };
+        let counted = |reading: super::engines::Reading| (reading.content, Some(reading.rows));
+        Ok(match action {
+            Action::Read(args) => counted(engine.run_read(target, &args, rows).await?),
+            Action::Sample(args) => counted(engine.sample_rows(target, &args, rows).await?),
+            Action::Describe(args) => (engine.describe_schema(target, &args).await?, None),
+            Action::Diagram(args) => (engine.er_diagram(target, &args).await?, None),
+            Action::Explain(args) => (engine.explain(target, &args).await?, None),
+            Action::Profile(database) => (
+                engine.profile(target, database.as_deref(), rows).await?,
+                None,
+            ),
+            Action::Write(args) => (engine.run_write(target, &args).await?, None),
+            Action::Export(args, path) => {
+                // Still not there, after what may have been a wait for the user.
+                if std::fs::symlink_metadata(&path).is_ok() {
+                    return Err(Failure::Refused("There is already such a file".into()));
+                }
+                let done = engine.export(target, &args, rows, &path, cancel).await?;
+                (
+                    json!({
+                        "file": args.file,
+                        "folder": path.parent().map(|f| f.display().to_string()),
+                        "rows": done.rows,
+                        "truncated": done.truncated,
+                    }),
+                    Some(done.rows),
+                )
+            }
+            Action::Import(plan) => (engine.import(target, plan.load, cancel).await?, plan.rows),
+            Action::Backup(plan) => {
+                let password = password()?;
+                let made = plan
+                    .run(&self.dir, profile, &password, session, &tools(), cancel)
+                    .await?;
+                (made, None)
+            }
+            Action::Restore(plan) => {
+                let password = password()?;
+                let done = plan
+                    .run(profile, &password, session, &tools(), cancel)
+                    .await?;
+                (done, None)
+            }
+            Action::History(_) | Action::Saved(_) | Action::Save(_) | Action::ListBackups => {
+                return Err(Failure::Refused("There is no such tool".into()));
+            }
+        })
     }
 
     /// Asks the user, and then makes sure nothing changed while waiting.
@@ -395,6 +643,7 @@ impl Service {
         tool: Tool,
         grant: &Grant,
         statement: &str,
+        rows: Option<u64>,
     ) -> std::result::Result<(), Stopped> {
         let request = bridge::Request {
             assistant: assistant.name.clone(),
@@ -404,7 +653,7 @@ impl Service {
             environment: profile.environment,
             tool: tool.name().to_owned(),
             statement: statement.to_owned(),
-            rows: None,
+            rows,
         };
         let why = match bridge::ask(&self.dir, &request).await {
             Decision::Allow => None,
@@ -431,7 +680,11 @@ impl Service {
         Ok(())
     }
 
-    async fn open(&self, profile: &Profile) -> std::result::Result<Arc<dyn Session>, Stopped> {
+    async fn open(
+        &self,
+        profile: &Profile,
+        writing: bool,
+    ) -> std::result::Result<Arc<dyn Session>, Stopped> {
         let unreachable = || {
             failed(
                 "Could not connect to this database. Open the connection in Teiú Studio to see why.",
@@ -439,7 +692,16 @@ impl Service {
             )
         };
         let secrets = self.vault.secrets(profile).map_err(|_| unreachable())?;
-        open_read_only(profile.clone(), secrets, &self.dir)
+        if !writing {
+            return open_read_only(profile.clone(), secrets, &self.dir)
+                .await
+                .map_err(|_| unreachable());
+        }
+        // Only for what the user approved; never on these.
+        if profile.opens_read_only() {
+            return Err(refused(READ_ONLY));
+        }
+        open_session(profile.clone(), secrets, &self.dir)
             .await
             .map_err(|_| unreachable())
     }
@@ -454,6 +716,15 @@ pub async fn open_read_only(
     dir: &std::path::Path,
 ) -> Result<Arc<dyn Session>> {
     profile.read_only = true;
+    open_session(profile, secrets, dir).await
+}
+
+/// A session of its own, that writes where the profile does.
+async fn open_session(
+    profile: Profile,
+    secrets: Secrets,
+    dir: &std::path::Path,
+) -> Result<Arc<dyn Session>> {
     let user = std::env::home_dir().map(|home| home.join(".ssh").join("known_hosts"));
     let access = SshAccess {
         passphrase: secrets.passphrase,
@@ -466,32 +737,53 @@ pub async fn open_read_only(
     drivers::connect(profile, secrets.password, &access).await
 }
 
-enum Call {
-    Read(ReadArgs, String),
-    Describe(SchemaArgs, String),
+/// A call that was checked: what to do, and what the user is told of it.
+struct Call {
+    action: Action,
+    statement: String,
+    /// Rows it would change, when that is known.
+    rows: Option<u64>,
 }
 
-impl Call {
-    fn statement(&self) -> &str {
-        match self {
-            Self::Read(_, statement) | Self::Describe(_, statement) => statement,
-        }
-    }
+enum Action {
+    Read(ReadArgs),
+    Describe(SchemaArgs),
+    Sample(SampleArgs),
+    Diagram(SchemaArgs),
+    Explain(ReadArgs),
+    Profile(Option<String>),
+    Write(WriteArgs),
+    History(SearchArgs),
+    Saved(SearchArgs),
+    Save(SavedQuery),
+    Export(ExportArgs, PathBuf),
+    Import(Plan),
+    ListBackups,
+    Backup(BackupPlan),
+    Restore(RestorePlan),
 }
 
-async fn run(
-    engine: &dyn EngineTools,
-    target: Target<'_>,
-    call: &Call,
-    rows: usize,
-) -> std::result::Result<(Value, Option<u64>), Failure> {
-    match call {
-        Call::Read(args, _) => {
-            let reading = engine.run_read(target, args, rows).await?;
-            Ok((reading.content, Some(reading.rows)))
-        }
-        Call::Describe(args, _) => Ok((engine.describe_schema(target, args).await?, None)),
+fn parsed<T: DeserializeOwned>(arguments: Value) -> std::result::Result<T, Stopped> {
+    serde_json::from_value(arguments)
+        .map_err(|e| refused(format!("The arguments are not valid: {e}")))
+}
+
+/// What a grant gives for a tool on a connection as it is now, or why nothing.
+fn access(grant: &Grant, tool: Tool, profile: &Profile) -> std::result::Result<Access, Stopped> {
+    let name = tool.name();
+    let access = grant.access(tool, profile.engine, profile.environment);
+    if access == Access::Off {
+        return Err(refused(format!(
+            "{name} is off for this assistant on this connection"
+        )));
     }
+    if tool.changes_data() && profile.opens_read_only() {
+        return Err(refused(READ_ONLY));
+    }
+    if tool.refuses_hidden_columns() && !grant.limits.hidden_columns.is_empty() {
+        return Err(refused(format!("{name} {WITH_HIDDEN}")));
+    }
+    Ok(access)
 }
 
 #[cfg(test)]

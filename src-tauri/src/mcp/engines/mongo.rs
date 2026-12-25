@@ -1,14 +1,25 @@
 //! MongoDB: `run_read` is a find, which cannot write. Its operators that run
 //! JavaScript are refused as on the documents screen.
 
+use std::path::Path;
+
 use async_trait::async_trait;
 use mongodb::bson::{Bson, Document};
 use serde_json::{Value, json};
+use tokio::sync::watch;
 
-use super::{EngineTools, Failure, FindArgs, MAX_ANSWER, ReadArgs, Reading, SchemaArgs, Target};
-use crate::drivers::documents::{self, CollectionRef, FindQuery};
+use super::{
+    ChangeArgs, EngineTools, ExportArgs, Exported, Failure, FindArgs, ImportArgs, Load, MAX_ANSWER,
+    Plan, ReadArgs, Reading, SampleArgs, SchemaArgs, Target, Write, WriteArgs, export_format,
+    export_options, file_text, profiled,
+};
+use crate::drivers::documents::{self, CollectionRef, DocumentStore, FindQuery};
 use crate::drivers::{DbError, NodeRef};
+use crate::export;
+use crate::import;
+use crate::mcp::files::Source;
 use crate::mcp::hidden::{HIDDEN, Hidden};
+use crate::mcp::text::{readable, scrub_plan};
 
 pub struct Mongo;
 
@@ -118,6 +129,73 @@ fn unavailable() -> Failure {
     Failure::Database(DbError::other("This connection does not store documents"))
 }
 
+/// A longer document could not be read whole by the user who approves it.
+const MAX_WRITTEN: usize = 20_000;
+
+fn store<'a>(target: &Target<'a>) -> Result<&'a dyn DocumentStore, Failure> {
+    target.session.documents().ok_or_else(unavailable)
+}
+
+fn written(text: &str) -> Result<Document, String> {
+    if text.len() > MAX_WRITTEN || !readable(text) {
+        return Err("Send a shorter document, without control or invisible characters".into());
+    }
+    documents::parse(text).map_err(|_| "This is not a valid JSON document".to_owned())
+}
+
+/// Whether `new` still holds every field and element that `old` has.
+fn keeps(old: &Bson, new: &Bson) -> bool {
+    match (old, new) {
+        (Bson::Document(old), Bson::Document(new)) => old
+            .iter()
+            .all(|(key, value)| new.get(key).is_some_and(|new| keeps(value, new))),
+        (Bson::Array(old), Bson::Array(new)) => {
+            old.len() <= new.len() && old.iter().zip(new).all(|(old, new)| keeps(old, new))
+        }
+        (Bson::Document(_) | Bson::Array(_), _) => false,
+        _ => true,
+    }
+}
+
+fn change(args: &WriteArgs) -> Result<&ChangeArgs, String> {
+    match (&args.change, &args.query) {
+        (Some(change), None) => Ok(change),
+        _ => Err("MongoDB is written with `change`, not with `query`".into()),
+    }
+}
+
+/// The documents of a find, cleaned, and how many there are in all.
+async fn found(
+    target: &Target<'_>,
+    find: &FindArgs,
+    rows: usize,
+) -> Result<(Vec<String>, Option<u64>, u64, bool), Failure> {
+    let collection = CollectionRef {
+        database: find.database.clone(),
+        name: find.collection.clone(),
+    };
+    let page = store(target)?
+        .find(&collection, &find_query(find), find.skip, rows as u32)
+        .await?;
+    let mut size = 0;
+    let mut truncated = false;
+    let mut shown_documents = Vec::new();
+    let mut withheld = 0;
+    for document in page.documents {
+        let Some(text) = shown(&document.text, target.hidden) else {
+            withheld += 1;
+            continue;
+        };
+        size += text.len();
+        if size > MAX_ANSWER {
+            truncated = true;
+            break;
+        }
+        shown_documents.push(text);
+    }
+    Ok((shown_documents, page.total, withheld, truncated))
+}
+
 #[async_trait]
 impl EngineTools for Mongo {
     fn check_read(&self, args: &ReadArgs, hidden: &Hidden) -> Result<String, String> {
@@ -167,35 +245,12 @@ impl EngineTools for Mongo {
     ) -> Result<Reading, Failure> {
         self.check_read(args, target.hidden)?;
         let find = find_args(args)?;
-        let store = target.session.documents().ok_or_else(unavailable)?;
-        let collection = CollectionRef {
-            database: find.database.clone(),
-            name: find.collection.clone(),
-        };
-        let page = store
-            .find(&collection, &find_query(find), find.skip, rows as u32)
-            .await?;
-        let mut size = 0;
-        let mut truncated = false;
-        let mut found = Vec::new();
-        let mut withheld = 0;
-        for document in page.documents {
-            let Some(text) = shown(&document.text, target.hidden) else {
-                withheld += 1;
-                continue;
-            };
-            size += text.len();
-            if size > MAX_ANSWER {
-                truncated = true;
-                break;
-            }
-            found.push(text);
-        }
+        let (found, total, withheld, truncated) = found(&target, find, rows).await?;
         Ok(Reading {
             rows: found.len() as u64,
             content: json!({
                 "documents": found,
-                "total": page.total,
+                "total": total,
                 "withheld": withheld,
                 "truncated": truncated,
             }),
@@ -277,6 +332,225 @@ impl EngineTools for Mongo {
             }));
         }
         Ok(json!({ "databases": described }))
+    }
+
+    async fn sample_rows(
+        &self,
+        target: Target<'_>,
+        args: &SampleArgs,
+        rows: usize,
+    ) -> Result<Reading, Failure> {
+        let (Some(database), Some(collection)) = (&args.database, &args.collection) else {
+            return Err("Name the `database` and the `collection`".to_owned().into());
+        };
+        let args = ReadArgs {
+            query: None,
+            find: Some(FindArgs {
+                database: database.clone(),
+                collection: collection.clone(),
+                ..FindArgs::default()
+            }),
+        };
+        self.run_read(target, &args, rows).await
+    }
+
+    async fn explain(&self, target: Target<'_>, args: &ReadArgs) -> Result<Value, Failure> {
+        self.check_read(args, target.hidden)?;
+        let find = find_args(args)?;
+        let collection = CollectionRef {
+            database: find.database.clone(),
+            name: find.collection.clone(),
+        };
+        let mut plan = store(&target)?
+            .explain_documents(&collection, &find_query(find))
+            .await?;
+        scrub_plan(&mut plan, target.profile);
+        if plan.to_string().len() > MAX_ANSWER {
+            return Err("The plan is too long to return".to_owned().into());
+        }
+        Ok(json!({ "plan": plan }))
+    }
+
+    async fn profile(
+        &self,
+        target: Target<'_>,
+        database: Option<&str>,
+        rows: usize,
+    ) -> Result<Value, Failure> {
+        let database = database.unwrap_or(&target.profile.database);
+        check_place(database, None)?;
+        let snapshot = store(&target)?.statistics(database).await?;
+        profiled(snapshot, &target, rows)
+    }
+
+    fn check_write(&self, args: &WriteArgs, hidden: &Hidden) -> Result<Write, String> {
+        let change = change(args)?;
+        check_place(&change.database, Some(&change.collection))?;
+        let names = format!("{}{}", change.database, change.collection);
+        if !readable(&names) {
+            return Err("Name the database and the collection without control characters".into());
+        }
+        let place = format!("{}.{}", change.database, change.collection);
+        let (statement, destructive) = match (
+            change.operation.as_str(),
+            change.document.is_empty(),
+            change.original.is_empty(),
+        ) {
+            ("insert", false, true) => {
+                let document = written(&change.document)?;
+                if hidden.mentioned(&documents::extended(&document)) {
+                    return Err("The document names a hidden field".into());
+                }
+                (format!("insert into {place}\n{}", change.document), false)
+            }
+            ("replace" | "delete", ..) if !hidden.is_empty() => {
+                return Err(
+                    "This connection has hidden fields, so documents are only inserted".into(),
+                );
+            }
+            ("replace", false, false) => {
+                let (old, new) = (written(&change.original)?, written(&change.document)?);
+                let kept = keeps(&Bson::Document(old), &Bson::Document(new));
+                let statement = format!(
+                    "replace in {place}\n{}\nwith\n{}",
+                    change.original, change.document
+                );
+                (statement, !kept)
+            }
+            ("delete", true, false) => {
+                written(&change.original)?;
+                (format!("delete from {place}\n{}", change.original), true)
+            }
+            _ => {
+                return Err(
+                    "Give `operation` as insert (with `document`), replace (with \
+                    `original` and `document`) or delete (with `original`)"
+                        .into(),
+                );
+            }
+        };
+        Ok(Write {
+            statement,
+            destructive,
+            rows: Some(1),
+        })
+    }
+
+    async fn run_write(&self, target: Target<'_>, args: &WriteArgs) -> Result<Value, Failure> {
+        self.check_write(args, target.hidden)?;
+        let change = change(args)?;
+        let store = store(&target)?;
+        let collection = CollectionRef {
+            database: change.database.clone(),
+            name: change.collection.clone(),
+        };
+        match change.operation.as_str() {
+            "insert" => store.insert(&collection, &change.document).await?,
+            "replace" => {
+                store
+                    .replace(&collection, &change.original, &change.document)
+                    .await?;
+            }
+            _ => store.delete(&collection, &change.original).await?,
+        }
+        Ok(json!({ "done": true, "affected": 1 }))
+    }
+
+    fn check_export(&self, args: &ExportArgs, hidden: &Hidden) -> Result<(), String> {
+        export_format(args, false)?;
+        if args.table.is_some() || args.query.is_some() || args.pattern.is_some() {
+            return Err("MongoDB is exported with `find`".into());
+        }
+        let args = ReadArgs {
+            query: None,
+            find: args.find.clone(),
+        };
+        self.check_read(&args, hidden).map(|_| ())
+    }
+
+    async fn export(
+        &self,
+        target: Target<'_>,
+        args: &ExportArgs,
+        rows: usize,
+        path: &Path,
+        _: watch::Receiver<bool>,
+    ) -> Result<Exported, Failure> {
+        self.check_export(args, target.hidden)?;
+        let find = args
+            .find
+            .as_ref()
+            .ok_or_else(|| "Give what to export in `find`".to_owned())?;
+        let (texts, total, withheld, truncated) = found(&target, find, rows).await?;
+        let mut documents = Vec::new();
+        let mut cut = 0;
+        for text in &texts {
+            match documents::parse(text) {
+                Ok(document) => documents.push(document),
+                // Too long to be read whole.
+                Err(_) => cut += 1,
+            }
+        }
+        let options = export_options(export_format(args, false)?, target.profile.engine);
+        let written = export::write_documents(path, options, &documents)?;
+        Ok(Exported {
+            rows: written,
+            truncated: truncated || withheld + cut > 0 || total.is_none_or(|t| t > written),
+        })
+    }
+
+    async fn plan_import(
+        &self,
+        _: Target<'_>,
+        args: &ImportArgs,
+        file: &Source,
+    ) -> Result<Plan, Failure> {
+        let (Some(database), Some(collection), None, None) =
+            (&args.database, &args.collection, &args.schema, &args.table)
+        else {
+            return Err("Name the `database` and the `collection`".to_owned().into());
+        };
+        check_place(database, Some(collection))?;
+        if !readable(&format!("{database}{collection}")) {
+            return Err("Name them without control characters".to_owned().into());
+        }
+        let format = match import::Format::of(&file.path) {
+            Some(format @ (import::Format::Csv | import::Format::Json)) => format,
+            _ => return Err("Documents are imported from CSV or JSON".to_owned().into()),
+        };
+        Ok(Plan {
+            summary: format!("add the documents of the file to {database}.{collection}"),
+            load: Load::Documents {
+                collection: CollectionRef {
+                    database: database.clone(),
+                    name: collection.clone(),
+                },
+                format,
+                text: file_text(file)?.to_owned(),
+            },
+            destructive: false,
+            rows: None,
+        })
+    }
+
+    async fn import(
+        &self,
+        target: Target<'_>,
+        load: Load,
+        cancel: watch::Receiver<bool>,
+    ) -> Result<Value, Failure> {
+        let Load::Documents {
+            collection,
+            format,
+            text,
+        } = load
+        else {
+            return Err("This file is not for MongoDB".to_owned().into());
+        };
+        let done = store(&target)?
+            .add_from_file(&collection, format, &text, cancel)
+            .await?;
+        Ok(json!({ "documents": done.rows }))
     }
 }
 

@@ -976,5 +976,9 @@ pub fn check_hidden(
         .collect())
 }
 
+mod write;
+
+pub use write::{check_hidden_write, plain_write};
+
 #[cfg(test)]
 mod tests;

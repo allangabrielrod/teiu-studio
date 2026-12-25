@@ -533,6 +533,19 @@ impl Drop for PartFile {
 
 mod documents;
 
+/// Writes documents already in hand to a new file at `path`.
+pub fn write_documents(
+    path: &Path,
+    options: ExportOptions,
+    found: &[mongodb::bson::Document],
+) -> Result<u64> {
+    let part = PartFile::beside(path);
+    let out = BufWriter::new(File::create_new(&part.0).map_err(io_error)?);
+    let rows = documents::write_found(out, options, found)?;
+    fs::rename(&part.0, path).map_err(io_error)?;
+    Ok(rows)
+}
+
 /// Writes `source` to `path` and returns the number of rows written.
 pub async fn export(
     path: &Path,

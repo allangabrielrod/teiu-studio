@@ -118,8 +118,8 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
   hidden columns, activity log and the approval bridge (#32)
 - [x] `describe_schema` and `run_read` on every engine (#32)
 - [ ] AI access screen (#33) and approval dialog (#34)
-- [ ] The other tools: `sample_rows`, `er_diagram`, `run_write`, `saved_queries`, `save_query`,
-  `history`, `explain`, `profile`, `export`, `import`, `list_backups`, `backup`, `restore`
+- [x] The other tools: `sample_rows`, `er_diagram`, `run_write`, `saved_queries`, `save_query`,
+  `history`, `explain`, `profile`, `export`, `import`, `list_backups`, `backup`, `restore` (#32)
 - [ ] Try `mcp` on Windows and Linux, and keychain access from it on each system
 
 ## Tests
