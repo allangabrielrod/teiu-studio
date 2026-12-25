@@ -11,6 +11,7 @@ use tokio::sync::{Mutex, oneshot, watch};
 
 use crate::backup_commands::BackupState;
 use crate::drivers;
+use crate::drivers::cassandra;
 use crate::drivers::keys::{KeyDetails, KeyPage, KeyStore, KeyValue, SaveOutcome};
 use crate::drivers::mysql_import;
 use crate::drivers::sqlserver_import;
@@ -759,8 +760,11 @@ pub async fn export_data(
     let (chosen, choice) = oneshot::channel();
     app.dialog()
         .file()
-        .set_file_name(source.file_name(options.format))
-        .add_filter(options.format.label(), &[options.format.extension()])
+        .set_file_name(source.file_name(options.format, options.engine))
+        .add_filter(
+            options.format.label(options.engine),
+            &[options.format.extension(options.engine)],
+        )
         .save_file(move |path| {
             let _ = chosen.send(path);
         });
@@ -857,7 +861,7 @@ pub async fn choose_import_file(
     let (chosen, choice) = oneshot::channel();
     app.dialog()
         .file()
-        .add_filter("CSV, JSON, SQL", &["csv", "json", "sql"])
+        .add_filter("CSV, JSON, SQL, CQL", &["csv", "json", "sql", "cql"])
         .pick_file(move |path| {
             let _ = chosen.send(path);
         });
@@ -970,6 +974,8 @@ async fn import_picked(
             mysql_import::statements(&text)?
         } else if session.engine() == Engine::SqlServer {
             sqlserver_import::statements(&text)?
+        } else if session.engine() == Engine::Cassandra {
+            cassandra::import::statements(&text)?
         } else {
             let statements = import::split(&text);
             import::refuse(&statements)?;

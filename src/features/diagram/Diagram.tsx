@@ -42,8 +42,8 @@ interface Props {
 export function Diagram({ connectionId, database, schema, lead, current }: Props) {
   const t = useT();
   const theme = useApp((s) => s.theme);
-  /** MySQL has no schemas below a database: `schema` is then the database itself. */
-  const schemaless = useApp((s) => engineOf(s.connections.find((c) => c.id === connectionId)).id === "mysql");
+  /** MySQL and Cassandra have nothing below a database: `schema` is then the database itself. */
+  const schemaless = useApp((s) => ["mysql", "cassandra"].includes(engineOf(s.connections.find((c) => c.id === connectionId)).id));
   const names = schemaless ? [database] : [database, schema];
   const { diagram, error } = useDiagram(connectionId, database, schema);
   /** Where boxes were dragged to; the others stay where they are arranged. */

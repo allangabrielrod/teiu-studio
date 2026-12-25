@@ -341,6 +341,12 @@ takes a certificate that names a contact point, since the driver asks for the no
 Cancel only stops waiting. `Session::table_keys` tells the editor the keys of a table; other
 engines answer that there are none.
 
+`drivers/cassandra/` holds the rest. `edit.rs` is the table editor: every write is a
+lightweight transaction, and `cql::is_literal` is what lets a typed value into a statement.
+`import.rs` writes rows one at a time, `schema.rs` is the structure and diagram, and
+`trace.rs` the planner. `cassandra_value.rs` writes values as CQL literals, which CQL inserts
+replay; a change there needs the value added to the round trip in `tests/cassandra.rs`.
+
 ## Adding an engine
 
 1. Implement `Session` in `src-tauri/src/drivers/`, and open it in `drivers::connect`, the only

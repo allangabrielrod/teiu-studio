@@ -206,3 +206,75 @@ fn drops_a_comment_next_to_a_password() {
     // Assert
     assert!(!stored.contains("hunter2"));
 }
+
+#[test]
+fn reads_nested_collections_as_one_literal() {
+    // Act
+    let literal = is_literal("{'a': [1, -2.5E3], 'b,}': []}");
+
+    // Assert
+    assert!(literal);
+}
+
+#[test]
+fn reads_a_user_type_value_as_one_literal() {
+    // Act
+    let literal = is_literal("{kind: 'it''s', \"Os\": null}");
+
+    // Assert
+    assert!(literal);
+}
+
+#[test]
+fn does_not_take_more_than_a_literal() {
+    // Act
+    let literal = is_literal("1 IF EXISTS");
+
+    // Assert
+    assert!(!literal);
+}
+
+#[test]
+fn does_not_take_a_comment_as_part_of_a_number() {
+    // Act
+    let literal = is_literal("1--");
+
+    // Assert
+    assert!(!literal);
+}
+
+#[test]
+fn does_not_take_a_column_name_as_a_literal() {
+    // Act
+    let literal = is_literal("password");
+
+    // Assert
+    assert!(!literal);
+}
+
+#[test]
+fn moves_allow_filtering_apart_from_the_condition() {
+    // Act
+    let parts = filter_parts("user_id = 1 ALLOW FILTERING");
+
+    // Assert
+    assert_eq!(parts, Some(("user_id = 1 ", true)));
+}
+
+#[test]
+fn refuses_a_filter_with_a_second_statement() {
+    // Act
+    let parts = filter_parts("k = 1; TRUNCATE t");
+
+    // Assert
+    assert_eq!(parts, None);
+}
+
+#[test]
+fn does_not_take_a_quoted_name_as_a_value() {
+    // Act
+    let literal = is_literal("\"password\"");
+
+    // Assert
+    assert!(!literal);
+}

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use teiu_studio_lib::drivers::postgres::PgSession;
-use teiu_studio_lib::drivers::{Environment, ErrorKind, Profile, Session, SslMode};
+use teiu_studio_lib::drivers::{Engine, Environment, ErrorKind, Profile, Session, SslMode};
 use teiu_studio_lib::export::{ExportOptions, ExportSource, Exporter, Format, export};
 use tokio::sync::watch;
 
@@ -288,7 +288,7 @@ fn sql_refuses_repeated_column_names() {
 #[test]
 fn names_the_file_after_the_query_tab() {
     // Act
-    let name = results().file_name(Format::Json);
+    let name = results().file_name(Format::Json, Engine::Postgres);
 
     // Assert
     assert_eq!(name, "query_1.json");

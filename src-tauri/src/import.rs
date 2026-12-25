@@ -29,7 +29,7 @@ impl Format {
         match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
             "csv" => Some(Format::Csv),
             "json" => Some(Format::Json),
-            "sql" => Some(Format::Sql),
+            "sql" | "cql" => Some(Format::Sql),
             _ => None,
         }
     }

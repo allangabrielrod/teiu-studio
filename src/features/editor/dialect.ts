@@ -20,6 +20,8 @@ export interface Dialect {
    * `null` when they cannot be told apart. Each batch is formatted on its own.
    */
   split?(script: string, tokens: Token[]): string[] | null;
+  /** The script to lay out instead, with what the layout would break put aside; `null` to leave it. */
+  shield?(script: string, tokens: Token[]): { script: string; restore(formatted: string): string } | null;
   /** False when the formatted text, lexed as `tokens`, must not replace the original. */
   keeps?(formatted: string, tokens: Token[]): boolean;
   /** Whether token `i` may take the formatter's letter case; otherwise it stays as written. */

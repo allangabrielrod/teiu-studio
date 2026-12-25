@@ -101,6 +101,8 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [x] Redis: standalone connection, TLS, SSH tunnel, key tree, keys screen and safety (#30)
 - [ ] Redis: Sentinel and Cluster modes (#30)
 - [x] Cassandra: connection, tree, CQL editor with the table's keys, safety (#31)
+- [x] Cassandra: table editor, structure, diagram, import, CQL inserts, formatter and query
+  tracing (#154); no profiler or backup, which the server cannot support faithfully
 - [ ] Cassandra: try TLS against a real server, and the screens in the native window (#31)
 
 ## Phase 4 — AI access
