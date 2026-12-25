@@ -19,6 +19,7 @@ fn profile(read_only: bool) -> Profile {
         environment: Environment::Development,
         read_only,
         ssh: None,
+        mongo: None,
     }
 }
 

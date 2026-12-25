@@ -134,3 +134,16 @@ describe("worksWith", () => {
     expect(works).toBe(true);
   });
 });
+
+describe("worksWith", () => {
+  it("offers no import and export to an engine that stores documents", () => {
+    // Arrange
+    const mongo = engines.find((e) => e.id === "mongodb")!;
+
+    // Act
+    const works = worksWith(mongo, "transfer");
+
+    // Assert
+    expect(works).toBe(false);
+  });
+});

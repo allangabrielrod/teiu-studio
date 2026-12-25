@@ -110,6 +110,8 @@ fn same_destination(saved: &Profile, next: &Profile) -> bool {
     saved.host == next.host
         && saved.port == next.port
         && saved.user == next.user
+        // A password is not a connection string, nor the reverse.
+        && saved.uses_connection_string() == next.uses_connection_string()
         && tunnel(saved) == tunnel(next)
         && next.ssl >= saved.ssl
 }
@@ -284,6 +286,13 @@ pub async fn save_connection(
         id => Some(state.store.get(id)?),
     };
     keeps_engine(old.as_ref(), &profile)?;
+    let mut profile = profile;
+    // The list of connections shows the hosts; the string itself stays secret.
+    if profile.uses_connection_string()
+        && let Some(typed) = password.as_deref().filter(|p| !p.is_empty())
+    {
+        profile.host = drivers::mongo::hosts_of(typed)?;
+    }
     let typed = Secrets {
         password,
         passphrase,
@@ -1099,6 +1108,7 @@ mod tests {
             environment: Environment::Development,
             read_only: false,
             ssh: None,
+            mongo: None,
         };
         let session = PgSession::connect(profile, "teiu".into())
             .await
@@ -1214,6 +1224,7 @@ mod tests {
             ssl: drivers::SslMode::Prefer,
             read_only: false,
             ssh: None,
+            mongo: None,
         }
     }
 
@@ -1464,6 +1475,7 @@ mod tests {
                 environment: Environment::Development,
                 read_only: false,
                 ssh: None,
+                mongo: None,
             };
             let id = store.save(profile).unwrap().id;
             let state = AppState::new(store, History::new(dir.clone()), dir.join("known_hosts"));
@@ -1662,6 +1674,7 @@ mod destination_tests {
                 method: SshMethod::Key,
                 key_file: "~/.ssh/id_ed25519".into(),
             }),
+            mongo: None,
         }
     }
 

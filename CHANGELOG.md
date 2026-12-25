@@ -8,6 +8,9 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- MongoDB connections, by fields or a connection string, with TLS and SSH tunnel, an object
+  browser, and a documents screen with a JSON filter, tree, JSON and table views, and adding,
+  editing and deleting one document. Read-only and production connections cannot write.
 - SQL Server connections with SQL Server authentication, encryption options, named instances
   and SSH tunnel, an object browser, and a T-SQL editor with completion, `GO` batches, several
   result sets, cancel and query timeout; history, saved queries and CSV and JSON export.

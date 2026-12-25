@@ -4,7 +4,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 
 const error = { kind: "connection", message: "db error", detail: null, hint: "Check the database name.", line: null };
-vi.mock("../../ipc", () => ({ api: { testConnection: async () => Promise.reject(error) }, toDbError: (e: unknown) => e }));
+const testConnection = vi.fn(async (..._: unknown[]) => Promise.reject(error));
+vi.mock("../../ipc", () => ({ api: { testConnection }, toDbError: (e: unknown) => e }));
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -49,4 +50,26 @@ it("offers SQL Server authentication only", async () => {
   // Assert
   const offered = [...document.querySelectorAll<HTMLButtonElement>('[aria-label="Authentication"] button')];
   expect(offered.filter((b) => !b.disabled).map((b) => b.textContent)).toEqual(["SQL Server"]);
+});
+
+it("sends a MongoDB connection string as the secret, not in the profile", async () => {
+  // Arrange
+  const root = mount(document.body);
+  await act(async () => root.render(<ConnectionForm id={null} />));
+  await press("MongoDB");
+  const input = document.querySelector<HTMLInputElement>('input[placeholder="mongodb://"]')!;
+  const type = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+  await act(async () => {
+    type.call(input, "mongodb://app:s3cret@db.example.com");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  document.querySelector("form")!.reportValidity = () => true;
+  testConnection.mockClear();
+
+  // Act
+  await press("Test connection");
+
+  // Assert
+  const [profile, secret] = testConnection.mock.calls[0];
+  expect([JSON.stringify(profile).includes("s3cret"), secret]).toEqual([false, "mongodb://app:s3cret@db.example.com"]);
 });

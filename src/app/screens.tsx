@@ -18,6 +18,7 @@ const TransferScreen = lazy(async () => ({ default: (await import("../features/t
 const SavedScreen = lazy(async () => ({ default: (await import("../features/saved/SavedScreen")).SavedScreen }));
 const BackupScreen = lazy(async () => ({ default: (await import("../features/backup/BackupScreen")).BackupScreen }));
 const DiagramScreen = lazy(async () => ({ default: (await import("../features/diagram/DiagramScreen")).DiagramScreen }));
+const DocumentsScreen = lazy(async () => ({ default: (await import("../features/documents/DocumentsScreen")).DocumentsScreen }));
 const TableScreen = lazy(async () => ({ default: (await import("../features/table/TableScreen")).TableScreen }));
 
 /** Holds the place of a screen while it loads. */
@@ -51,7 +52,7 @@ function SqlWorkspace() {
     <>
       <ObjectTree />
       <Suspense fallback={loading}>
-        {screen.name !== "table" ? <Workspace /> : worksWith(engine, "table") ? <TableScreen table={screen.table} /> : <Unsupported />}
+        {screen.name !== "table" ? (engine.documents ? <DocumentsScreen /> : <Workspace />) : worksWith(engine, "table") ? <TableScreen table={screen.table} /> : <Unsupported />}
       </Suspense>
     </>
   );

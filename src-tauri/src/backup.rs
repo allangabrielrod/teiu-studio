@@ -326,6 +326,7 @@ fn connecting(
         environment: _,
         read_only: _,
         ssh,
+        mongo: _,
     } = profile;
     // PostgreSQL's tools must not send the password to another kind of server.
     if *engine != Engine::Postgres {

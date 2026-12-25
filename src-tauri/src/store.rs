@@ -151,6 +151,7 @@ mod tests {
             environment: Environment::Development,
             read_only: false,
             ssh: None,
+            mongo: None,
         }
     }
 

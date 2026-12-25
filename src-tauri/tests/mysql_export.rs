@@ -31,6 +31,7 @@ async fn connect() -> Arc<MySqlSession> {
         environment: Environment::Development,
         read_only: false,
         ssh: None,
+        mongo: None,
     };
     Arc::new(
         MySqlSession::connect(profile, "teiu".into())

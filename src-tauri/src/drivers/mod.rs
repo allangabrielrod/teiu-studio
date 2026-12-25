@@ -1,5 +1,7 @@
 //! Contract every database engine implements, and where an engine's driver is chosen.
 
+pub mod documents;
+pub mod mongo;
 pub mod mysql;
 mod mysql_diagram;
 mod mysql_edit;
@@ -69,6 +71,9 @@ pub async fn connect(
         Engine::SqlServer => Ok(Arc::new(
             sqlserver::SqlServerSession::connect_with(profile, password, ssh).await?,
         )),
+        Engine::MongoDb => Ok(Arc::new(
+            mongo::MongoSession::connect_with(profile, password, ssh).await?,
+        )),
         engine => Err(DbError::other("{0} is not supported yet").arg(engine.name())),
     }
 }
@@ -118,6 +123,17 @@ pub struct Ssh {
     pub key_file: String,
 }
 
+/// What only a MongoDB connection has.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Mongo {
+    /// Empty to connect to the one host alone.
+    pub replica_set: String,
+    /// The secret in the password store is a whole connection string, which
+    /// then says where and how to connect instead of the other fields.
+    pub connection_string: bool,
+}
+
 /// A saved connection. The password is never part of it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -136,12 +152,19 @@ pub struct Profile {
     pub read_only: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ssh: Option<Ssh>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mongo: Option<Mongo>,
 }
 
 impl Profile {
     /// Production and read-only connections open without write access.
     pub fn opens_read_only(&self) -> bool {
         self.read_only || self.environment == Environment::Production
+    }
+
+    /// Whether the stored password is a whole connection string.
+    pub fn uses_connection_string(&self) -> bool {
+        self.mongo.as_ref().is_some_and(|m| m.connection_string)
     }
 }
 
@@ -487,6 +510,10 @@ pub type RowSink<'a> = &'a mut (dyn FnMut(ReadItem) -> Result<()> + Send);
 pub trait Session: Send + Sync {
     /// The engine it talks to, which decides how scripts are read.
     fn engine(&self) -> Engine;
+    /// The document operations of an engine that stores documents, not tables.
+    fn documents(&self) -> Option<&dyn documents::DocumentStore> {
+        None
+    }
     async fn children(&self, node: &NodeRef) -> Result<Vec<Node>>;
     /// Runs a script, sending at most `limit` rows of each result set.
     async fn execute(&self, sql: &str, limit: usize, sink: EventSink<'_>) -> Result<()>;

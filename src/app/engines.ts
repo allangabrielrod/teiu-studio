@@ -20,6 +20,8 @@ export interface EngineInfo {
   allTools: boolean;
   /** The screens not every engine has that work with this one. */
   screens?: string[];
+  /** It stores documents: its workspace is the documents screen, not the SQL editor. */
+  documents?: boolean;
 }
 
 const sslModes = (strictest: string): [SslMode, string][] => [["off", "Off"], ["prefer", "Prefer"], ["require", "Require"], ["verify-full", strictest]];
@@ -32,7 +34,7 @@ export const engines: EngineInfo[] = [
   { id: "mysql", name: "MySQL", badge: "MY", port: 3306, database: "", sslModes: sslModes("Verify identity"), supported: true, allTools: false, screens: ["table", "structure", "diagram", "format", "import", "profiler", "plan", "backup"] },
   { id: "sqlserver", name: "SQL Server", badge: "MS", port: 1433, database: "master", sslModes: encryption, ssl: "require", supported: true, allTools: false },
   { id: "oracle", name: "Oracle", badge: "OR", port: 1521, database: "ORCL", sslModes: onOff, supported: false, allTools: false },
-  { id: "mongodb", name: "MongoDB", badge: "MG", port: 27017, database: "admin", sslModes: onOff, supported: false, allTools: false },
+  { id: "mongodb", name: "MongoDB", badge: "MG", port: 27017, database: "admin", sslModes: onOff, supported: true, allTools: false, documents: true },
   { id: "redis", name: "Redis", badge: "RD", port: 6379, database: "0", sslModes: onOff, supported: false, allTools: false },
   { id: "cassandra", name: "Cassandra", badge: "CS", port: 9042, database: "", sslModes: onOff, supported: false, allTools: false },
 ];
@@ -45,7 +47,8 @@ const limitedScreens = ["plan", "profiler", "diagram", "backup", "table", "struc
 
 /** Whether a screen can be used on a connection of this engine. */
 export const worksWith = (engine: EngineInfo, screen: string) =>
-  engine.allTools || !limitedScreens.includes(screen) || !!engine.screens?.includes(screen);
+  // Export and import are of tables.
+  engine.documents && screen === "transfer" ? false : engine.allTools || !limitedScreens.includes(screen) || !!engine.screens?.includes(screen);
 
 /** A new connection moved to `engine`: what was left at the old engine's defaults follows. */
 export function switchEngine(profile: Profile, port: string, engine: EngineInfo): { profile: Profile; port: string } {

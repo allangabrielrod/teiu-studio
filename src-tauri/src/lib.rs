@@ -2,6 +2,7 @@ mod app_icon;
 pub mod backup;
 mod backup_commands;
 mod commands;
+mod document_commands;
 pub mod drivers;
 pub mod export;
 pub mod guard;
@@ -11,6 +12,7 @@ mod json_file;
 mod mysql_script;
 mod redact;
 mod saved;
+mod socks;
 pub mod ssh;
 mod store;
 mod tsql;
@@ -57,6 +59,10 @@ pub fn run() {
             commands::disconnect,
             commands::disconnect_if_idle,
             commands::tree_children,
+            document_commands::find_documents,
+            document_commands::insert_document,
+            document_commands::replace_document,
+            document_commands::delete_document,
             commands::completion,
             commands::run_query,
             commands::explain_query,

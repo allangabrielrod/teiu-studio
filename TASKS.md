@@ -90,7 +90,9 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [ ] SQL Server: formatter, query planner and profiler (#27)
 - [ ] SQL Server: Windows and Microsoft Entra ID authentication (#27)
 - [ ] Oracle (check the state of the Rust drivers first)
-- [ ] MongoDB, Redis, Cassandra
+- [x] MongoDB: connection, object browser, documents screen, safety (#29)
+- [ ] MongoDB: import and export, sorting and projection, private certificate authorities (#29)
+- [ ] Redis, Cassandra
 
 ## Phase 4 — AI access
 

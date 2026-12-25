@@ -23,6 +23,7 @@ fn profile(environment: Environment) -> Profile {
         ssl: SslMode::Prefer,
         read_only: false,
         ssh: None,
+        mongo: None,
     }
 }
 

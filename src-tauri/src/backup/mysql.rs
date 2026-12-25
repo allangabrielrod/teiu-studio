@@ -297,6 +297,7 @@ pub(super) fn connecting(
         environment: _,
         read_only: _,
         ssh,
+        mongo: _,
     } = profile;
     if *engine != Engine::Mysql {
         return Err(DbError::other("This is not available for {0} yet").arg(engine.name()));
