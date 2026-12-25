@@ -4,6 +4,7 @@ import { useActive, useApp, useT, type Explain } from "../../app/store";
 import { ConfirmDialog } from "../results/ConfirmDialog";
 import { Failure, Running, Waiting } from "../results/ResultsPanel";
 import { isMysqlPlan, parseMysqlPlan } from "./mysqlPlan";
+import { isOraclePlan, parseOraclePlan } from "./oraclePlan";
 import { parsePlan, suggestIndex, type Plan } from "./plan";
 import { isSqlServerPlan, parseSqlServerPlan } from "./sqlserverPlan";
 
@@ -12,10 +13,23 @@ const reasons = {
   write: "MySQL measures only statements that read. This plan is estimated, and the statement was not run.",
   refused: "The statement writes while it runs, so it was not measured. This plan is estimated, and nothing was kept.",
 };
+const oracleReasons = {
+  write: "Oracle measures only queries here. This plan is estimated, and the statement was not run.",
+  refused: "The query may run code that writes, so it was not measured. This plan is estimated, and the query was not run.",
+  privilege: "Your user cannot read V$SESSION and V$SQL_PLAN_STATISTICS_ALL, so the plan was not measured. This plan is estimated, and the query was not run.",
+};
+
+/** Why a plan is estimated, in the words of the engine. */
+const reasonOf = (engine: string, estimated: NonNullable<Plan["estimated"]>) => {
+  if (engine === "oracle") return oracleReasons[estimated];
+  // Only Oracle asks for a privilege to measure.
+  return engine === "sqlserver" ? sqlServerReason : reasons[estimated as keyof typeof reasons];
+};
 
 const confirmNotes: Partial<Record<string, string>> = {
   mysql: "MySQL only estimates the plan of a statement that writes: it is not run.",
   sqlserver: "SQL Server only estimates the plan of a statement that writes: it is not run.",
+  oracle: "Oracle only estimates the plan of a statement that writes: it is not run.",
 };
 
 export function PlanScreen() {
@@ -28,7 +42,7 @@ export function PlanScreen() {
   const sql = selection || tab.sql;
   // A plan of another query or connection is not this query's plan.
   const plan = stored && stored.connectionId === active?.id && stored.sql === sql ? stored : undefined;
-  const parsed = useMemo(() => (plan?.status !== "done" ? null : isMysqlPlan(plan.plan) ? parseMysqlPlan(plan.plan, t) : isSqlServerPlan(plan.plan) ? parseSqlServerPlan(plan.plan, t) : parsePlan(plan.plan, t)), [plan, language]);
+  const parsed = useMemo(() => (plan?.status !== "done" ? null : isMysqlPlan(plan.plan) ? parseMysqlPlan(plan.plan, t) : isSqlServerPlan(plan.plan) ? parseSqlServerPlan(plan.plan, t) : isOraclePlan(plan.plan) ? parseOraclePlan(plan.plan, t) : parsePlan(plan.plan, t)), [plan, language]);
   const engine = engineOf(active).id;
   const isConnected = !!(active && connected[active.id]);
 
@@ -40,10 +54,10 @@ export function PlanScreen() {
           {parsed && <span className="chip sp">{parsed.estimated ? t("Estimated plan") : t("{0} ms total", parsed.totalMs.toFixed(1))}</span>}
           <button className={`btn ${parsed ? "" : "sp"}`} onClick={() => show({ name: "workspace" })}>{t("Back to query")}</button>
           <button className="btn pri" disabled={!isConnected || !sql.trim() || plan?.status === "running"} onClick={() => void explain(sql)}>
-            {t(engine === "sqlserver" ? "Show execution plan" : "Run EXPLAIN ANALYZE")}
+            {t(engine === "sqlserver" || engine === "oracle" ? "Show execution plan" : "Run EXPLAIN ANALYZE")}
           </button>
         </div>
-        {parsed?.estimated && <div className="mu" style={{ padding: "0 12px 10px" }}>{t(engine === "sqlserver" ? sqlServerReason : reasons[parsed.estimated])}</div>}
+        {parsed?.estimated && <div className="mu" style={{ padding: "0 12px 10px" }}>{t(reasonOf(engine, parsed.estimated))}</div>}
       </section>
       {parsed ? (
         <Steps key={plan!.seq} plan={parsed} />

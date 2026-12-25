@@ -48,7 +48,7 @@ export interface Plan {
   totalMs: number;
   steps: Step[];
   /** Why the plan was estimated instead of measured; unset for a measured one. */
-  estimated?: "write" | "refused";
+  estimated?: "write" | "refused" | "privilege";
 }
 
 const notes: Record<string, string> = {

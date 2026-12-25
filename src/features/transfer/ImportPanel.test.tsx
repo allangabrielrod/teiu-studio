@@ -53,6 +53,18 @@ describe("ImportPanel", () => {
     host.remove();
   });
 
+  it("warns that Oracle keeps what ran before DDL", async () => {
+    // Arrange
+    connectTo({ ...connection, engine: "oracle" });
+    await render();
+
+    // Act
+    await dropFile(script);
+
+    // Assert
+    expect(host.textContent).toContain("Oracle commits before and after CREATE, ALTER, DROP and TRUNCATE");
+  });
+
   it("shows the name of a dropped file", async () => {
     // Arrange
     await render();

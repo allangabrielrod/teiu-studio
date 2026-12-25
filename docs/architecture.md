@@ -320,6 +320,11 @@ and, to cancel or at the query timeout, adds Oracle Net's interrupt marker. It a
 the SSH tunnel. It cannot do either inside TLS, so a `tcps` connection is the driver's own and
 only has the driver's time limit.
 
+`oracle_import.rs` runs a file in one transaction and reads the transaction's id after each
+statement to tell whether the file committed. `oracle_plan.rs` uses `EXPLAIN PLAN` and runs
+only a query, on a read-only session, to measure it. `oracle_profile.rs` reads `V$SQLAREA` on
+the catalog connection. `oracle_stop.rs` interrupts the work of the first two.
+
 `oraclesql.rs` lexes scripts for the driver, `guard.rs` and `redact.rs`. Read-only is
 described in [SPEC.md](../SPEC.md#safety); a change there needs a way out added to the tests in
 `oraclesql/tests.rs` and `tests/oracle.rs`. The profile's `oracle` field holds what only Oracle
