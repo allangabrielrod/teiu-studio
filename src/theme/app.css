@@ -91,11 +91,27 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 /* Table editor */
 .data table { user-select: text; -webkit-user-select: text; }
 .data td[tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* Cell selection, as in the design. Cells are selected as a block, not as text. */
+[data-cell] { cursor: cell; user-select: none; -webkit-user-select: none; scroll-margin-top: 32px; }
+[role="columnheader"][tabindex], .data th[tabindex] { cursor: pointer; user-select: none; -webkit-user-select: none; }
+.data.grid:focus, .grid[role="grid"]:focus { outline: none; }
+.data.grid:focus-visible, .grid[role="grid"]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.grid-cell.sel:not([role="columnheader"]), .data td.sel { background: color-mix(in srgb, var(--accent) 20%, transparent); }
+.grid-cell.sel-cur, .data td.sel-cur { outline: 2px solid var(--accent); outline-offset: -2px; }
+.grid-cell.sel[role="columnheader"], .data th.sel { color: var(--accent); }
 .cell-input { height: 24px; min-width: 120px; padding: 0 6px; }
 .row-act { margin-left: 6px; padding: 0 6px; border: 0; border-radius: 4px; background: transparent; color: var(--muted); font: 12px Arimo, Arial, sans-serif; }
 .row-act:hover, .row-act:focus-visible { color: var(--text); background: var(--surface-2); }
 .note-line { flex: none; padding: var(--space-8) var(--space-12); border-top: 1px solid var(--border); }
 .review { flex: none; max-height: 50%; overflow: auto; border-top: 2px solid var(--accent); }
+/* Review changes covers the table editor. */
+.panel:has(> .gd) { position: relative; }
+.gd { user-select: text; -webkit-user-select: text; }
+.gd > .note-line { max-height: 30%; overflow: auto; }
+.gfile > .ghead { height: auto; min-height: 36px; }
+.ghead > .mono { min-width: 0; overflow-wrap: anywhere; text-align: left; }
+.ghead > :not(.mono) { flex: none; }
+.gtx > .chip { margin-left: var(--space-8); height: 16px; user-select: none; }
 .spin.small { width: 12px; height: 12px; border-width: 2px; }
 /* Saved queries */
 .folders { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 1px; }

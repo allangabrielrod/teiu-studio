@@ -380,6 +380,7 @@ The History tab lists what was run on the current connection, as in [History](#h
 - A virtualized grid; `NULL` is distinct from empty text.
 - Each result keeps as many rows as the row limit in Settings says, at most 1,000; the rest is
   read and discarded, and the cut is announced. The SQL is never changed.
+- Cells are selected and copied as in [Select and copy](#select-and-copy).
 
 | State | What the user sees |
 |---|---|
@@ -394,6 +395,40 @@ The History tab lists what was run on the current connection, as in [History](#h
 
 The design says "Nothing was changed" after a cancel. That is only true for a single
 statement outside a transaction: earlier statements of a script may already be committed.
+
+### Select and copy
+
+**Done** in the results grid and in the table editor's data, not yet tried in the native
+window.
+
+- A click selects a cell and a drag selects a block. Shift+click extends the block,
+  `⌘/Ctrl` click adds to the selection, and a click outside the grid or Esc clears it.
+- A click on a column header selects the column, with the same Shift and `⌘/Ctrl`. A click
+  on the **change** column selects the row.
+- Arrows move, Shift+arrows extend, `⌘/Ctrl A` selects all, Shift+Space selects the row and
+  `⌘/Ctrl Space` the column.
+- A bar shows how many cells are selected, with **Copy**. The context menu has **Copy**,
+  **Copy with headers**, **Copy as CSV**, **Copy as JSON**, **Select row** and **Select
+  column**.
+- What is copied comes from the loaded data, rows off screen included, in the order of the
+  grid. Sorting, filtering, reloading or running again drops the selection.
+- **Copy** and `⌘/Ctrl C` write tab-separated text for a spreadsheet. A single cell is its
+  value as it is. In a block, a value with a tab or a line break, or starting with `"`, is
+  quoted and stays whole (the design turns tabs and line breaks into spaces, which changes
+  the value).
+- `NULL` is an empty field and empty text is `""`, in tab-separated text and in CSV, as in the
+  [CSV export](#import-and-export-transfer). In JSON they are `null` and `""`, and the text
+  "NULL" stays a string.
+- CSV values that a spreadsheet would run as a formula get a leading `'`, as the export does
+  by default. **Copy** and **Copy with headers** keep every value as it is, so a spreadsheet
+  may read one that starts with `=` as a formula.
+- Where a selection made with `⌘/Ctrl` leaves holes in the rows and columns it spans, they
+  are empty fields, and are left out of JSON.
+- The **change** column is never selected or copied. A pending edit is copied as the new
+  value, a row pending deletion as it was loaded, and a column of a new row left to the
+  server's default as an empty field, left out of JSON.
+- A value that arrived cut at 10,000 characters is copied as received, ending in `…`, and the
+  bar says how many were.
 
 ## MySQL
 
@@ -854,7 +889,20 @@ current database. When the server does not have it, the screen says so and how t
 ### Table editor and structure (`Table`, `Structure`)
 
 - **Data** (**Done**): a filter, **Add row**, and edits marked as new, edited (showing the old
-  value) or deleted. **Review changes** shows the exact SQL in one transaction before **Apply**.
+  value) or deleted. **Review changes** (`DiffReview`, `DiffSplit`) shows the changes before **Apply**.
+  - The review covers the table until **Keep editing**. **Diff**, shown first, has one
+    collapsible block per changed row, new, modified or deleted, with its lines added and
+    removed and the totals in the header, **Unified** or **Side by side**. Long lines wrap.
+  - **SQL** shows exactly the statements **Apply** runs, in one transaction.
+  - Each column is a `column: value` line, text in quotes so it is not mistaken for `NULL` or a
+    number. Text of several lines, and `json` and `jsonb` objects and arrays, are written line
+    by line; a JSON value is indented without rewriting its numbers. Unchanged lines away from
+    a change are folded, and characters that cannot be seen are written as `⟨U+000D⟩`.
+  - Binary values are the hexadecimal the table shows, without quotes. A value that arrived cut
+    is marked **value cut**: it cannot be edited, and a deleted row shows only the part loaded.
+  - Differences from the design: a new row lists only the columns typed, since the server
+    gives the others; it is **new row** in the header until its key is typed; a production
+    connection keeps the **Enable writing** bar in the review.
   - A table is opened by clicking it in the tree, switching to its database first.
   - The filter is a `WHERE` condition, run as one statement in a read-only transaction. At most
     1,000 rows are shown, sorted by primary key.

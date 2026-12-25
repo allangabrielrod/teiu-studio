@@ -8,6 +8,8 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- Cells of query results and of the table editor can be selected with the mouse or the
+  keyboard and copied as tab-separated text, with column names, as CSV or as JSON (#178).
 - PostgreSQL: tables, views, materialized views, functions, sequences and types open in tabs,
   with their data, columns, indexes and definition.
 - PostgreSQL: a menu on each object, with **New query**, **Copy name** and **Drop…**, which
@@ -16,6 +18,9 @@ All notable changes are listed here. The format follows
 
 ### Changed
 
+- **Review changes** shows a diff by row, unified or side by side, with long lines wrapped and
+  each row collapsible. The statements that **Apply** runs are in a **SQL** tab, and the review
+  covers the table while it is open (#109).
 - PostgreSQL: clicking a table in the tree opens its tab. The table editor is one click away,
   in **Edit data**.
 

@@ -1,5 +1,9 @@
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useDatabaseName, useActive, useApp, useT } from "../../app/store";
 import { engineOf } from "../../app/engines";
+import { diffRows } from "./diff";
+import { DiffView, type DiffLayout } from "./DiffView";
+import { TableBanner } from "./TableBanner";
 import { tableKey, useTables, type OpenTable } from "./store";
 import { errorDetail, errorMessage } from "../../app/errors";
 
@@ -23,8 +27,23 @@ export function ReviewPanel({ table }: { table: OpenTable }) {
   const active = useActive();
   const database = useDatabaseName();
   const writable = useApp((s) => !!s.writable[table.connectionId]);
-  const { review, applying, applyError } = useTables((s) => s.tables[tableKey(table)])!;
+  const { review, applying, applyError, data, changed, added } = useTables((s) => s.tables[tableKey(table)])!;
   const { closeReview, apply } = useTables();
+  const [tab, setTab] = useState<"diff" | "sql">("diff");
+  const [layout, setLayout] = useState<DiffLayout>("unified");
+  const dialog = useRef<HTMLElement>(null);
+  const keep = useRef<HTMLButtonElement>(null);
+  // An edit closes the review, so these are the edits its statements were written from.
+  const files = useMemo(() => (data ? diffRows(data, { changed, added }) : []), [data, changed, added]);
+
+  // The review covers the table: what is under it must not take the keyboard.
+  useEffect(() => {
+    const covered = [...(dialog.current?.parentElement?.children ?? [])].filter((node) => node !== dialog.current);
+    covered.forEach((node) => node.setAttribute("inert", ""));
+    keep.current?.focus();
+    return () => covered.forEach((node) => node.removeAttribute("inert"));
+  }, []);
+
   if (!review || !active) return null;
 
   const blocked = active.readOnly || (active.environment === "production" && !writable);
@@ -33,20 +52,29 @@ export function ReviewPanel({ table }: { table: OpenTable }) {
   // Oracle starts a transaction on its own, and its `BEGIN` opens a PL/SQL block.
   const begin = engine === "oracle" ? [] : [engine === "sqlserver" ? "BEGIN TRANSACTION;" : "BEGIN;"];
   const lines = cassandra ? review.statements : [...begin, ...review.statements, "COMMIT;"];
-  // A value may span lines, so the numbers follow the text and not the statements.
-  const count = lines.join("\n").split("\n").length;
+  const total = (side: "plus" | "minus") => files.reduce((sum, file) => sum + file[side], 0);
+  const tabButton = (id: typeof tab, label: string) => (
+    <button className={`tab ${tab === id ? "on" : ""}`} aria-pressed={tab === id} onClick={() => setTab(id)}>{label}</button>
+  );
+  const layoutButton = (id: DiffLayout, label: string) => (
+    <button className={layout === id ? "on" : ""} aria-pressed={layout === id} onClick={() => setLayout(id)}>{label}</button>
+  );
 
   return (
-    <div className="review">
+    <section className="gd" aria-label={t("Review changes")} ref={dialog}>
       <div className="bar wrap">
         <b>{t("Review changes")}</b>
-        {blocked && <span className="mu">{t("Read-only until you enable writing.")}</span>}
-        <button className="btn sp" disabled={applying} onClick={() => closeReview(table)}>{t("Keep editing")}</button>
+        <span className="mu">{files.length === 1 ? t("1 changed row") : t("{0} changed rows", files.length)}</span>
+        <span className="gplus mono">+{total("plus")}</span>
+        <span className="gminus mono">−{total("minus")}</span>
+        {active.readOnly && <span className="mu">{t("Read-only until you enable writing.")}</span>}
+        <button ref={keep} className="btn sp" disabled={applying} onClick={() => closeReview(table)}>{t("Keep editing")}</button>
         <button className="btn pri" disabled={applying || blocked} onClick={() => void apply(table)}>
           {applying && <span className="spin small" />}
           {t("Apply to {0}", database)}
         </button>
       </div>
+      {!active.readOnly && <TableBanner connectionId={table.connectionId} />}
       {cassandra && <div className="note-line mu">{t("Cassandra has no transaction: the statements run one at a time, and those before one that fails stay applied. A changed value no longer expires with the rest of its row.")}</div>}
       {applyError && (
         <div className="note-line">
@@ -59,14 +87,27 @@ export function ReviewPanel({ table }: { table: OpenTable }) {
           </div>
         </div>
       )}
-      <div className="code">
-        <div className="ln">{Array.from({ length: count }, (_, i) => i + 1).join("\n")}</div>
-        <pre>
-          {lines.map((sql, i) => (
-            <div key={i}><Statement sql={sql} /></div>
-          ))}
-        </pre>
+      <div className="bar tabbar">
+        {tabButton("diff", t("Diff"))}
+        {tabButton("sql", "SQL")}
+        {tab === "diff" && (
+          <span className="gseg sp">
+            {layoutButton("unified", t("Unified"))}
+            {layoutButton("split", t("Side by side"))}
+          </span>
+        )}
       </div>
-    </div>
+      {tab === "diff" ? (
+        <DiffView table={table.name} files={files} layout={layout} />
+      ) : (
+        <div className="gbody">
+          <div className="gsql mono">
+            {lines.map((sql, i) => (
+              <div key={i} className="sl"><span><Statement sql={sql} /></span></div>
+            ))}
+          </div>
+        </div>
+      )}
+    </section>
   );
 }
