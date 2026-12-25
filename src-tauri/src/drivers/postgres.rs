@@ -22,6 +22,7 @@ use tokio_postgres::tls::MakeTlsConnect;
 use tokio_postgres::{CancelToken, Client, Config, SimpleQueryMessage};
 use tokio_postgres_rustls::MakeRustlsConnect;
 
+use super::roles::RoleStore;
 use super::{
     Change, Column, ColumnDefinition, ColumnType, ColumnValue, DbError, DumpTable, ErrorKind,
     EventSink, Index, Node, NodeRef, Profile, QueryEvent, ReadItem, Result, RowSink, SchemaDiagram,
@@ -29,7 +30,8 @@ use super::{
     TableData, TableRef, TableStructure,
 };
 use super::{
-    postgres_diagram, postgres_edit, postgres_objects, postgres_profile, postgres_structure,
+    postgres_diagram, postgres_edit, postgres_objects, postgres_profile, postgres_roles,
+    postgres_structure,
 };
 use crate::import::{self, ImportData, Imported};
 use crate::ssh::{Forward, SshAccess, Tunnel};
@@ -222,6 +224,8 @@ pub struct PgSession {
     cancel_asked: AtomicBool,
     /// One catalog session per database, so browsing never waits on the editor.
     meta: Mutex<HashMap<String, Arc<Client>>>,
+    /// The reviewed changes to users and groups, waiting to be applied.
+    pub(super) role_plan: std::sync::Mutex<Option<postgres_roles::Plan>>,
 }
 
 impl PgSession {
@@ -268,10 +272,11 @@ impl PgSession {
             timeout: Default::default(),
             cancel_asked: Default::default(),
             meta: Default::default(),
+            role_plan: Default::default(),
         })
     }
 
-    async fn meta(&self, database: Option<&str>) -> Result<Arc<Client>> {
+    pub(super) async fn meta(&self, database: Option<&str>) -> Result<Arc<Client>> {
         let database = database.unwrap_or(&self.profile.database);
         let mut clients = self.meta.lock().await;
         if let Some(client) = clients.get(database).filter(|c| !c.is_closed()) {
@@ -286,6 +291,11 @@ impl PgSession {
     async fn open_session(&self, database: &str) -> Result<Client> {
         let tunnel = self.tunnel.as_ref();
         open(&self.profile, &self.password, database, &self.tls, tunnel).await
+    }
+
+    /// Another session on the database this one is on.
+    pub(super) async fn open_current(&self) -> Result<Client> {
+        self.open_session(&self.profile.database).await
     }
 
     /// Asks the server to stop what the session behind `token` is running. The
@@ -320,7 +330,7 @@ impl PgSession {
     }
 
     /// Refuses to write unless the profile allows it and writing was enabled.
-    fn check_writable(&self) -> Result<()> {
+    pub(super) fn check_writable(&self) -> Result<()> {
         if !self.writable.load(Ordering::SeqCst) {
             return Err(DbError::new(
                 ErrorKind::ReadOnly,
@@ -823,6 +833,10 @@ const IN_TABLE: &str = "(SELECT c.oid FROM pg_class c JOIN pg_namespace n ON n.o
 impl Session for PgSession {
     fn engine(&self) -> Engine {
         Engine::Postgres
+    }
+
+    fn roles(&self) -> Option<&dyn RoleStore> {
+        Some(self)
     }
 
     async fn children(&self, at: &NodeRef) -> Result<Vec<Node>> {

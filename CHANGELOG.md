@@ -11,6 +11,10 @@ All notable changes are listed here. The format follows
 - The server's version is read on connect and shown in the status bar. A version older than the
   oldest supported one, or MariaDB, gets a warning, and what the server cannot do is disabled,
   saying which version it needs (#194).
+- PostgreSQL: a **Users and permissions** screen, opened from **Login/Group roles**, to create,
+  change and delete users and groups, their memberships and table privileges. Changes are
+  reviewed as a diff and SQL and applied in one transaction; passwords are sent as
+  SCRAM-SHA-256 verifiers and never stored (#137, #138, #139, #140).
 - PostgreSQL: an **SQL dump** tab in Backup and restore writes tables to a `.sql` script, with a
   preview and options for data format, `DROP`, `CREATE DATABASE`, owners and gzip. **Export
   SQL** of a table opens it (#105).
@@ -28,8 +32,17 @@ All notable changes are listed here. The format follows
 - A **Filter objects** field above the object tree.
 - In the table editor, `json` and `jsonb` values open in a side panel to view and edit them as a
   tree or as text, with validation. Numbers keep every digit (#108).
+- macOS: the disk image opens a window that shows to drag Teiú Studio to Applications (#101).
+- Linux: the first run asks whether Teiú Studio opens `.sql` files and, for the AppImage, shows
+  in "Open with" and in the applications menu. **Settings › System integration** changes it
+  later (#102).
 - Open `.sql` files in editor tabs: from **Open file…**, by dropping them on the window, or
   from the system with the file association. Nothing runs until you press Run.
+- Windows installer: the app's branding in English, Portuguese (Brazil), Spanish and Chinese,
+  a choice between installing for you or for everyone, and options to open `.sql` files, add
+  **Open with Teiú Studio** to their right-click menu and create the shortcuts (#93 to #99).
+- Windows uninstaller: **Also delete app data**, unchecked, removes connections, saved
+  queries, history, settings and saved passwords, and keeps backups and `.sql` files (#100).
 - Every editor tab can be closed. With none open you get **New query**, **Open file…** and your
   recent files.
 - SQL Server: the tree has a **SQL Server Agent jobs** folder with the names of the jobs, and

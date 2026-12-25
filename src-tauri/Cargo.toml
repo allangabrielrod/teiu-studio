@@ -26,6 +26,8 @@ serde_json = { version = "1", features = ["raw_value"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util"] }
 tokio-postgres = { version = "0.7.19", features = ["with-serde_json-1"] }
 futures-util = "0.3.34"
+# Writes the SCRAM verifier of a new password, so it never leaves as plain text.
+postgres-protocol = "0.6.13"
 thiserror = "2.0.21"
 sqlparser = { version = "0.64.0", features = ["visitor"] }
 rustls = "0.23.49"

@@ -245,3 +245,41 @@ a.item.on:hover{background:var(--selected)}
 .jdrawer button.tab{border:0;border-bottom:2px solid transparent;border-radius:0;background:transparent;font:inherit;color:var(--muted);cursor:pointer}
 .jdrawer button.tab.on{border-bottom-color:var(--accent);color:var(--text);font-weight:700}
 .jdrawer button:disabled{opacity:.4;cursor:default}
+
+/* Users and permissions screens */
+.ubody{flex:1;min-height:0;display:flex}
+.ulist{width:232px;flex:none;border-right:1px solid var(--border);padding:8px;display:flex;flex-direction:column;gap:2px;overflow:auto}
+.ulist>input,.ufields input,.ulab input,.ulab select{height:32px;padding:0 10px;border:1px solid var(--border-strong);border-radius:6px;background:var(--bg);color:var(--text);font:13px 'Fira Code',monospace;min-width:0}
+.ucap{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);padding:10px 6px 4px}
+.urow{display:flex;align-items:center;gap:8px;height:32px;flex:none;padding:0 8px;border:0;border-radius:6px;background:transparent;color:var(--text);font:inherit;cursor:pointer;text-align:left}
+.urow .chip{margin-left:auto;height:18px;padding:0 7px}.urow.on{background:var(--selected);color:var(--on-selected)}.urow.on .chip{border-color:currentColor;color:inherit}
+.udet{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0}
+.gd button.tab,.udet button.tab{border:0;border-bottom:2px solid transparent;border-radius:0;background:transparent;font:inherit;color:var(--muted);padding:6px 10px;height:32px;cursor:pointer}
+.udet button.tab.on,.gd button.tab.on{border-bottom-color:var(--accent);color:var(--text);font-weight:700}
+.upane{flex:1;min-height:0;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:8px}
+.uopt{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;flex:none}
+.uopt span{display:flex;flex-direction:column}.uopt small,.ufields small{color:var(--muted);font-size:12px}.uopt code{margin-left:auto;color:var(--muted);font:12px 'Fira Code',monospace}
+.ubody input[type=checkbox],.veil input[type=checkbox]{width:16px;height:16px;accent-color:var(--accent);flex:none}
+.ufields{display:flex;gap:16px;align-items:flex-start;margin-top:4px}.ufields label{display:flex;flex-direction:column;gap:4px;width:250px}
+.ubtns{display:flex;gap:8px;padding-top:23px}
+.upriv{width:100%;border-collapse:collapse}.upriv th,.upriv td{text-align:center;padding:6px 8px;border-bottom:1px solid var(--border)}.upriv th:first-child,.upriv td:first-child{text-align:left}
+.upriv label{display:flex;flex-direction:column;align-items:center;gap:2px;min-height:34px;justify-content:center}.upriv small{font-size:10px;color:var(--muted)}
+.upriv td.ch{background:color-mix(in srgb,var(--accent) 16%,transparent)}
+.ucol{border:0;background:transparent;color:inherit;font:inherit;text-transform:uppercase;cursor:pointer}
+.ulab{display:flex;flex-direction:column;gap:4px}.urowf{display:flex;gap:8px;align-items:center}.urowf input[type=text],.urowf input[type=password]{flex:1}
+.ulist{padding:8px 12px 12px;width:240px}
+.udet>.bar:first-child{padding:8px 10px 8px 16px}
+.udet>.tabbar{padding:0 6px}
+.upane{padding:16px;gap:8px}
+.upane>.mu{margin-bottom:4px}
+.upane>.uopt,.upane>.ufields,.upane>.upriv,.upane>.mu{width:100%;max-width:680px;box-sizing:border-box}
+.uopt{padding:10px 14px;gap:12px;min-height:54px;box-sizing:border-box}
+.uopt span{gap:2px}
+.ufields{gap:16px;margin-top:8px}.ufields label{flex:1;width:auto;min-width:0;gap:6px}
+.ufields>.ubtns{padding-top:23px;flex:1;align-items:flex-start}
+.upriv{flex:none}.upriv th,.upriv td{padding:4px 8px}
+.upriv th{height:32px}.upriv th:first-child,.upriv td:first-child{width:28%;padding-left:12px}
+.upriv label{position:relative;display:flex;align-items:center;justify-content:center;height:44px;min-height:0;gap:0}
+.upriv small{position:absolute;left:0;right:0;bottom:0;line-height:11px}
+.ulab{gap:6px}.dbox .gsql{padding:8px 0}
+.dbox>.urowf:last-child{margin-top:4px}

@@ -108,6 +108,12 @@ const notShown = new Set([
   '{ "field": 1 }',
   // Shortcut keys.
   "Shift F",
+  // Section names of the freedesktop.org mimeapps.list.
+  "Default Applications",
+  "Added Associations",
+  "Removed Associations",
+  // A product's name.
+  "Azure SQL",
 ]);
 
 const translated = (key: string) => [ptBR, es, zhCN].every((catalog: Record<string, string>) => key in catalog) || key in extra;
@@ -135,7 +141,7 @@ function interfaceTexts([path, source]: [string, string]): string[] {
     if (ts.isJsxAttribute(node) && spoken.has(node.name.getText()) && node.initializer) {
       const value = ts.isJsxExpression(node.initializer) ? node.initializer.expression : node.initializer;
       // A template that is not passed to `t()` puts its English words on screen as they are.
-      if (value && ts.isStringLiteralLike(value)) texts.push(value.text);
+      if (value && ts.isStringLiteralLike(value) && value.text) texts.push(value.text);
       if (value && ts.isTemplateExpression(value) && /[A-Za-z]{2}/.test(value.head.text)) texts.push(value.getText());
     }
     ts.forEachChild(node, visit);

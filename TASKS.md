@@ -81,6 +81,10 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [ ] Export SQL of views, functions and the other objects
 - [ ] Try the object tabs in the native window
 - [x] PostgreSQL: SQL dump tab in Backup and restore (#105)
+- [x] PostgreSQL: users, groups, table privileges, review and apply (#137, #138, #139, #140)
+- [ ] Try the users and permissions screens in the native window, and as a role with
+  `CREATEROLE` that is not a superuser
+- [ ] Users and permissions for MySQL, SQL Server and Oracle (#141)
 - [x] Download `pg_dump`/`pg_restore` and `mysqldump`/`mysql` when missing (#136)
 - [x] No file open: close every tab, New query, Open file and recent files (#107)
 - [x] Open `.sql` files from the system and by drag and drop (#92)
@@ -88,6 +92,20 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [ ] Try the highlighting in the native window, in each theme (#188)
 - [ ] Try `.sql` files on the built installers: double-click and Open with on each system, the
   drop overlay in the native window, and the second launch on Windows and Linux (#92)
+- [x] macOS disk image window (#101)
+- [ ] Look at the disk image window in Finder, in light and dark mode, and at the one built by
+  a release rehearsal (#101)
+- [x] Linux first run system integration screen and its Settings section (#102)
+- [ ] Try the system integration on Linux, with the AppImage, `.deb` and `.rpm` (#102)
+
+## Windows installer
+
+- [x] Branding and four languages, who to install for, options, finish page (#93 to #98)
+- [x] Right-click entry for `.sql` files (#99)
+- [x] Uninstaller that deletes app data and passwords when asked (#100)
+- [ ] Try the installer on Windows 10 and 11: each page in each language, both scopes, each
+  option on and off, upgrade over 0.4.0, uninstall with and without app data (#93 to #100)
+- [ ] Decide whether the release keeps offering the MSI, which has none of this
 
 ## Phase 3 — More engines
 

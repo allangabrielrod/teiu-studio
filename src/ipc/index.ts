@@ -2,6 +2,20 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
+/** What a Linux desktop knows about the app. */
+export interface IntegrationChoices {
+  defaultApp: boolean;
+  openWith: boolean;
+  menu: boolean;
+}
+
+export interface SystemIntegration {
+  /** A package already added the menu entry and "Open with". */
+  kind: "appImage" | "package";
+  /** As the system has them now. */
+  choices: IntegrationChoices;
+}
+
 export type SslMode = "off" | "prefer" | "require" | "verify-full";
 export type Environment = "development" | "staging" | "production";
 
@@ -559,7 +573,107 @@ export interface ServerInfo {
 /** How many places take dropped files to import them. */
 let importers = 0;
 
+export interface Role {
+  name: string;
+  login: boolean;
+  superuser: boolean;
+  createdb: boolean;
+  createrole: boolean;
+  replication: boolean;
+  /** -1 means no limit. */
+  connectionLimit: number;
+  /** `YYYY-MM-DD`; `null` when it never expires. */
+  validUntil: string | null;
+  /** Built into the server. */
+  system: boolean;
+  /** The account this connection signed in with. */
+  current: boolean;
+  /** Before PostgreSQL 16, whether it has the privileges of its groups. */
+  inherit: boolean;
+  editable: boolean;
+  passwordEditable: boolean;
+  /** Its members can be changed. */
+  grantable: boolean;
+  version: string;
+}
+
+export interface Membership {
+  group: string;
+  member: string;
+  inherits: boolean;
+  admin: boolean;
+}
+
+export interface Roles {
+  roles: Role[];
+  memberships: Membership[];
+  canCreate: boolean;
+}
+
+export type Privilege = "SELECT" | "INSERT" | "UPDATE" | "DELETE";
+
+export interface Privileges {
+  version: string;
+  schema: string;
+  schemas: string[];
+  tables: { name: string; grantable: Privilege[] }[];
+  /** Held directly; a `null` role is everyone (`PUBLIC`). */
+  grants: { role: string | null; table: string; privilege: Privilege }[];
+}
+
+export interface PrivilegeEdit {
+  schema: string;
+  table: string;
+  privilege: Privilege;
+  grant: boolean;
+}
+
+/** What to change in one role; what is left out stays as it is. */
+export interface RoleEdit {
+  name: string;
+  create: boolean;
+  login?: boolean;
+  superuser?: boolean;
+  createdb?: boolean;
+  createrole?: boolean;
+  replication?: boolean;
+  connectionLimit?: number;
+  /** Empty removes the expiry. */
+  validUntil?: string;
+  password?: string;
+  addGroups: string[];
+  removeGroups: string[];
+  privileges: PrivilegeEdit[];
+}
+
+export interface ChangeRequest {
+  /** The version of each role as loaded, by name. */
+  versions: Record<string, string>;
+  schemaVersions: Record<string, string>;
+  edits: RoleEdit[];
+}
+
+/** What would run, with passwords masked. */
+export interface Review {
+  /** `null` when it cannot be run yet. */
+  token: string | null;
+  statements: string[];
+  /** Other databases where a role to delete still owns something. */
+  elsewhere: string[];
+}
+
 export const api = {
+  listRoles: (id: string) => invoke<Roles>("list_roles", { id }),
+  rolePrivileges: (id: string, schema: string) => invoke<Privileges>("role_privileges", { id, schema }),
+  previewRoleChanges: (id: string, request: ChangeRequest) => invoke<Review>("preview_role_changes", { id, request }),
+  previewRoleDrop: (id: string, name: string, heir: string) => invoke<Review>("preview_role_drop", { id, name, heir }),
+  /** Runs what was reviewed under `token`; deleting a role also takes its name. */
+  applyRoleChanges: (id: string, token: string, typed: string | null) =>
+    invoke<void>("apply_role_changes", { id, token, typed }),
+  /** `null` where there is nothing to set up: other systems and unpacked builds. */
+  systemIntegration: () => invoke<SystemIntegration | null>("system_integration"),
+  applySystemIntegration: (choices: IntegrationChoices) =>
+    invoke<SystemIntegration>("apply_system_integration", { choices }),
   listConnections: () => invoke<Profile[]>("list_connections"),
   testConnection: (profile: Profile, password: string | null, passphrase: string | null, sshPassword: string | null) =>
     invoke<void>("test_connection", { profile, password, passphrase, sshPassword }),

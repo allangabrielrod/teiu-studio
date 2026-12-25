@@ -18,12 +18,15 @@ mod mysql_script;
 mod oraclesql;
 mod redact;
 mod redis_script;
+mod role_commands;
 mod saved;
 mod socks;
 mod sql_files;
 pub mod ssh;
 mod store;
+mod system_integration;
 mod tsql;
+pub mod uninstall;
 mod versions;
 
 use tauri::{DragDropEvent, Manager, WindowEvent};
@@ -112,6 +115,11 @@ pub fn run() {
             document_commands::document_statistics,
             document_commands::profiling_level,
             document_commands::set_profiling_level,
+            role_commands::list_roles,
+            role_commands::role_privileges,
+            role_commands::preview_role_changes,
+            role_commands::preview_role_drop,
+            role_commands::apply_role_changes,
             commands::completion,
             commands::table_keys,
             commands::run_query,
@@ -145,6 +153,8 @@ pub fn run() {
             commands::preview_add_column,
             commands::add_column,
             app_icon::set_app_icon,
+            system_integration::system_integration,
+            system_integration::apply_system_integration,
             sql_files::take_system_files,
             sql_files::take_dropped_files,
             sql_files::choose_sql_files,

@@ -33,6 +33,7 @@ The interface never talks to a database and never receives a stored password.
 | `src/features/editor` | tabs and the CodeMirror editor |
 | `src/features/code` | read-only highlighted code, with the editor's grammars |
 | `src/features/settings` | settings screen and locally stored preferences |
+| `src/features/integration` | Linux first run screen and its Settings section; `system_integration.rs` writes the user's XDG folders |
 | `src/features/results` | run state, virtualized grid, confirmation |
 | `src/features/plan` | query planner: plan steps and index suggestion |
 | `src/features/profiler` | profiler screen and Profile tab: figures from statistics snapshots |
@@ -81,6 +82,16 @@ The PostgreSQL session keeps:
 The table editor opens a new session for each read and each apply, so it never joins a
 transaction left open in the editor. Adding a column in the structure view does the same;
 reading the structure uses the catalog client.
+
+## Users and permissions
+
+`Session::roles` gives the `RoleStore` of an engine that manages them (`drivers/roles.rs`);
+`role_commands.rs` is what the screen calls, and `drivers/postgres_roles.rs` implements it.
+The interface sends edits, never SQL. `preview` writes the statements, keeps them in the
+session and returns them with passwords masked and a token; `apply` takes the token. It runs
+on a session of its own, in one transaction: it first compares the versions of the roles and
+tables with the ones loaded, then runs the statements, then reads the server again, because
+`GRANT` and `REVOKE` only warn when they cannot do what they say.
 
 ## Documents
 
@@ -154,6 +165,14 @@ single-instance plugin on Windows and Linux, `RunEvent::Opened` on macOS), from 
 the dialog; the system's and the drop's wait there until the interface takes them, which covers
 a cold start. The interface receives contents and never names a path, except one already in
 `recent_files.json`. It decides whether a drop opens tabs: not while a screen imports files.
+
+## Windows installer
+
+`src-tauri/tauri.windows.conf.json` points the NSIS bundler at `windows/installer.nsi`, Tauri's
+template with changes marked `; Teiu:`. `integration.nsh` holds the registry entries,
+`pages.nsh` the added pages and `strings.nsh` their texts. The uninstaller does not delete data
+itself: it runs `teiu-studio purge-app-data` (`uninstall.rs`), which knows where the passwords
+are and does not follow links.
 
 ## Importing
 

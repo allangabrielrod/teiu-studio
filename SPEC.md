@@ -51,6 +51,42 @@ A desktop tool to connect, query and manage SQL and NoSQL databases.
 - Shortcuts show `⌘` on macOS and `Ctrl` elsewhere.
 - Text in the window chrome is not selectable, and the webview context menu is replaced.
 
+## Installers and first setup
+
+### macOS disk image
+
+**Partial**: the layout was built and read back from the image, not looked at in Finder. Screen
+`DiskImage`.
+
+- The window is 660 × 420, with the app on the left, the Applications folder on the right, and a
+  background with the heading and the arrow in 1x and Retina (`src-tauri/dmg`, made by
+  `render.sh` from `background.html`).
+- The heading is in English for every system language: a disk image has one background.
+- Finder draws the window frame, both icons and their names, so the folder is the system's and
+  the names are in Finder's font.
+- Finder writes the names in black, or white in dark mode, over any background picture. Each
+  has a mid-tone plate behind it, not in the design, to stay legible on the dark background.
+- The release workflow keeps the layout step, which the bundler skips on CI, and fails when the
+  image has no layout.
+
+### Linux system integration
+
+**Partial**: not tried on Linux. Screen `Integration`.
+
+- Shown on the first run of the AppImage, `.deb` and `.rpm`, and never again after **Apply** or
+  **Not now**. **Not now** changes nothing. It is not shown on macOS, Windows or unpacked builds.
+- **Open .sql files with Teiú Studio** makes it the default app for `application/sql`, keeping
+  the other applications in the list behind it. It turns **Show in "Open with"** on.
+- **Show in "Open with"** and **Add to the applications menu** are choices for the AppImage.
+  The `.deb` and `.rpm` declare both themselves, so there they show ticked and disabled, with
+  "The installed package already does this" under **Open with**.
+- Only the user's XDG folders are written, without elevated privileges: `mimeapps.list`, and
+  for the AppImage a desktop entry (`teiu-studio-appimage.desktop`) and its icon.
+  `update-desktop-database` refreshes the user's folder when the system has it.
+- **Settings › System integration**, not in the design, shows what the system has and takes each
+  choice back. An AppImage that was moved leaves the menu until a choice is changed there.
+- Colors come from the theme, and the icon follows it.
+
 ## Layout
 
 The working screens share one frame:
@@ -391,13 +427,14 @@ hidden. The design's wording is used: issue #107 says "No SQL file open".
 
 ### SQL files
 
-**Partial**: the installers were not tried on any system. Screens `DropFile` and `DropOpened`.
+**Partial**: the installers were not tried on any system. See also
+[Installers and first setup](#installers-and-first-setup). Screens `DropFile` and `DropOpened`.
 
 - A `.sql` file opens in a new tab from **Open file…**, the recent files, a drop on the window,
   or the system. **Nothing in it runs until Run is pressed**, and the usual confirmations
   apply then.
-- The installers declare `.sql`, on macOS as an alternate handler, so another editor stays the
-  default. macOS passes the file as an open event; Windows and Linux pass arguments, and a
+- The installers declare `.sql`. On macOS it is an alternate handler, so another editor stays
+  the default; on Windows it is a [choice of the installer](#windows-installer). macOS passes the file as an open event; Windows and Linux pass arguments, and a
   second launch hands them to the running app (release builds only).
 - The tab is on the current connection, or on none when there is none. With a MongoDB
   connection, which has no editor, the tab opens with no connection. A connection form stays
@@ -837,6 +874,39 @@ projection with `$where`, `$function`, `$accumulator`, `$out` or `$merge` is alw
 Deleting a document and dropping an index ask for confirmation, and in production the
 connection name. System collections are never written. A view may run JavaScript that its own
 definition holds. The real guarantee is a database user with only the `read` role.
+
+### Users and permissions (`Users`, `Groups`)
+
+**Partial: PostgreSQL only** (other engines: #141).
+
+- Opened from **Login/Group roles** in the object browser, on the folder or on a role, and from
+  the command search. It shows the roles of the server and the tables of the connected database.
+- **Users** and **Groups** tabs with a filter. A role that can log in is a user; turning **Can
+  log in** on or off moves it between the lists. Built-in `pg_` roles are not listed.
+- **Attributes**: Can log in, Superuser, Create databases, Create users, Replication,
+  connection limit, expiry date and a new password (**Generate**, **Show**/**Hide**).
+- **Members** (groups) and **Member of**, with memberships that would form a loop disabled.
+- **Privileges**: SELECT, INSERT, UPDATE and DELETE per table (ordinary, partitioned and
+  foreign; partitions follow their parent) of a chosen schema; a header grants or revokes a
+  column on all tables. Inherited privileges are locked and name the group or `PUBLIC`, as the
+  server grants them (`NOINHERIT` and PostgreSQL 16 membership options included). Other
+  privileges are left as they are: column privileges a table `REVOKE` would take are granted
+  again. Views, sequences, functions, default privileges and `USAGE` of the schema are not
+  shown.
+- **New user** and **New group** take lowercase names; existing names of any spelling work.
+- Edits accumulate. **Review changes** shows a diff per role and the SQL; **Apply** runs
+  exactly the reviewed statements in one transaction. New roles are created before they are
+  granted. It is refused if an edited role or table changed on the server since it was loaded,
+  and undone if the server only warned instead of granting or revoking.
+- **Delete user…** and **Delete group…** are reviewed on their own: choose who receives the
+  objects and type the name. The connection's account cannot be deleted, nor lose its login or
+  superuser rights. If the role owns something in other databases, they are named and nothing
+  runs.
+- A read-only connection cannot apply; production needs writing enabled. What the account
+  cannot change is disabled, and the server has the last word.
+- A new password is kept only in memory until applied. The server receives a SCRAM-SHA-256
+  verifier computed by the app (PostgreSQL 10 or newer), masked in the diff, the SQL, the
+  history and errors. The server's own statement log records the verifier.
 
 ## Other screens
 
@@ -1714,6 +1784,47 @@ access. Passwords and connection settings are never exposed.
 Server, MongoDB, Redis, Cassandra and older Oracle have none: the app's lists of what only
 reads apply, and the screen recommends a database user that cannot write. SQL and CQL reads
 must also be one `SELECT` without comments that calls only listed built-in functions.
+
+## Windows installer
+
+**Partial**: compiled with `makensis`, never run on Windows. Screens `InstallWelcome`,
+`InstallScope`, `InstallFolder`, `InstallOptions`, `InstallProgress`, `InstallFinish`,
+`ContextMenu` and `Uninstall`.
+
+- English, Portuguese (Brazil), Spanish and Simplified Chinese, with the sidebar, header and
+  icon of the app.
+- **Who to install for**: **Only for me** (`%LOCALAPPDATA%\Teiú Studio`), selected unless a
+  previous install was for everyone, or everyone (Program Files). **For everyone** is disabled
+  without an administrator account.
+- **Options**, all checked at first: open `.sql` files with Teiú Studio, the right-click entry,
+  a desktop shortcut and the Start menu. An unchecked one registers nothing. The choices are
+  remembered for the next version. A silent or passive install with no earlier choice does not
+  take the default of `.sql`.
+- Only keys of Teiú Studio are written: its file type, its entry in **Open with** and its verb
+  under `SystemFileAssociations\.sql`, which shows whichever app is the default. The default of
+  `.sql` is taken only with the first option, and given back on uninstall unless another app
+  took it since.
+- **Uninstall** has **Also delete app data**, unchecked. It runs `teiu-studio purge-app-data`,
+  which removes the stored passwords and the app's two folders (`studio.teiu.app` in
+  `%APPDATA%` and `%LOCALAPPDATA%`). Links are removed, never followed. Backups, `.sql` files
+  and the chosen backup folder are kept. An update deletes nothing.
+
+Where it differs from the design:
+
+- The language is picked in a small window before the first page, not on the welcome page:
+  NSIS loads its texts before the window opens.
+- Pages, fonts and buttons are those of NSIS.
+- With an administrator account Windows asks for confirmation when the installer and the
+  uninstaller start, also for **Only for me**. No password is needed for it. Without one there
+  is no prompt.
+- **Cancel** is disabled while files are copied, so nothing is left half installed.
+- The finish page names the Start menu and `.sql` files only when both were set up.
+- **Delete app data** removes what the person running the uninstaller has: other users of an
+  install for everyone keep theirs.
+
+The template, `src-tauri/windows/installer.nsi`, is a copy of Tauri's with marked changes, to
+be applied again after a Tauri upgrade. The release also builds an MSI, which has none of these
+screens or options; whether to keep offering it is open.
 
 ## Shortcuts
 
