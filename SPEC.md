@@ -351,6 +351,7 @@ The History tab lists what was run on the current connection, as in [History](#h
 - A virtualized grid; `NULL` is distinct from empty text.
 - Each result keeps as many rows as the row limit in Settings says, at most 1,000; the rest is
   read and discarded, and the cut is announced. The SQL is never changed.
+- Cells are selected and copied as in [Select and copy](#select-and-copy).
 
 | State | What the user sees |
 |---|---|
@@ -365,6 +366,40 @@ The History tab lists what was run on the current connection, as in [History](#h
 
 The design says "Nothing was changed" after a cancel. That is only true for a single
 statement outside a transaction: earlier statements of a script may already be committed.
+
+### Select and copy
+
+**Done** in the results grid and in the table editor's data, not yet tried in the native
+window.
+
+- A click selects a cell and a drag selects a block. Shift+click extends the block,
+  `⌘/Ctrl` click adds to the selection, and a click outside the grid or Esc clears it.
+- A click on a column header selects the column, with the same Shift and `⌘/Ctrl`. A click
+  on the **change** column selects the row.
+- Arrows move, Shift+arrows extend, `⌘/Ctrl A` selects all, Shift+Space selects the row and
+  `⌘/Ctrl Space` the column.
+- A bar shows how many cells are selected, with **Copy**. The context menu has **Copy**,
+  **Copy with headers**, **Copy as CSV**, **Copy as JSON**, **Select row** and **Select
+  column**.
+- What is copied comes from the loaded data, rows off screen included, in the order of the
+  grid. Sorting, filtering, reloading or running again drops the selection.
+- **Copy** and `⌘/Ctrl C` write tab-separated text for a spreadsheet. A single cell is its
+  value as it is. In a block, a value with a tab or a line break, or starting with `"`, is
+  quoted and stays whole (the design turns tabs and line breaks into spaces, which changes
+  the value).
+- `NULL` is an empty field and empty text is `""`, in tab-separated text and in CSV, as in the
+  [CSV export](#import-and-export-transfer). In JSON they are `null` and `""`, and the text
+  "NULL" stays a string.
+- CSV values that a spreadsheet would run as a formula get a leading `'`, as the export does
+  by default. **Copy** and **Copy with headers** keep every value as it is, so a spreadsheet
+  may read one that starts with `=` as a formula.
+- Where a selection made with `⌘/Ctrl` leaves holes in the rows and columns it spans, they
+  are empty fields, and are left out of JSON.
+- The **change** column is never selected or copied. A pending edit is copied as the new
+  value, a row pending deletion as it was loaded, and a column of a new row left to the
+  server's default as an empty field, left out of JSON.
+- A value that arrived cut at 10,000 characters is copied as received, ending in `…`, and the
+  bar says how many were.
 
 ## MySQL
 

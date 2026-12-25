@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { engineOf } from "../../app/engines";
 import { useActive, useApp, useT } from "../../app/store";
 import type { Cell, Column } from "../../ipc";
 import { walker } from "../../theme";
+import { useCellSelection } from "../results/useCellSelection";
 import { CellView } from "./CellView";
 import { countChanges, removeAdded, setAddedValue, setValue, toggleDelete, visibleRows } from "./changes";
 import { ReviewPanel } from "./ReviewPanel";
@@ -34,6 +35,24 @@ export function DataView({ table, tabs }: ViewProps) {
   const count = countChanges(state);
 
   const rows = data ? visibleRows(data, state) : [];
+
+  // Rows are selected by position: other rows, or another order of them, drop the selection.
+  const rowIds = JSON.stringify([rows.map((row) => row.id), added.map((row) => row.id)]);
+  const shownRows = useMemo(() => ({}), [data, rowIds]);
+  const names = data?.columns.map((column) => column.name) ?? [];
+  const selection = useCellSelection({
+    names,
+    rowCount: rows.length + added.length,
+    // What the grid shows: a pending value rather than the one it replaces.
+    valueAt: (r, c) => {
+      if (r >= rows.length) return added[r - rows.length].values[names[c]];
+      const pending = changed[rows[r].id];
+      if (pending && !pending.deleted && names[c] in pending.values) return pending.values[names[c]];
+      return { ...rows[r].original, ...pending?.original }[names[c]];
+    },
+    isClipped: (r, c) => r < rows.length && rows[r].clipped.has(names[c]),
+    rows: shownRows,
+  });
 
   const cassandra = engineOf(active).id === "cassandra";
   const canWrite = (column: Column) => editable && !column.generated;
@@ -75,21 +94,21 @@ export function DataView({ table, tabs }: ViewProps) {
           {loading && <Art className="wait" svg={walker(theme)} height={56} />}
         </div>
       ) : (
-        <div className="data grid" aria-busy={loading}>
+        <div className="data grid" aria-busy={loading} {...selection.containerProps}>
           <table>
             <thead>
               <tr>
                 <th>{t("change")}</th>
-                {data.columns.map((column) => <th key={column.name} title={column.dataType}>{column.name}</th>)}
+                {data.columns.map((column, c) => <th key={column.name} title={column.dataType} {...selection.headerProps(c)}>{column.name}</th>)}
               </tr>
             </thead>
             <tbody>
-              {rows.map((row) => {
+              {rows.map((row, r) => {
                 const pending = changed[row.id];
                 const deleted = !!pending?.deleted;
                 return (
                   <tr key={row.id}>
-                    <td>
+                    <td {...selection.rowHeaderProps(r)}>
                       {deleted ? <span className="chip bad">{t("deleted")}</span> : pending && <span className="chip on">{t("edited")}</span>}
                       {editable && row.key && (
                         <button className="row-act" title={t(deleted ? "Keep row" : "Delete row")} aria-label={t(deleted ? "Keep row" : "Delete row")} onClick={() => change(table, (p) => toggleDelete(p, row))}>
@@ -97,7 +116,7 @@ export function DataView({ table, tabs }: ViewProps) {
                         </button>
                       )}
                     </td>
-                    {data.columns.map((column) => {
+                    {data.columns.map((column, c) => {
                       const edited = !deleted && !!pending && column.name in pending.values;
                       // A column added after the first edit is not in the pending snapshot.
                       const original: Cell = { ...row.original, ...pending?.original }[column.name];
@@ -105,6 +124,7 @@ export function DataView({ table, tabs }: ViewProps) {
                         <CellView
                           key={column.name}
                           label={column.name}
+                          select={selection.cellProps(r, c)}
                           value={edited ? pending.values[column.name] : original}
                           old={edited ? original : undefined}
                           deleted={deleted}
@@ -115,16 +135,17 @@ export function DataView({ table, tabs }: ViewProps) {
                   </tr>
                 );
               })}
-              {added.map((row) => (
+              {added.map((row, n) => (
                 <tr key={`new ${row.id}`}>
-                  <td>
+                  <td {...selection.rowHeaderProps(rows.length + n)}>
                     <span className="chip">{t("new")}</span>
                     <button className="row-act" title={t("Delete row")} aria-label={t("Delete row")} onClick={() => change(table, (p) => removeAdded(p, row.id))}>×</button>
                   </td>
-                  {data.columns.map((column) => (
+                  {data.columns.map((column, c) => (
                     <CellView
                       key={column.name}
                       label={column.name}
+                      select={selection.cellProps(rows.length + n, c)}
                       value={column.name in row.values ? row.values[column.name] : undefined}
                       onChange={canWrite(column) ? (value) => change(table, (p) => setAddedValue(p, row.id, column.name, value)) : undefined}
                     />
@@ -137,6 +158,7 @@ export function DataView({ table, tabs }: ViewProps) {
         </div>
       )}
       {data?.truncated && <div className="note-line mu">{t("showing the first {0}", data.rows.length)}</div>}
+      {data && selection.overlay}
       {review && <ReviewPanel table={table} />}
       {!review && state.applyError && (
         <div className="note-line">

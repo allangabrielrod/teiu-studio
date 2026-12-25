@@ -6,6 +6,11 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Cells of query results and of the table editor can be selected with the mouse or the
+  keyboard and copied as tab-separated text, with column names, as CSV or as JSON (#178).
+
 ## [0.4.0] - 2026-12-25
 
 AI access: assistants can work with your databases over MCP, under permissions you set.

@@ -1,5 +1,18 @@
 /** Strings the app has that the design catalogs do not: [pt-BR, es, zh-CN]. */
 export const extra: Record<string, [string, string, string]> = {
+  "1 cell selected": ["1 célula selecionada", "1 celda seleccionada", "已选择 1 个单元格"],
+  "{0} cells selected": ["{0} células selecionadas", "{0} celdas seleccionadas", "已选择 {0} 个单元格"],
+  "Copy": ["Copiar", "Copiar", "复制"],
+  "Copy with headers": ["Copiar com cabeçalhos", "Copiar con encabezados", "连同表头复制"],
+  "Copy as CSV": ["Copiar como CSV", "Copiar como CSV", "复制为 CSV"],
+  "Copy as JSON": ["Copiar como JSON", "Copiar como JSON", "复制为 JSON"],
+  "Select row": ["Selecionar linha", "Seleccionar fila", "选择整行"],
+  "Select column": ["Selecionar coluna", "Seleccionar columna", "选择整列"],
+  "Copied 1 cell": ["1 célula copiada", "1 celda copiada", "已复制 1 个单元格"],
+  "Copied {0} cells": ["{0} células copiadas", "{0} celdas copiadas", "已复制 {0} 个单元格"],
+  "Couldn't copy. Press {0}.": ["Não foi possível copiar. Pressione {0}.", "No se pudo copiar. Pulsa {0}.", "无法复制，请按 {0}。"],
+  "1 value was cut at 10,000 characters": ["1 valor foi cortado em 10.000 caracteres", "1 valor se cortó en 10.000 caracteres", "1 个值已在 10,000 个字符处截断"],
+  "{0} values were cut at 10,000 characters": ["{0} valores foram cortados em 10.000 caracteres", "{0} valores se cortaron en 10.000 caracteres", "{0} 个值已在 10,000 个字符处截断"],
   "Rows kept from each query result. The SQL is not changed.": ["Linhas mantidas de cada resultado de consulta. O SQL não é alterado.", "Filas que se conservan de cada resultado de consulta. El SQL no se modifica.", "每个查询结果保留的行数。SQL 不会被修改。"],
   "This screen does not work with {0} yet.": ["Esta tela ainda não funciona com {0}.", "Esta pantalla todavía no funciona con {0}.", "此界面尚不支持 {0}。"],
   "Not available for {0} yet": ["Ainda não disponível para {0}", "Aún no disponible para {0}", "{0} 尚不可用"],
