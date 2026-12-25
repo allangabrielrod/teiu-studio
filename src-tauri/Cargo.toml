@@ -59,6 +59,10 @@ hmac = "0.12"
 dirs = "6"
 
 
+# macOS keeps a single instance itself.
+[target.'cfg(any(windows, target_os = "linux"))'.dependencies]
+tauri-plugin-single-instance = "2"
+
 # The dock icon and the Windows taskbar icon are out of reach of Tauri's `set_icon`.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"

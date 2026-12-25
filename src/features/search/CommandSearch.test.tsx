@@ -19,7 +19,7 @@ const listSaved = vi.fn<() => Promise<Library>>();
 const completion = vi.fn(async () => []);
 const tableRows = vi.fn(async () => ({ columns: [], primaryKey: [], rows: [], clipped: [], truncated: false }));
 vi.mock("../../ipc", () => ({
-  api: { connect, listConnections, listSaved, completion, tableRows },
+  api: { connect, listConnections, listSaved, completion, tableRows, onOpenedFiles: () => () => {}, onFilesDragged: () => () => {} },
   toDbError: (e: unknown) => ({ kind: "other", message: String(e) }),
 }));
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });

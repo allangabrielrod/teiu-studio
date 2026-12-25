@@ -6,6 +6,13 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Open `.sql` files in editor tabs: from **Open file…**, by dropping them on the window, or
+  from the system with the file association. Nothing runs until you press Run.
+- Every editor tab can be closed. With none open you get **New query**, **Open file…** and your
+  recent files.
+
 ## [0.4.0] - 2026-12-25
 
 AI access: assistants can work with your databases over MCP, under permissions you set.

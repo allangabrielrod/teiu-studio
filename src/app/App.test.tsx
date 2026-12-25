@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const profile = { id: "a", name: "a", host: "h", port: 5432, database: "d", user: "u", ssl: "off", environment: "development", readOnly: false };
 vi.mock("../ipc", () => ({
-  api: { listConnections: async () => [profile], listSaved: async () => ({ queries: [], folders: [] }), listBackups: async () => ({ folder: "", backups: [] }) },
+  api: { onOpenedFiles: () => () => {}, onFilesDragged: () => () => {}, listConnections: async () => [profile], listSaved: async () => ({ queries: [], folders: [] }), listBackups: async () => ({ folder: "", backups: [] }) },
   toDbError: (e: unknown) => ({ kind: "other", message: String(e) }),
 }));
 vi.mock("./screens", () => ({ screens: {} }));

@@ -72,6 +72,10 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [x] Planner and profiler polish: elapsed time, empty Profile tab and chart description
 - [x] Import lists only tables; **Open backups** after destructive statements that return rows
 - [x] Translate the remaining labels and backend messages (#82)
+- [x] No file open: close every tab, New query, Open file and recent files (#107)
+- [x] Open `.sql` files from the system and by drag and drop (#92)
+- [ ] Try `.sql` files on the built installers: double-click and Open with on each system, the
+  drop overlay in the native window, and the second launch on Windows and Linux (#92)
 
 ## Phase 3 — More engines
 

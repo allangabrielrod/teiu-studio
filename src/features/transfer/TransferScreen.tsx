@@ -28,7 +28,7 @@ function ExportPanel() {
   const t = useT();
   const active = useActive();
   const tables = useTableList();
-  const label = useApp((s) => s.tabs.find((tab) => tab.id === s.tabId)!.label);
+  const label = useApp((s) => s.tabs.find((tab) => tab.id === s.tabId)?.label ?? "");
   const run = useApp((s) => {
     const current = s.runs[s.tabId];
     return current && current.connectionId === s.activeId ? current : undefined;

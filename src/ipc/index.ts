@@ -489,6 +489,19 @@ export function toDbError(error: unknown): DbError {
   return { kind: "other", message: String(error), detail: null, hint: null, line: null };
 }
 
+/** A `.sql` file read for an editor tab, or why it was not. */
+export type OpenedFile =
+  | { status: "opened"; path: string; name: string; text: string }
+  | { status: "refused"; error: DbError };
+
+export interface RecentFile {
+  path: string;
+  name: string;
+}
+
+/** How many places take dropped files to import them. */
+let importers = 0;
+
 export const api = {
   listConnections: () => invoke<Profile[]>("list_connections"),
   testConnection: (profile: Profile, password: string | null, passphrase: string | null, sshPassword: string | null) =>
@@ -557,11 +570,45 @@ export const api = {
   cancelImport: () => invoke<void>("cancel_import"),
   /** Reports files dropped on the window. Returns the function that stops it. */
   onFileDrop(onFile: (file: PickedFile) => void, onError: (error: DbError) => void) {
+    // While something imports, a drop is its own and opens no tab.
+    importers += 1;
     const listeners = Promise.all([
       listen<PickedFile>("import-file", (event) => onFile(event.payload)),
       listen<DbError>("import-file-error", (event) => onError(event.payload)),
     ]);
+    return () => {
+      importers -= 1;
+      void listeners.then((stop) => stop.forEach((unlisten) => unlisten()));
+    };
+  },
+  /** Asks for `.sql` files; none when the dialog is dismissed. */
+  chooseSqlFiles: () => invoke<OpenedFile[]>("choose_sql_files"),
+  /** Newest first. */
+  recentFiles: () => invoke<RecentFile[]>("recent_files"),
+  openRecentFile: (path: string) => invoke<OpenedFile>("open_recent_file", { path }),
+  /**
+   * Reports the `.sql` files the system asks the app to open, those from before
+   * the call too, and those dropped on the window where nothing else takes
+   * files. Returns the function that stops it.
+   */
+  onOpenedFiles(onFiles: (files: OpenedFile[]) => void, onError: (error: unknown) => void) {
+    const take = (command: string) =>
+      void invoke<OpenedFile[]>(command).then((files) => {
+        if (files.length > 0) onFiles(files);
+      }, onError);
+    const listeners = Promise.all([
+      listen("files://system", () => take("take_system_files")),
+      listen("files://dropped", () => {
+        if (importers === 0) take("take_dropped_files");
+      }),
+    ]);
+    void listeners.then(() => take("take_system_files"), onError);
     return () => void listeners.then((stop) => stop.forEach((unlisten) => unlisten()));
+  },
+  /** Names the `.sql` files dragged over the window that would open in tabs; none once they leave. */
+  onFilesDragged(show: (names: string[]) => void) {
+    const listener = listen<string[]>("files://dragged", (event) => show(importers === 0 ? event.payload : []));
+    return () => void listener.then((unlisten) => unlisten());
   },
   /** Reads the server's statement statistics. */
   profileSnapshot: (id: string) => invoke<StatsSnapshot>("profile_snapshot", { id }),

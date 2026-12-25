@@ -73,7 +73,7 @@ diagram, import and export, backup and restore, AI access, and settings.
 Two kinds of tabs:
 
 - **Document tabs** are for open files only: joined to the editor, 2 px accent line on top,
-  file icon and close button.
+  file icon and close button. Every one can be closed, the last too.
 - **View tabs** (Results, History, Profile; Data, Structure, Diagram) are text with a 2 px
   accent underline on the active one.
 
@@ -337,6 +337,41 @@ Screens `Main`, `Autocomplete`, `Running`, `QueryError`, `NoRows`, `Search`.
   or Keyword. Arrows choose, Enter or Tab inserts, Esc closes, `Ctrl Space` reopens.
 - The divider between editor and results can be dragged or moved with the arrow keys, and
   double-click resets it. The results pane can be maximized or hidden.
+
+### No file open
+
+**Done**. Screen `EmptyEditor`. With every tab closed the editor shows the mascot, **No file
+open**, **New query** with its shortcut, **Open file…** and the recent files; the results are
+hidden. The design's wording is used: issue #107 says "No SQL file open".
+
+- **Recent files** are the last 10 files opened by any means, newest first, the same for every
+  connection. Only their paths are kept, in the app's data folder; the full path shows on
+  hover. A file that was moved or deleted says so when picked and leaves the list.
+
+### SQL files
+
+**Partial**: the installers were not tried on any system. Screens `DropFile` and `DropOpened`.
+
+- A `.sql` file opens in a new tab from **Open file…**, the recent files, a drop on the window,
+  or the system. **Nothing in it runs until Run is pressed**, and the usual confirmations
+  apply then.
+- The installers declare `.sql`, on macOS as an alternate handler, so another editor stays the
+  default. macOS passes the file as an open event; Windows and Linux pass arguments, and a
+  second launch hands them to the running app (release builds only).
+- The tab is on the current connection, or on none when there is none. With a MongoDB
+  connection, which has no editor, the tab opens with no connection. A connection form stays
+  on screen while the file opens behind it.
+- No tab is replaced or closed. A file whose tab is unchanged selects that tab.
+- Refused with a message: a name that is not `.sql` (also a link to another kind of file), a
+  folder, more than 5 MB, or text that is not UTF-8 or has a NUL byte. At most 20 files open at
+  once. Larger scripts run from [Import](#import-and-export-transfer).
+- On the import screens a dropped file is imported, not opened.
+- While `.sql` files are dragged over the window an overlay names them. The design draws the
+  name by the pointer; here it is under the card.
+- The tab is not tied to the file: **Save** keeps it as a saved query, and nothing is written
+  back to disk.
+- Only the Rust side reads files. The interface gets contents and names, and can ask again only
+  for a path in the recent list.
 
 ### Results
 
