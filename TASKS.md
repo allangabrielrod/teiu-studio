@@ -137,6 +137,8 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [ ] Try `mcp` on Windows and Linux, and keychain access from it on each system
 - [x] Review changes as a diff, with the SQL in its own tab (#109)
 - [ ] Try the diff review in the native window, on each engine with the table editor (#109)
+- [x] View and edit `json` and `jsonb` values in a tree or as text (#108)
+- [ ] Try the JSON panel in the native window, on each engine with JSON columns (#108)
 
 ## Tests
 

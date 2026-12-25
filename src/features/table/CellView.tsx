@@ -13,12 +13,14 @@ interface Props {
   onChange?(value: Cell): void;
   /** What selecting the cell needs on it. */
   select?: TdHTMLAttributes<HTMLTableCellElement>;
+  /** A JSON value opens in the side panel instead of being edited in place. */
+  json?: { label: string; open(): void };
 }
 
 const Value = ({ value }: { value: Cell | undefined }) =>
   value === undefined ? <span className="mu">—</span> : value === null ? <span className="mu">NULL</span> : <>{value}</>;
 
-export function CellView({ label, value, old, deleted, onChange, select }: Props) {
+export function CellView({ label, value, old, deleted, onChange, select, json }: Props) {
   const t = useT();
   const [draft, setDraft] = useState<string | null>(null);
   // Leaving without typing must not turn NULL into an empty text.
@@ -59,6 +61,29 @@ export function CellView({ label, value, old, deleted, onChange, select }: Props
         />
         {/* Keeps the focus, so the input does not commit first. */}
         <button className="row-act" title={t("Set to NULL")} onMouseDown={(e) => e.preventDefault()} onClick={() => finish(null)}>NULL</button>
+      </td>
+    );
+  }
+
+  if (json) {
+    const preview = <button className="jcell mono" aria-label={json.label} title={value ?? undefined} onClick={(e) => {
+      // With a modifier the click selects the cell.
+      if (!e.shiftKey && !e.metaKey && !e.ctrlKey) json.open();
+    }}><Value value={value} /></button>;
+    return (
+      <td
+        {...select}
+        tabIndex={0}
+        onDoubleClick={json.open}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            json.open();
+          }
+        }}
+      >
+        {deleted ? <s>{preview}</s> : preview}
+        {old !== undefined && <> <span className="chip on">{t("edited")}</span></>}
       </td>
     );
   }

@@ -5,6 +5,8 @@ import type { Cell, Column } from "../../ipc";
 import { walker } from "../../theme";
 import { useCellSelection } from "../results/useCellSelection";
 import { CellView } from "./CellView";
+import { JSON_TYPE } from "./diff";
+import { JsonPanel } from "./JsonPanel";
 import { countChanges, removeAdded, setAddedValue, setValue, toggleDelete, visibleRows } from "./changes";
 import { ReviewPanel } from "./ReviewPanel";
 import { TableBanner } from "./TableBanner";
@@ -21,6 +23,8 @@ export function DataView({ table, tabs }: ViewProps) {
   const { load, change, addRow, openReview } = useTables();
   const [filter, setFilter] = useState(state.filter);
   const key = tableKey(table);
+  /** The JSON value open in the side panel. */
+  const [json, setJson] = useState<{ row: string | number; column: string } | null>(null);
 
   useEffect(() => {
     setFilter(useTables.getState().tables[key]?.filter ?? "");
@@ -58,6 +62,54 @@ export function DataView({ table, tabs }: ViewProps) {
   const canWrite = (column: Column) => editable && !column.generated;
   // A Cassandra key names the row: it cannot be changed, only written for a new one.
   const canChange = (column: Column) => canWrite(column) && !(cassandra && data!.primaryKey.includes(column.name));
+  const jsonCell = (row: string | number, column: Column) =>
+    JSON_TYPE.test(column.dataType) ? { label: t("Open {0}", column.name), open: () => setJson({ row, column: column.name }) } : undefined;
+
+  const panel = () => {
+    const c = data?.columns.findIndex((column) => column.name === json?.column) ?? -1;
+    if (!json || c < 0) return null;
+    const column = data!.columns[c];
+    const r = typeof json.row === "number" ? added.findIndex((row) => row.id === json.row) : rows.findIndex((row) => row.id === json.row);
+    if (r < 0) return null;
+    const shared = {
+      column,
+      engine: engineOf(active).id,
+      onClose: () => {
+        setJson(null);
+        const cell = `[data-cell="${typeof json.row === "number" ? rows.length + r : r}:${c}"]`;
+        document.querySelector<HTMLElement>(cell)?.focus();
+      },
+    };
+    if (typeof json.row === "number") {
+      const row = added[r];
+      const value = column.name in row.values ? row.values[column.name] : undefined;
+      return (
+        <JsonPanel
+          // Another value starts the panel over.
+          key={JSON.stringify(["new", row.id, column.name, value])}
+          {...shared}
+          where={`${table.name} · ${t("new row")}`}
+          value={value}
+          onSave={canWrite(column) && !state.applying ? (next) => change(table, (p) => setAddedValue(p, row.id, column.name, next)) : undefined}
+        />
+      );
+    }
+    const row = rows[r];
+    const pending = changed[row.id];
+    const original: Cell = { ...row.original, ...pending?.original }[column.name];
+    const value = pending && !pending.deleted && column.name in pending.values ? pending.values[column.name] : original;
+    return (
+      <JsonPanel
+        key={JSON.stringify([row.id, column.name, value])}
+        {...shared}
+        where={[table.name, ...(row.key?.map((k) => `${k.column} ${k.value}`) ?? [])].join(" · ")}
+        value={value}
+        original={original}
+        clipped={row.clipped.has(column.name)}
+        onSave={canChange(column) && row.key && !pending?.deleted && !state.applying ? (next) => change(table, (p) => setValue(p, row, column.name, next)) : undefined}
+      />
+    );
+  };
 
   return (
     <>
@@ -99,7 +151,10 @@ export function DataView({ table, tabs }: ViewProps) {
             <thead>
               <tr>
                 <th>{t("change")}</th>
-                {data.columns.map((column, c) => <th key={column.name} title={column.dataType} {...selection.headerProps(c)}>{column.name}</th>)}
+                {data.columns.map((column, c) => <th key={column.name} title={column.dataType} {...selection.headerProps(c)}>
+                    {column.name}
+                    {JSON_TYPE.test(column.dataType) && <> <span className="chip">{column.dataType}</span></>}
+                  </th>)}
               </tr>
             </thead>
             <tbody>
@@ -124,6 +179,7 @@ export function DataView({ table, tabs }: ViewProps) {
                         <CellView
                           key={column.name}
                           label={column.name}
+                          json={jsonCell(row.id, column)}
                           select={selection.cellProps(r, c)}
                           value={edited ? pending.values[column.name] : original}
                           old={edited ? original : undefined}
@@ -145,6 +201,7 @@ export function DataView({ table, tabs }: ViewProps) {
                     <CellView
                       key={column.name}
                       label={column.name}
+                      json={jsonCell(row.id, column)}
                       select={selection.cellProps(rows.length + n, c)}
                       value={column.name in row.values ? row.values[column.name] : undefined}
                       onChange={canWrite(column) ? (value) => change(table, (p) => setAddedValue(p, row.id, column.name, value)) : undefined}
@@ -159,6 +216,7 @@ export function DataView({ table, tabs }: ViewProps) {
       )}
       {data?.truncated && <div className="note-line mu">{t("showing the first {0}", data.rows.length)}</div>}
       {data && selection.overlay}
+      {panel()}
       {review && <ReviewPanel table={table} />}
       {!review && state.applyError && (
         <div className="note-line">

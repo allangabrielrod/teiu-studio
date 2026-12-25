@@ -20,7 +20,8 @@ const NOTE_MS = 1800;
 const CUT_NOTE_MS = 5000;
 const moves: Record<string, Point> = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
 
-const typing = (target: EventTarget) => !!(target as Element).closest("input, select, textarea, button");
+// The button of a JSON value is part of its cell: pressing it selects, and dragging starts there.
+const typing = (target: EventTarget) => !!(target as Element).closest("input, select, textarea, button:not(.jcell)");
 const clamp = (n: number, count: number) => Math.max(0, Math.min(count - 1, n));
 
 export function useCellSelection({ names, rowCount, valueAt, isClipped, rows, reveal }: Grid) {
