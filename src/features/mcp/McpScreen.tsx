@@ -73,7 +73,7 @@ export function McpScreen() {
         <code className="mono command">{snippet}</code>
         <button className="btn" onClick={() => setDialog(assistant ? { name: "renew", assistant } : { name: "add" })}>{t("Copy config")}</button>
       </section>
-      <div style={{ flex: 1, minHeight: 0, display: "flex", gap: 10 }}>
+      <div className="panels fill">
         <section className="panel column" aria-label={t("Assistants")}>
           <div className="cap">{t("Assistants")}</div>
           <div className="list">
@@ -84,7 +84,7 @@ export function McpScreen() {
               </button>
             ))}
           </div>
-          <button className="btn" style={{ justifyContent: "center" }} onClick={() => setDialog({ name: "add" })}>{t("Add assistant")}</button>
+          <button className="btn" onClick={() => setDialog({ name: "add" })}>{t("Add assistant")}</button>
         </section>
         <section className="panel column" aria-label={t("Databases")}>
           <div className="cap">{t("Databases")}</div>
@@ -180,7 +180,7 @@ function Activity({ entries }: { entries: McpActivity[] }) {
   const t = useT();
   const language = useApp((s) => s.language);
   return (
-    <section className="panel" style={{ height: 180, flex: "none" }} aria-label={t("Activity")}>
+    <section className="panel activity" aria-label={t("Activity")}>
       <div className="bar">
         <b>{t("Activity")}</b>
         {entries.length === 0 && <span className="mu">{t("No requests yet")}</span>}

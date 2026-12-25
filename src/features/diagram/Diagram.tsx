@@ -83,7 +83,7 @@ export function Diagram({ connectionId, database, schema, lead, current }: Props
 
   return (
     <>
-      <div className="bar">
+      <div className="bar wrap">
         {lead}
         <span className="sp er-zoom">
           <button className="btn" aria-label={t("Zoom out")} title={t("Zoom out")} disabled={step === 0} onClick={() => setZoom(ZOOMS[step - 1])}>−</button>

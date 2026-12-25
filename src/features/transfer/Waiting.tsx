@@ -14,7 +14,7 @@ export function Waiting({ title, startedAt, onCancel }: { title: string; started
   }, []);
   return (
     <div className="veil wait">
-      <div className="dlg" role="status" style={{ alignItems: "center", textAlign: "center", width: 300 }}>
+      <div className="dlg waiting" role="status">
         <Art svg={walker(theme)} height={56} />
         <b>{title}</b>
         <span className="mu">{(Math.max(0, now - startedAt) / 1000).toFixed(1)} s</span>

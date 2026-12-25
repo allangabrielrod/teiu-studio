@@ -54,7 +54,7 @@ function RecentConnections() {
 
   return (
     <section aria-label={t("Recent connections")}>
-      <div className="cap" style={{ paddingLeft: 0 }}>{t("Recent connections")}</div>
+      <div className="cap">{t("Recent connections")}</div>
       <div className="home-cards">
         {recentConnections(connections, lastUsed).map((c) => (
           <button key={c.id} className="home-card" onClick={() => void open(c.id)}>

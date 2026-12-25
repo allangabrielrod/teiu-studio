@@ -29,7 +29,7 @@ export function CqlKeys({ connectionId }: { connectionId: string }) {
   if (!keys) return null;
   const clustering = keys.clustering.map((key) => `${key.name} ${key.descending ? "desc" : "asc"}`).join(", ");
   return (
-    <div className="bar">
+    <div className="bar wrap under">
       <span className="chip on">{t("Partition key: {0}", keys.partition.join(", "))}</span>
       {clustering && <span className="chip">{t("Clustering: {0}", clustering)}</span>}
     </div>

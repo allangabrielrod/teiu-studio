@@ -47,7 +47,7 @@ export function ImportPanel() {
   return (
     <section className="panel" style={{ flex: 1 }} aria-label={t("Import")}>
       <div className="bar"><b>{t("Import")}</b></div>
-      <div style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
+      <div className="panel-body">
         {!works && <span className="mu">{t("Import does not work with {0} yet.", engine.name)}</span>}
         <div className="drop">{file ? <b>{file.name}</b> : documents ? t("Drop a CSV or JSON file here") : engine.id === "cassandra" ? t("Drop a CSV, JSON or CQL file here") : t("Drop a CSV, JSON or SQL file here")}</div>
         <label className="field">
@@ -72,7 +72,7 @@ export function ImportPanel() {
         {engine.id === "cassandra" && (
           <span className="mu">{t(script ? cassandraIrreversible : "Cassandra has no transaction: rows are inserted one at a time, and if the import stops, those before stay. A row whose key exists is refused, not replaced.")}</span>
         )}
-        <button className="btn" style={{ justifyContent: "center" }} disabled={!connected || running || !works} onClick={() => void choose()}>
+        <button className="btn" disabled={!connected || running || !works} onClick={() => void choose()}>
           {t("Choose file")}
         </button>
         {blocked && works && (
@@ -81,13 +81,12 @@ export function ImportPanel() {
           </span>
         )}
         {locked && !active.readOnly && connected && works && (
-          <button className="btn" style={{ justifyContent: "center" }} onClick={() => void useApp.getState().setWritable(true)}>
+          <button className="btn" onClick={() => void useApp.getState().setWritable(true)}>
             {t("Enable writing")}
           </button>
         )}
         <button
           className="btn pri"
-          style={{ justifyContent: "center" }}
           disabled={!file || !connected || blocked || running || (!script && !value) || !works}
           onClick={() => void start(active!.id, target())}
         >

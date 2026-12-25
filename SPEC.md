@@ -61,8 +61,11 @@ The working screens share one frame:
 | Top bar | 46 px | Home link, engine and database, environment chip, command search. |
 | Rail | 60 px | One icon per tool. |
 | Side panel | 224 px, or 272 px with the object tree | Tree, folders or settings sections. |
-| Main | rest | Panels with a 10 px gap, 1 px borders, 10 px radius. |
+| Main | rest | Panels with a 10 px gap, 1 px borders, 10 px radius. Content starts 12 px from a panel's edge. |
 | Status bar | 26 px | Connection state and access mode, encoding, version. |
+
+Spacing inside panels and dialogs uses the design's space tokens (4, 8, 12, 16, 24 and 32 px).
+On a short window the results panel keeps 224 px and the editor gives way.
 
 The rail leads to: SQL workspace, saved queries, history, query planner, profiler, ER
 diagram, import and export, backup and restore, AI access, and settings.

@@ -69,7 +69,7 @@ export function RestorePanel({ picked, databases }: { picked: Picked; databases:
         <b>{t("Restore backup from {0}", picked.label)}</b>
         <button className="btn sp" onClick={() => useBackup.getState().pick(null)}>{t("Cancel")}</button>
       </div>
-      <div style={{ padding: "12px 14px", display: "flex", flexWrap: "wrap", gap: 16, alignItems: "flex-end" }}>
+      <div className="restore-body">
         <label className="field">
           {t("Restore into")}
           <select value={replace ? "replace" : "new"} onChange={(e) => setReplace(e.target.value === "replace")}>
@@ -125,7 +125,7 @@ function ReplaceDialog({ database, warning, onConfirm, onCancel }: { database: s
           <input autoFocus value={typed} onChange={(e) => setTyped(e.target.value)} />
         </label>
       )}
-      <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+      <div className="acts">
         <button className="btn" onClick={onCancel}>{t("Cancel")}</button>
         <button className="btn bad" disabled={production && typed !== active.name} onClick={() => onConfirm(production ? typed : active.name)}>
           {t("Replace database")}

@@ -42,7 +42,7 @@ export function DataView({ table, tabs }: ViewProps) {
 
   return (
     <>
-      <div className="bar">
+      <div className="bar wrap">
         {tabs}
         <form
           className="sp"
@@ -51,7 +51,7 @@ export function DataView({ table, tabs }: ViewProps) {
             void load(table, filter);
           }}
         >
-          <input aria-label={t("Filter rows")} placeholder={cassandra ? t("Filter: a CQL condition") : t("Filter: status = 'paid'")} className="mono" style={{ width: 220 }} value={filter} onChange={(e) => setFilter(e.target.value)} />
+          <input aria-label={t("Filter rows")} placeholder={cassandra ? t("Filter: a CQL condition") : t("Filter: status = 'paid'")} className="mono filter" value={filter} onChange={(e) => setFilter(e.target.value)} />
         </form>
         <button className="btn" disabled={!editable} onClick={() => addRow(table)}>{t("Add row")}</button>
         {count > 0 && (

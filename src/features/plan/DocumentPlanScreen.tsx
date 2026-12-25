@@ -69,7 +69,7 @@ function Explain({ id, collection }: { id: string; collection: OpenCollection })
           <button className="btn pri" disabled={startedAt !== null} onClick={() => void run()}>{t("Explain")}</button>
         </div>
         {plan && (
-          <div className="mu" style={{ padding: "0 12px 10px" }}>
+          <div className="mu panel-note">
             {t("Returned: {0} · keys examined: {1} · documents examined: {2}", plan.returned, plan.keys, plan.documents)}
           </div>
         )}
@@ -84,7 +84,7 @@ function Explain({ id, collection }: { id: string; collection: OpenCollection })
             <Failure error={error} />
           ) : (
             <div className="state">
-              <pre className="mono" style={{ margin: 0, maxWidth: "100%", maxHeight: 200, overflow: "auto", textAlign: "left", border: "1px solid var(--border)", borderRadius: 8, padding: "8px 14px" }}>
+              <pre className="mono sql-box">
                 {findText(collection.database, collection.name, query)}
               </pre>
               <span className="mu">{t("Explaining runs the find to measure it. It writes nothing.")}</span>
