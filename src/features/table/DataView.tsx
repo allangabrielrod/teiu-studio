@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { engineOf } from "../../app/engines";
 import { useActive, useApp, useT } from "../../app/store";
 import type { Cell, Column } from "../../ipc";
 import { walker } from "../../theme";
@@ -9,7 +10,7 @@ import { TableBanner } from "./TableBanner";
 import { emptyTable, tableKey, useTables } from "./store";
 import type { ViewProps } from "./TableScreen";
 import { Art } from "../../theme/Art";
-import { errorMessage } from "../../app/errors";
+import { errorDetail, errorMessage } from "../../app/errors";
 
 export function DataView({ table, tabs }: ViewProps) {
   const t = useT();
@@ -34,7 +35,10 @@ export function DataView({ table, tabs }: ViewProps) {
 
   const rows = data ? visibleRows(data, state) : [];
 
+  const cassandra = engineOf(active).id === "cassandra";
   const canWrite = (column: Column) => editable && !column.generated;
+  // A Cassandra key names the row: it cannot be changed, only written for a new one.
+  const canChange = (column: Column) => canWrite(column) && !(cassandra && data!.primaryKey.includes(column.name));
 
   return (
     <>
@@ -47,7 +51,7 @@ export function DataView({ table, tabs }: ViewProps) {
             void load(table, filter);
           }}
         >
-          <input aria-label={t("Filter rows")} placeholder={t("Filter: status = 'paid'")} className="mono" style={{ width: 220 }} value={filter} onChange={(e) => setFilter(e.target.value)} />
+          <input aria-label={t("Filter rows")} placeholder={cassandra ? t("Filter: a CQL condition") : t("Filter: status = 'paid'")} className="mono" style={{ width: 220 }} value={filter} onChange={(e) => setFilter(e.target.value)} />
         </form>
         <button className="btn" disabled={!editable} onClick={() => addRow(table)}>{t("Add row")}</button>
         {count > 0 && (
@@ -104,7 +108,7 @@ export function DataView({ table, tabs }: ViewProps) {
                           value={edited ? pending.values[column.name] : original}
                           old={edited ? original : undefined}
                           deleted={deleted}
-                          onChange={canWrite(column) && row.key && !deleted && !row.clipped.has(column.name) ? (value) => change(table, (p) => setValue(p, row, column.name, value)) : undefined}
+                          onChange={canChange(column) && row.key && !deleted && !row.clipped.has(column.name) ? (value) => change(table, (p) => setValue(p, row, column.name, value)) : undefined}
                         />
                       );
                     })}
@@ -136,7 +140,12 @@ export function DataView({ table, tabs }: ViewProps) {
       {review && <ReviewPanel table={table} />}
       {!review && state.applyError && (
         <div className="note-line">
-          <div className="err" role="alert">{errorMessage(t, state.applyError)}</div>
+          <div className="err" role="alert">
+            {state.applyError.partial && <b>{t("Some changes were applied and stay. The others are kept.")}</b>}
+            <div>{errorMessage(t, state.applyError)}</div>
+            {state.applyError.partial && <div>{errorDetail(t, state.applyError)}</div>}
+            {state.applyError.hint && <div>{t(state.applyError.hint)}</div>}
+          </div>
         </div>
       )}
     </>

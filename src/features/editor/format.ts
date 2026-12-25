@@ -8,6 +8,7 @@ import type { EditorView } from "@codemirror/view";
 import { formatDialect, postgresql } from "sql-formatter";
 import type { Engine } from "../../ipc";
 import { usePreferences } from "../settings/preferences";
+import { cqlDialect } from "./cqlDialect";
 import { match, type Dialect, type Token } from "./dialect";
 import { mysqlDialect } from "./mysqlDialect";
 import { tsqlDialect } from "./tsqlDialect";
@@ -101,7 +102,7 @@ const postgresDialect: Dialect = {
 };
 
 /** An engine without a dialect here is not formatted. */
-const dialects: Partial<Record<Engine, Dialect>> = { postgres: postgresDialect, mysql: mysqlDialect, sqlserver: tsqlDialect };
+const dialects: Partial<Record<Engine, Dialect>> = { postgres: postgresDialect, mysql: mysqlDialect, sqlserver: tsqlDialect, cassandra: cqlDialect };
 
 function comparable({ kind, text }: Token): string {
   // Unquoted names and keywords are case-insensitive, but only ASCII folds safely.
@@ -144,9 +145,11 @@ export function formatSql(script: string, options: FormatOptions = {}): string |
 function formatPart(script: string, dialect: Dialect, { uppercase = true, tabWidth = 2 }: FormatOptions): string | null {
   const before = dialect.lex(script);
   if (!before.complete || dialect.accepts?.(script, before.tokens) === false) return null;
+  const shielded = dialect.shield ? dialect.shield(script, before.tokens) : { script, restore: (text: string) => text };
+  if (!shielded) return null;
   let formatted: string;
   try {
-    formatted = formatDialect(script, { dialect: dialect.sql, keywordCase: uppercase ? "upper" : "preserve", tabWidth });
+    formatted = shielded.restore(formatDialect(shielded.script, { dialect: dialect.sql, keywordCase: uppercase ? "upper" : "preserve", tabWidth }));
   } catch {
     return null;
   }

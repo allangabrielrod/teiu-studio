@@ -7,14 +7,14 @@ import { errorMessage } from "../../app/errors";
 
 /**
  * The diagram of a schema of the active connection's database, or of the whole
- * database for MySQL, which has nothing below it.
+ * database for MySQL and of a keyspace for Cassandra, which have nothing below it.
  */
 export function DiagramScreen() {
   const t = useT();
   const id = useApp((s) => s.activeId);
   const connected = useApp((s) => !!(s.activeId && s.connected[s.activeId]));
   const database = useDatabaseName();
-  const schemaless = engineOf(useActive()).id === "mysql";
+  const schemaless = ["mysql", "cassandra"].includes(engineOf(useActive()).id);
   return (
     <main className="main">
       <section className="panel" style={{ flex: 1 }}>

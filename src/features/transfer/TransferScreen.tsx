@@ -38,11 +38,11 @@ function ExportPanel() {
   const phase = useExport((s) => s.phase);
   const [picked, setPicked] = useState<string | null>(null);
   const [chosen, setFormat] = useState<ExportFormat>("csv");
-  const sqlInserts = ["postgres", "mysql", "sqlserver"].includes(engineOf(active).id);
+  const engine = engineOf(active).id;
+  const cassandra = engine === "cassandra";
   const documents = !!engineOf(active).documents;
   const found = useDocuments((s) => (s.selected ?? null));
   const shown = documents && found && found.connectionId === active?.id && found.query ? found : null;
-  const format = chosen === "sql" && !sqlInserts ? "csv" : chosen;
   const [columnNames, setColumnNames] = useState(true);
   const [guardFormulas, setGuardFormulas] = useState(true);
 
@@ -54,6 +54,10 @@ function ExportPanel() {
   ];
   // Falls back to the first source when the picked one is gone.
   const value = options.find((o) => o.value === picked)?.value ?? options[0]?.value;
+  // CQL inserts are written from the server's values, which a result no longer has.
+  const sqlInserts = ["postgres", "mysql", "sqlserver"].includes(engine) || (cassandra && value !== "results");
+  const format = chosen === "sql" && !sqlInserts ? "csv" : chosen;
+  const cql = cassandra && format === "sql";
 
   const source = (): ExportSource => {
     if (value === "results") return { kind: "results", name: label, columns: result!.columns, rows: result!.rows, binary: result!.binary };
@@ -77,16 +81,17 @@ function ExportPanel() {
           <select value={format} onChange={(e) => setFormat(e.target.value as ExportFormat)}>
             <option value="csv">CSV</option>
             <option value="json">JSON</option>
-            {sqlInserts && <option value="sql">{t("SQL inserts")}</option>}
+            {sqlInserts && <option value="sql">{cassandra ? t("CQL inserts") : t("SQL inserts")}</option>}
           </select>
         </label>
-        {!documents && (
+        {!documents && !cql && (
           <label className="check">
             <input type="checkbox" checked={columnNames} onChange={(e) => setColumnNames(e.target.checked)} />
             {t("Include column names")}
           </label>
         )}
         {documents && <span className="mu">{t("Documents are written as extended JSON, which keeps their types.")}</span>}
+        {cql && <span className="mu">{t("This is not a backup: the schema, time-to-live and write times are left out, and the table is not read at one moment. Running the file replaces rows that have the same key.")}</span>}
         {format === "csv" && (
           <label className="check" title={t("Adds ' before values that a spreadsheet would run as a formula.")}>
             <input type="checkbox" checked={guardFormulas} onChange={(e) => setGuardFormulas(e.target.checked)} />

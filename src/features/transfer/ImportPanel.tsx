@@ -8,10 +8,11 @@ import { useImport, type ImportResult } from "./import";
 import { Waiting } from "./Waiting";
 import { errorDetail, errorMessage } from "../../app/errors";
 
+const cassandraIrreversible = "Cassandra has no transaction: the statements run one at a time, and if the import stops, what ran before stays. An INSERT or UPDATE replaces the values of a row that has the same key.";
 const sqlServerIrreversible = "Some of these batches may not be undone: they call procedures, run text, reach another server or take sequence numbers. If the import stops, what they did may stay.";
 const oracleIrreversible = "Some of these statements cannot be undone: DDL commits, a PL/SQL block or a procedure may commit, and sequence numbers are not returned. If the import stops, what they did stays.";
 const mysqlIrreversible = "Some of these statements cannot be undone: MySQL commits them right away, or their tables cannot roll back. If the import stops, what they did stays.";
-const irreversibleNotes: Partial<Record<string, string>> = { sqlserver: sqlServerIrreversible, oracle: oracleIrreversible };
+const irreversibleNotes: Partial<Record<string, string>> = { sqlserver: sqlServerIrreversible, oracle: oracleIrreversible, cassandra: cassandraIrreversible };
 
 export function ImportPanel() {
   const t = useT();
@@ -48,7 +49,7 @@ export function ImportPanel() {
       <div className="bar"><b>{t("Import")}</b></div>
       <div style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
         {!works && <span className="mu">{t("Import does not work with {0} yet.", engine.name)}</span>}
-        <div className="drop">{file ? <b>{file.name}</b> : t(documents ? "Drop a CSV or JSON file here" : "Drop a CSV, JSON or SQL file here")}</div>
+        <div className="drop">{file ? <b>{file.name}</b> : documents ? t("Drop a CSV or JSON file here") : engine.id === "cassandra" ? t("Drop a CSV, JSON or CQL file here") : t("Drop a CSV, JSON or SQL file here")}</div>
         <label className="field">
           {t(documents ? "Into collection" : "Into table")}
           <select value={value ?? ""} disabled={!value || script} onChange={(e) => setPicked(e.target.value)}>
@@ -67,6 +68,9 @@ export function ImportPanel() {
         )}
         {script && engine.id === "oracle" && (
           <span className="mu">{t("Oracle commits before and after CREATE, ALTER, DROP and TRUNCATE: a script that fails keeps what ran up to them.")}</span>
+        )}
+        {engine.id === "cassandra" && (
+          <span className="mu">{t(script ? cassandraIrreversible : "Cassandra has no transaction: rows are inserted one at a time, and if the import stops, those before stay. A row whose key exists is refused, not replaced.")}</span>
         )}
         <button className="btn" style={{ justifyContent: "center" }} disabled={!connected || running || !works} onClick={() => void choose()}>
           {t("Choose file")}
@@ -108,10 +112,13 @@ export function ImportPanel() {
 
 function Result({ result, documents }: { result: ImportResult; documents: boolean }) {
   const t = useT();
+  const engine = engineOf(useActive());
   if (!("error" in result)) {
     return (
       <div role="status">
-        {result.format === "sql"
+        {result.format === "sql" && engine.id === "cassandra"
+          ? t("Ran {0} statements from {1}", result.statements, result.file)
+          : result.format === "sql"
           ? t("Ran {0} statements from {1} and inserted {2} rows", result.statements, result.file, result.rows)
           : t(documents ? "Imported {0} documents from {1}" : "Imported {0} rows from {1}", result.rows, result.file)}
       </div>

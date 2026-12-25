@@ -4,7 +4,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
-  tableRows: vi.fn(() => new Promise(() => {})),
+  tableRows: vi.fn((): Promise<unknown> => new Promise(() => {})),
+  tableKeys: vi.fn(() => new Promise(() => {})),
   tableStructure: vi.fn(() => new Promise(() => {})),
   schemaDiagram: vi.fn(() => new Promise(() => {})),
 }));
@@ -57,5 +58,34 @@ describe("TableScreen", () => {
 
     // Assert
     expect(api.schemaDiagram).toHaveBeenCalledWith("a", "shop_dev", "public");
+  });
+});
+
+describe("a Cassandra table", () => {
+  const data = {
+    columns: ["id", "name"].map((name) => ({ name, dataType: "text", nullable: true, generated: false })),
+    primaryKey: ["id"],
+    rows: [["1", "Ana"]],
+    clipped: [],
+    truncated: false,
+  };
+  const profile = { id: "a", name: "a", engine: "cassandra" as const, host: "h", port: 9042, database: "shop_dev", user: "u", ssl: "off" as const, environment: "development" as const, readOnly: false };
+
+  it("lets a value be changed but not the key that names its row", async () => {
+    // Arrange
+    useApp.setState({ connections: [profile], activeId: "a", connected: { a: true }, databases: { a: "shop_dev" } });
+    api.tableRows.mockResolvedValue(data);
+    const host = document.createElement("div");
+    document.body.append(host);
+    const { useTables } = await import("./store");
+    useTables.setState({ tables: {} });
+    await act(async () => mount(host).render(<TableScreen table={table} />));
+
+    // Act
+    const cells = [...host.querySelectorAll("tbody tr td")].slice(1);
+    await act(async () => cells.forEach((cell) => cell.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }))));
+
+    // Assert
+    expect(cells.map((cell) => !!cell.querySelector("input, textarea"))).toEqual([false, true]);
   });
 });

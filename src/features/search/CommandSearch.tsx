@@ -42,7 +42,7 @@ function useResults(): Result[] {
         label: schema === "public" ? table : `${schema}.${table}`,
         kind: t("Table"),
         // A MySQL schema is a database, and the table's one is picked to open it.
-        open: () => void openTable({ connectionId: active!.id, database: engine.id === "mysql" ? schema : database, schema, name: table }),
+        open: () => void openTable({ connectionId: active!.id, database: engine.id === "mysql" || engine.id === "cassandra" ? schema : database, schema, name: table }),
       })),
     ...(library?.queries ?? []).map((q) => ({ key: q.id, label: q.name, kind: t("Saved query"), open: () => void openSaved(q) })),
     // Without a connection the workspace is the welcome screen, with nowhere to write a query.

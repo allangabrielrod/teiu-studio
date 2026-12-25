@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { engineOf } from "../../app/engines";
 import { useActive, useApp, useT } from "../../app/store";
-import { api, toDbError, type DbError, type TableStructure } from "../../ipc";
+import { api, toDbError, type DbError, type TableKeys, type TableStructure } from "../../ipc";
 import { walker } from "../../theme";
 import { AddColumn } from "./AddColumn";
 import { tableRef, type OpenTable } from "./store";
@@ -30,6 +31,19 @@ function useStructure(table: OpenTable) {
   return { structure, error, load };
 }
 
+/** Which columns of a Cassandra table's key place a row on a node, and which order it there. */
+function useKeys(table: OpenTable, cassandra: boolean) {
+  const [keys, setKeys] = useState<TableKeys | null>(null);
+  useEffect(() => {
+    if (!cassandra) return;
+    const quoted = (name: string) => `"${name.replace(/"/g, '""')}"`;
+    api.tableKeys(table.connectionId, `SELECT * FROM ${quoted(table.schema)}.${quoted(table.name)}`).then(setKeys, () => setKeys(null));
+    // The view is remounted for another table.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cassandra]);
+  return keys;
+}
+
 export function StructureView({ table, tabs }: ViewProps) {
   const t = useT();
   const active = useActive();
@@ -37,6 +51,12 @@ export function StructureView({ table, tabs }: ViewProps) {
   const refresh = useApp((s) => s.refresh);
   const { structure, error, load } = useStructure(table);
   const [adding, setAdding] = useState(false);
+  const keys = useKeys(table, engineOf(active).id === "cassandra");
+  const role = (name: string) => {
+    if (keys?.partition.includes(name)) return t("partition key");
+    const clustering = keys?.clustering.find((key) => key.name === name);
+    return clustering ? t("clustering {0}", clustering.descending ? "desc" : "asc") : t("primary");
+  };
 
   const added = () => {
     setAdding(false);
@@ -87,7 +107,7 @@ export function StructureView({ table, tabs }: ViewProps) {
                   <td>{t(column.nullable ? "yes" : "no")}</td>
                   <td>{column.default}</td>
                   <td>
-                    {column.primary && <span className="chip on">{t("primary")}</span>}
+                    {column.primary && <span className="chip on">{role(column.name)}</span>}
                     {column.unique && <span className="chip">{t("unique")}</span>}
                     {column.references.map((target) => <span key={target} className="chip">→ {target}</span>)}
                   </td>

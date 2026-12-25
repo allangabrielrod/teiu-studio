@@ -16,8 +16,26 @@ pub(super) fn cell(value: &CqlValue) -> String {
     }
 }
 
-fn literal(value: &CqlValue) -> String {
+/// A value as a CQL literal that the server reads back as the same value.
+pub(super) fn literal(value: &CqlValue) -> String {
     match value {
+        // The driver writes these as CQL does not read them.
+        CqlValue::Float(n) if !n.is_finite() => infinite(f64::from(*n)),
+        CqlValue::Double(n) if !n.is_finite() => infinite(*n),
+        // All the parts of a duration share one sign, written once.
+        CqlValue::Duration(d) => {
+            let negative = d.months < 0 || d.days < 0 || d.nanoseconds < 0;
+            format!(
+                "{}{}mo{}d{}ns",
+                if negative { "-" } else { "" },
+                d.months.unsigned_abs(),
+                d.days.unsigned_abs(),
+                d.nanoseconds.unsigned_abs()
+            )
+        }
+        // Outside the years of four digits, the server takes only the number.
+        CqlValue::Date(date) if !four_digit_year(&value.to_string()) => date.0.to_string(),
+        CqlValue::Timestamp(time) if !four_digit_year(&value.to_string()) => time.0.to_string(),
         CqlValue::Decimal(decimal) => {
             let (bytes, scale) = decimal.as_signed_be_bytes_slice_and_exponent();
             scaled(integer(bytes), scale)
@@ -37,13 +55,42 @@ fn literal(value: &CqlValue) -> String {
         CqlValue::UserDefinedType { fields, .. } => {
             let fields = fields
                 .iter()
-                .map(|(name, value)| format!("{name}: {}", optional(value.as_ref())));
+                .map(|(name, value)| format!("{}: {}", field(name), optional(value.as_ref())));
             format!("{{{}}}", joined(fields))
         }
         CqlValue::Tuple(items) => {
             format!("({})", joined(items.iter().map(|v| optional(v.as_ref()))))
         }
         other => other.to_string(),
+    }
+}
+
+/// Whether a date the driver wrote, `'2026-12-22…'`, starts with a plain year.
+fn four_digit_year(written: &str) -> bool {
+    written
+        .get(1..6)
+        .is_some_and(|y| y.ends_with('-') && y[..4].bytes().all(|b| b.is_ascii_digit()))
+}
+
+fn infinite(number: f64) -> String {
+    match number {
+        n if n.is_nan() => "NaN",
+        n if n > 0.0 => "Infinity",
+        _ => "-Infinity",
+    }
+    .to_owned()
+}
+
+/// A field name of a user type, quoted only when it has to be.
+fn field(name: &str) -> String {
+    let plain = name.starts_with(|c: char| c.is_ascii_lowercase())
+        && name
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+    if plain {
+        name.to_owned()
+    } else {
+        format!("\"{}\"", name.replace('"', "\"\""))
     }
 }
 
@@ -105,7 +152,7 @@ fn scaled(unscaled: String, scale: i32) -> String {
 
 #[cfg(test)]
 mod tests {
-    use scylla::value::{CqlDecimal, CqlVarint};
+    use scylla::value::{CqlDecimal, CqlDuration, CqlVarint};
 
     use super::*;
 
@@ -145,5 +192,30 @@ mod tests {
 
         // Assert
         assert_eq!(text, "['it''s']");
+    }
+
+    #[test]
+    fn writes_a_negative_duration_with_one_sign() {
+        // Arrange
+        let value = CqlValue::Duration(CqlDuration {
+            months: -1,
+            days: -2,
+            nanoseconds: -3,
+        });
+
+        // Act
+        let text = literal(&value);
+
+        // Assert
+        assert_eq!(text, "-1mo2d3ns");
+    }
+
+    #[test]
+    fn writes_infinity_as_cql_names_it() {
+        // Act
+        let text = literal(&CqlValue::Double(f64::NEG_INFINITY));
+
+        // Assert
+        assert_eq!(text, "-Infinity");
     }
 }
