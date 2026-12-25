@@ -20,6 +20,7 @@ fn profile(read_only: bool) -> Profile {
         read_only,
         ssh: None,
         mongo: None,
+        oracle: None,
     }
 }
 

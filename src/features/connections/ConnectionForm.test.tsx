@@ -73,3 +73,17 @@ it("sends a MongoDB connection string as the secret, not in the profile", async 
   const [profile, secret] = testConnection.mock.calls[0];
   expect([JSON.stringify(profile).includes("s3cret"), secret]).toEqual([false, "mongodb://app:s3cret@db.example.com"]);
 });
+
+it("asks for no host or port when an Oracle connection is made by TNS name", async () => {
+  // Arrange
+  const root = mount(document.body);
+  await act(async () => root.render(<ConnectionForm id={null} />));
+  await press("Oracle");
+
+  // Act
+  await press("TNS");
+
+  // Assert
+  const labels = [...document.querySelectorAll("label.field")].map((l) => l.textContent);
+  expect(labels).toEqual(["Connection name", "TNS name or descriptor", "Wallet folder", "User", "Password"]);
+});

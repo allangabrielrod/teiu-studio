@@ -21,6 +21,7 @@ fn profile() -> Profile {
         read_only: false,
         ssh: None,
         mongo: None,
+        oracle: None,
     }
 }
 
@@ -373,6 +374,7 @@ async fn never_writes_on_a_read_only_connection() {
     let read_only = connect(Profile {
         read_only: true,
         ssh: None,
+        oracle: None,
         ..profile()
     })
     .await;

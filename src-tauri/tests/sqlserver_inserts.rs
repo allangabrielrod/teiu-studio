@@ -24,6 +24,7 @@ async fn connect() -> Arc<SqlServerSession> {
         read_only: false,
         ssh: None,
         mongo: None,
+        oracle: None,
     };
     Arc::new(
         SqlServerSession::connect(profile, "teiu".into())

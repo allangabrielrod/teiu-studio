@@ -112,3 +112,23 @@ services:
       test: ["CMD", "redis-cli", "-a", "teiu", "--no-auth-warning", "ping"]
       interval: 2s
       retries: 30
+  oracle:
+    image: container-registry.oracle.com/database/free:23.26.3.0-lite
+    environment:
+      # The password of SYS and SYSTEM. The tests sign in as `teiu`, made by the seed.
+      ORACLE_PWD: Teiu-studio-1
+    # Small on purpose: it runs beside the others, and Free uses 2 GB at most.
+    mem_limit: 2560m
+    ports:
+      - "127.0.0.1:51521:1521"
+    volumes:
+      # The image runs these each time the database has started.
+      - ./seed-oracle.sql:/opt/oracle/scripts/startup/seed.sql:ro
+    healthcheck:
+      # The seed creates this view last.
+      test:
+        - CMD-SHELL
+        - echo "SELECT 'seeded' FROM seeded;" | sqlplus -L -s teiu/teiu@//127.0.0.1:1521/FREEPDB1 | grep -q '^seeded'
+      start_period: 60s
+      interval: 5s
+      retries: 90

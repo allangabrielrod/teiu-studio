@@ -45,6 +45,27 @@ describe("column suggestions", () => {
   });
 });
 
+describe("Oracle suggestions", () => {
+  const orders = [{ schema: "SHOP", table: "ORDERS", view: false, columns: [{ name: "TOTAL", dataType: "NUMBER" }, { name: "createdAt", dataType: "DATE" }] }];
+  const columns = () => suggestions("select ORDERS.", sqlSupport(orders, "en-US", "oracle", "shop"));
+
+  it("leave an upper case name of the user's schema unquoted", async () => {
+    // Act
+    const options = await columns();
+
+    // Assert
+    expect(options.find((o) => o.label === "TOTAL")?.apply).toBeUndefined();
+  });
+
+  it("quote a name that Oracle would fold to upper case", async () => {
+    // Act
+    const options = await columns();
+
+    // Assert
+    expect(options.find((o) => o.label === "createdAt")?.apply).toBe('"createdAt"');
+  });
+});
+
 describe("name suggestions", () => {
   const relation = (schema: string, table: string, view = false) => ({ schema, table, view, columns: [{ name: "id", dataType: "integer" }] });
   const detailOf = async (label: string, support: ReturnType<typeof sqlSupport>, doc = "select ") =>

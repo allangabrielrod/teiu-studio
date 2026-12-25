@@ -114,6 +114,7 @@ mod tests {
             read_only: false,
             ssh: None,
             mongo: None,
+            oracle: None,
         }
     }
 

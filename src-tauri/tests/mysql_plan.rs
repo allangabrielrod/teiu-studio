@@ -22,6 +22,7 @@ fn profile() -> Profile {
         read_only: false,
         ssh: None,
         mongo: None,
+        oracle: None,
     }
 }
 

@@ -32,6 +32,8 @@ export interface Profile {
   environment: Environment;
   readOnly: boolean;
   ssh?: Ssh | null;
+  /** Only Oracle connections have it; `database` then holds the service name, SID or TNS name. */
+  oracle?: OracleOptions | null;
   mongo?: Mongo | null;
 }
 
@@ -59,6 +61,13 @@ export interface DocumentPage {
   documents: ShownDocument[];
   /** Documents that match the filter; `null` when counting took too long. */
   total: number | null;
+}
+
+export interface OracleOptions {
+  connectBy: "service" | "sid" | "tns";
+  role: "default" | "sysdba" | "sysoper";
+  /** Folder of a wallet (`ewallet.pem`) and of `tnsnames.ora`. */
+  wallet: string;
 }
 
 export type ErrorKind = "sql" | "cancelled" | "readOnly" | "connection" | "ssh" | "busy" | "other";

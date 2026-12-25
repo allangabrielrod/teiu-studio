@@ -23,6 +23,7 @@ fn profile() -> Profile {
         read_only: false,
         ssh: None,
         mongo: None,
+        oracle: None,
     }
 }
 
@@ -251,6 +252,7 @@ async fn read_only_connections_cannot_be_made_writable() {
     let session = connect(Profile {
         read_only: true,
         ssh: None,
+        oracle: None,
         ..profile()
     })
     .await;
@@ -421,6 +423,7 @@ async fn explain_cannot_write_on_a_read_only_session() {
     let session = connect(Profile {
         read_only: true,
         ssh: None,
+        oracle: None,
         ..profile()
     })
     .await;

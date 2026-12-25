@@ -69,6 +69,7 @@ async fn session() -> Arc<PgSession> {
         read_only: false,
         ssh: None,
         mongo: None,
+        oracle: None,
     };
     Arc::new(
         PgSession::connect(profile, "teiu".into())
