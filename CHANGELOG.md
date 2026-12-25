@@ -27,6 +27,11 @@ All notable changes are listed here. The format follows
   tree or as text, with validation. Numbers keep every digit (#108).
 - Open `.sql` files in editor tabs: from **Open file…**, by dropping them on the window, or
   from the system with the file association. Nothing runs until you press Run.
+- Windows installer: the app's branding in English, Portuguese (Brazil), Spanish and Chinese,
+  a choice between installing for you or for everyone, and options to open `.sql` files, add
+  **Open with Teiú Studio** to their right-click menu and create the shortcuts (#93 to #99).
+- Windows uninstaller: **Also delete app data**, unchecked, removes connections, saved
+  queries, history, settings and saved passwords, and keeps backups and `.sql` files (#100).
 - Every editor tab can be closed. With none open you get **New query**, **Open file…** and your
   recent files.
 - SQL Server: the tree has a **SQL Server Agent jobs** folder with the names of the jobs, and

@@ -155,6 +155,14 @@ the dialog; the system's and the drop's wait there until the interface takes the
 a cold start. The interface receives contents and never names a path, except one already in
 `recent_files.json`. It decides whether a drop opens tabs: not while a screen imports files.
 
+## Windows installer
+
+`src-tauri/tauri.windows.conf.json` points the NSIS bundler at `windows/installer.nsi`, Tauri's
+template with changes marked `; Teiu:`. `integration.nsh` holds the registry entries,
+`pages.nsh` the added pages and `strings.nsh` their texts. The uninstaller does not delete data
+itself: it runs `teiu-studio purge-app-data` (`uninstall.rs`), which knows where the passwords
+are and does not follow links.
+
 ## Importing
 
 The interface never names a path: `choose_import_file` opens the dialog, and dropped files are

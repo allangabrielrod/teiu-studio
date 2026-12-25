@@ -396,8 +396,8 @@ hidden. The design's wording is used: issue #107 says "No SQL file open".
 - A `.sql` file opens in a new tab from **Open file…**, the recent files, a drop on the window,
   or the system. **Nothing in it runs until Run is pressed**, and the usual confirmations
   apply then.
-- The installers declare `.sql`, on macOS as an alternate handler, so another editor stays the
-  default. macOS passes the file as an open event; Windows and Linux pass arguments, and a
+- The installers declare `.sql`. On macOS it is an alternate handler, so another editor stays
+  the default; on Windows it is a [choice of the installer](#windows-installer). macOS passes the file as an open event; Windows and Linux pass arguments, and a
   second launch hands them to the running app (release builds only).
 - The tab is on the current connection, or on none when there is none. With a MongoDB
   connection, which has no editor, the tab opens with no connection. A connection form stays
@@ -1668,6 +1668,47 @@ access. Passwords and connection settings are never exposed.
 Server, MongoDB, Redis, Cassandra and older Oracle have none: the app's lists of what only
 reads apply, and the screen recommends a database user that cannot write. SQL and CQL reads
 must also be one `SELECT` without comments that calls only listed built-in functions.
+
+## Windows installer
+
+**Partial**: compiled with `makensis`, never run on Windows. Screens `InstallWelcome`,
+`InstallScope`, `InstallFolder`, `InstallOptions`, `InstallProgress`, `InstallFinish`,
+`ContextMenu` and `Uninstall`.
+
+- English, Portuguese (Brazil), Spanish and Simplified Chinese, with the sidebar, header and
+  icon of the app.
+- **Who to install for**: **Only for me** (`%LOCALAPPDATA%\Teiú Studio`), selected unless a
+  previous install was for everyone, or everyone (Program Files). **For everyone** is disabled
+  without an administrator account.
+- **Options**, all checked at first: open `.sql` files with Teiú Studio, the right-click entry,
+  a desktop shortcut and the Start menu. An unchecked one registers nothing. The choices are
+  remembered for the next version. A silent or passive install with no earlier choice does not
+  take the default of `.sql`.
+- Only keys of Teiú Studio are written: its file type, its entry in **Open with** and its verb
+  under `SystemFileAssociations\.sql`, which shows whichever app is the default. The default of
+  `.sql` is taken only with the first option, and given back on uninstall unless another app
+  took it since.
+- **Uninstall** has **Also delete app data**, unchecked. It runs `teiu-studio purge-app-data`,
+  which removes the stored passwords and the app's two folders (`studio.teiu.app` in
+  `%APPDATA%` and `%LOCALAPPDATA%`). Links are removed, never followed. Backups, `.sql` files
+  and the chosen backup folder are kept. An update deletes nothing.
+
+Where it differs from the design:
+
+- The language is picked in a small window before the first page, not on the welcome page:
+  NSIS loads its texts before the window opens.
+- Pages, fonts and buttons are those of NSIS.
+- With an administrator account Windows asks for confirmation when the installer and the
+  uninstaller start, also for **Only for me**. No password is needed for it. Without one there
+  is no prompt.
+- **Cancel** is disabled while files are copied, so nothing is left half installed.
+- The finish page names the Start menu and `.sql` files only when both were set up.
+- **Delete app data** removes what the person running the uninstaller has: other users of an
+  install for everyone keep theirs.
+
+The template, `src-tauri/windows/installer.nsi`, is a copy of Tauri's with marked changes, to
+be applied again after a Tauri upgrade. The release also builds an MSI, which has none of these
+screens or options; whether to keep offering it is open.
 
 ## Shortcuts
 

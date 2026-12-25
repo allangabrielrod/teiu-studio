@@ -89,6 +89,15 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [ ] Try `.sql` files on the built installers: double-click and Open with on each system, the
   drop overlay in the native window, and the second launch on Windows and Linux (#92)
 
+## Windows installer
+
+- [x] Branding and four languages, who to install for, options, finish page (#93 to #98)
+- [x] Right-click entry for `.sql` files (#99)
+- [x] Uninstaller that deletes app data and passwords when asked (#100)
+- [ ] Try the installer on Windows 10 and 11: each page in each language, both scopes, each
+  option on and off, upgrade over 0.4.0, uninstall with and without app data (#93 to #100)
+- [ ] Decide whether the release keeps offering the MSI, which has none of this
+
 ## Phase 3 — More engines
 
 - [x] Engine in the profile, one place that chooses the driver, per-engine form and dialect (#25)
