@@ -15,8 +15,10 @@ use rustls::server::Acceptor;
 use teiu_studio_lib::backup::{
     self, Backup, Backups, Check, Contents, Job, Restore, ScheduleSettings, Target,
 };
+use teiu_studio_lib::drivers::keys::KeyStore;
 use teiu_studio_lib::drivers::mysql::MySqlSession;
 use teiu_studio_lib::drivers::postgres::PgSession;
+use teiu_studio_lib::drivers::redis_store::RedisSession;
 use teiu_studio_lib::drivers::sqlserver::SqlServerSession;
 use teiu_studio_lib::drivers::{
     Change, ColumnDefinition, ColumnValue, DbError, Engine, Environment, ErrorKind, NodeRef,
@@ -1719,4 +1721,32 @@ async fn backs_up_mysql_through_the_tunnel() {
 
     // Assert
     assert_eq!(backup.unwrap().check, Check::Verified);
+}
+
+#[tokio::test]
+async fn reads_redis_through_the_tunnel() {
+    // Without the server there is nothing to reach, except on CI, where it must be.
+    let up = std::net::TcpStream::connect("127.0.0.1:56379").is_ok();
+    if !up && std::env::var_os("CI").is_none() {
+        return;
+    }
+    // Arrange
+    let bastion = bastion_to(56379).await;
+    bastion.record("", &bastion.host_key);
+    let profile = Profile {
+        engine: Engine::Redis,
+        port: 6379,
+        database: "0".into(),
+        ssl: SslMode::Off,
+        ..bastion.profile()
+    };
+    let session = RedisSession::connect_with(profile, "teiu".into(), &bastion.access(""))
+        .await
+        .unwrap();
+
+    // Act
+    let page = session.scan("no-such-key", None).await;
+
+    // Assert
+    assert!(page.is_ok());
 }

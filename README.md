@@ -12,7 +12,7 @@
 
 A desktop tool to connect, query and manage databases, built with Tauri 2, Rust and React. The *teiu* (tegu lizard) keeps you company while queries run.
 
-Teiú Studio supports **PostgreSQL** and, in part, **MySQL** and **SQL Server** (see the specification on [MySQL](SPEC.md#mysql) and [SQL Server](SPEC.md#sql-server)). Connections stay on your computer and passwords go to the system password store. No account is needed.
+Teiú Studio supports **PostgreSQL** and, in part, **MySQL**, **SQL Server** and **Redis** (see the specification on [MySQL](SPEC.md#mysql), [SQL Server](SPEC.md#sql-server) and [Redis](SPEC.md#keys-redis)). Connections stay on your computer and passwords go to the system password store. No account is needed.
 
 > **This is an early version, tested by hand and automated tests on macOS only.** Read-only mode is enforced with read-only transactions, but it is not a permission system: for a real guarantee, connect with a database user that cannot write.
 
@@ -53,7 +53,7 @@ The installers are not signed with a developer certificate, so the first opening
 
 ## Requirements
 
-A PostgreSQL, MySQL or SQL Server server to connect to. To build the app from source: [Node.js](https://nodejs.org/) 24, [Rust](https://rustup.rs/) (stable) and the Tauri system libraries. [Docker](https://www.docker.com/) is only needed for the sample database and the tests.
+A PostgreSQL, MySQL, SQL Server or Redis server to connect to. To build the app from source: [Node.js](https://nodejs.org/) 24, [Rust](https://rustup.rs/) (stable) and the Tauri system libraries. [Docker](https://www.docker.com/) is only needed for the sample database and the tests.
 
 ## Install the tools
 
@@ -118,6 +118,8 @@ docker compose -f dev/docker-compose.yml up -d
 | User and password | `teiu` |
 
 The same command also starts a MySQL with the same database, user and password, on port `53306`.
+
+It also starts a Redis on port `56379`, with password `teiu` (and an ACL user `teiu` with the same one). `cargo test` skips the Redis tests when it is not running, except on CI.
 
 It also starts a SQL Server 2022 on port `51433`, with the same database, user and password. Choose **Trust server certificate**, since its certificate is its own. Without that server its tests are skipped, unless `CI` is set. The image exists for x86-64 only and does not start under QEMU emulation, such as on a default Apple Silicon Docker setup. Rosetta emulation may run it; that has not been tried.
 
