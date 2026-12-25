@@ -151,7 +151,7 @@ button.home-row:hover { background: var(--surface-2); }
 .key-row input { flex: 1; min-width: 0; }
 
 /* AI access */
-.srv { flex: none; flex-direction: row; align-items: center; gap: var(--space-16); padding: var(--space-12); }
+.mcp-server { flex: none; flex-direction: row; align-items: center; gap: var(--space-16); padding: var(--space-12); }
 .command { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); user-select: text; -webkit-user-select: text; }
 .column { width: 200px; flex: none; padding: 8px; gap: 4px; }
 .column > .btn { justify-content: center; }
@@ -170,6 +170,7 @@ button.home-row:hover { background: var(--surface-2); }
 .advice { border-color: var(--border-strong); font-size: 12px; }
 .tools { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 0 18px; padding: 0 12px; align-content: start; }
 .tools .cap { padding: 6px 0 1px; }
+.tools > div > div + div { margin-top: var(--space-16); }
 .tool { display: flex; align-items: center; gap: 8px; height: 30px; border-bottom: 1px solid var(--border); white-space: nowrap; }
 .tool b { overflow: hidden; text-overflow: ellipsis; }
 .tool code { font-size: 11px; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
