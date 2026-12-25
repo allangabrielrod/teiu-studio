@@ -633,3 +633,143 @@ export const api = {
   setBackupSchedule: (id: string, schedule: ScheduleSettings | null) => invoke<void>("set_backup_schedule", { id, schedule }),
   runScheduledBackup: (id: string) => invoke<Backup>("run_scheduled_backup", { id }),
 };
+
+// AI access over MCP.
+
+export type McpTool =
+  | "describe_schema"
+  | "sample_rows"
+  | "er_diagram"
+  | "run_read"
+  | "run_write"
+  | "saved_queries"
+  | "save_query"
+  | "history"
+  | "explain"
+  | "profile"
+  | "export"
+  | "import"
+  | "list_backups"
+  | "backup"
+  | "restore";
+
+export type McpAccess = "off" | "ask" | "allow";
+export type McpPreset = "none" | "schema" | "read" | "write";
+
+export interface McpLimits {
+  /** What happens to DELETE, DROP and TRUNCATE. */
+  destructive: "block" | "ask";
+  rows: 100 | 500 | 1000;
+  timeoutSeconds: 10 | 30 | 60;
+  /** `table.column` or `*.column`. */
+  hiddenColumns: string[];
+}
+
+/** What one assistant may do on one connection. */
+export interface McpGrant {
+  allowed: boolean;
+  /** A tool that is absent is off. */
+  tools: Partial<Record<McpTool, McpAccess>>;
+  limits: McpLimits;
+}
+
+export interface McpAssistant {
+  id: string;
+  name: string;
+  createdAt: number;
+  /** By connection id. */
+  grants: Record<string, McpGrant>;
+}
+
+export interface McpToolInfo {
+  tool: McpTool;
+  /** Never above `ask`, and always off on production. */
+  changesData: boolean;
+  /** Whether assistants can call it yet. */
+  available: boolean;
+  engines: Engine[];
+}
+
+/** What keeps a read from writing: the database's session, the app, or the session from Oracle 23. */
+export type McpReadGuard = "session" | "app" | "depends";
+
+export interface McpOverview {
+  enabled: boolean;
+  assistants: McpAssistant[];
+  tools: McpToolInfo[];
+  readGuards: Record<Engine, McpReadGuard>;
+}
+
+/** `config` holds the token, which cannot be shown again. */
+export interface McpNewToken {
+  assistant: McpAssistant;
+  config: string;
+}
+
+export interface McpActivity {
+  at: number;
+  assistant: string;
+  /** The connection's name; empty when none was named. */
+  connection: string;
+  tool: string;
+  request: string;
+  outcome: "done" | "denied" | "refused" | "failed";
+  detail: string | null;
+  rows: number | null;
+}
+
+/** A request waiting for the user. It runs exactly as written in `statement`. */
+export interface McpApproval {
+  id: string;
+  assistant: string;
+  connection: string;
+  database: string;
+  engine: Engine;
+  environment: Environment;
+  tool: McpTool;
+  statement: string;
+  /** Rows the statement would change, when that is known. */
+  rows: number | null;
+  /** Milliseconds since the Unix epoch; after it the answer is no. */
+  expiresAt: number;
+}
+
+export const mcp = {
+  state: () => invoke<McpOverview>("mcp_state"),
+  setEnabled: (enabled: boolean) => invoke<void>("set_mcp_enabled", { enabled }),
+  createAssistant: (name: string) => invoke<McpNewToken>("create_assistant", { name }),
+  /** The token in use stops working. */
+  rotateToken: (id: string) => invoke<McpNewToken>("rotate_assistant_token", { id }),
+  deleteAssistant: (id: string) => invoke<void>("delete_assistant", { id }),
+  /** Takes every database away; the assistant stays in the list. */
+  revokeAssistant: (id: string) => invoke<void>("revoke_assistant", { id }),
+  /** Resolves with the grant as saved: what a tool may not be is lowered. */
+  setGrant: (assistantId: string, connectionId: string, grant: McpGrant) =>
+    invoke<McpGrant>("set_grant", { assistantId, connectionId, grant }),
+  preset: (connectionId: string, preset: McpPreset) =>
+    invoke<Record<McpTool, McpAccess>>("mcp_preset", { connectionId, preset }),
+  /** Newest first. */
+  activity: () => invoke<McpActivity[]>("mcp_activity"),
+  clearActivity: () => invoke<void>("clear_mcp_activity"),
+  /** Resolves with `false` when the request no longer waits. */
+  answerApproval: (id: string, allow: boolean) => invoke<boolean>("mcp_answer_approval", { id, allow }),
+  /**
+   * Hands the dialog the requests to show, and says when one is over. Until
+   * this is called every request that asks is denied, as it is after the
+   * returned function runs.
+   */
+  async listenForApprovals(show: (approval: McpApproval) => void, close: (id: string) => void) {
+    const unlisten = [
+      await listen<McpApproval>("mcp://approval", (event) => show(event.payload)),
+      await listen<{ id: string }>("mcp://approval-closed", (event) => close(event.payload.id)),
+    ];
+    await invoke<void>("mcp_approvals_ready", { ready: true });
+    // Those that were waiting before the dialog was, such as across a reload.
+    for (const approval of await invoke<McpApproval[]>("mcp_pending_approvals")) show(approval);
+    return async () => {
+      await invoke<void>("mcp_approvals_ready", { ready: false });
+      for (const stop of unlisten) stop();
+    };
+  },
+};
+
