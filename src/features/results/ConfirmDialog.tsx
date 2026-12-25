@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Modal } from "../../app/Modal";
 import { useActive, useApp, useDatabaseName, useT } from "../../app/store";
 import type { Risk } from "../../ipc";
+import { Code } from "../code/Code";
 
 const sentences: Record<Risk["kind"], string> = {
   delete: "Deletes data from {0}.",
@@ -48,7 +49,7 @@ export function ConfirmDialog({ sql, risks, more = 0, note, title = "Run this st
       {note && <div>{note}</div>}
       {more > 0 && <div>{t("And {0} more destructive statements.", more)}</div>}
       <div>{t("Database")}: <b>{database}</b> · {active.name}</div>
-      <pre className="mono sql-box">{sql}</pre>
+      <pre className="mono sql-box"><Code code={sql} engine={active.engine} guarded /></pre>
       {production && (
         <label className="field">
           {t("Type {0} to continue", active.name)}

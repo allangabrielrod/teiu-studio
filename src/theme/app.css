@@ -100,6 +100,17 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 .grid-cell.sel-cur, .data td.sel-cur { outline: 2px solid var(--accent); outline-offset: -2px; }
 .grid-cell.sel[role="columnheader"], .data th.sel { color: var(--accent); }
 .cell-input { height: 24px; min-width: 120px; padding: 0 6px; }
+/* Column resizing, as in the design: each side of a boundary takes 8px. */
+.grid-head .grid-cell { position: relative; }
+.rz { position: absolute; top: 0; bottom: 0; width: 8px; cursor: col-resize; }
+.rz-l { left: 0; }
+.rz-r { right: 0; }
+.data th.rz-hot, .data th:has(> .rz-r:hover), .data th:has(+ th > .rz-l:hover),
+.grid-head .grid-cell.rz-hot, .grid-head .grid-cell:has(> .rz-r:hover), .grid-head .grid-cell:has(+ * > .rz-l:hover) { box-shadow: inset -3px 0 0 var(--accent); }
+html.rz-cursor, html.rz-cursor * { cursor: col-resize !important; user-select: none; -webkit-user-select: none; }
+.data table.resized { table-layout: fixed; min-width: 0; }
+.data table.resized th, .data table.resized td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; box-sizing: border-box; }
+.data table.resized .jcell { max-width: 100%; }
 .row-act { margin-left: 6px; padding: 0 6px; border: 0; border-radius: 4px; background: transparent; color: var(--muted); font: 12px Arimo, Arial, sans-serif; }
 .row-act:hover, .row-act:focus-visible { color: var(--text); background: var(--surface-2); }
 .note-line { flex: none; padding: var(--space-8) var(--space-12); border-top: 1px solid var(--border); }
@@ -249,6 +260,13 @@ dialog.approval::backdrop { background: transparent; }
 .sql-box { max-width: 100%; max-height: 160px; margin: 0; overflow: auto; padding: var(--space-8) var(--space-12); border: 1px solid var(--border); border-radius: 8px; text-align: left; }
 .state > .sql-box { max-height: 200px; }
 .code > pre:first-child { padding-left: var(--space-12); }
+
+/* Read-only code. SQL takes the design's `.k` and `.s`; JSON the colors of the JSON editor. */
+.code-comment { color: var(--muted); }
+.code-json .tk { color: var(--accent); }
+.code-json .ts { color: var(--string); }
+.code-json .tn { color: color-mix(in srgb, var(--danger) 55%, var(--accent)); }
+.code-json .tp { color: var(--muted); }
 .btn.row-btn { height: 24px; }
 
 /* Object browser and command search */

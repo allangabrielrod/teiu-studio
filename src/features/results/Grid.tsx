@@ -2,7 +2,9 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { useMemo, useRef } from "react";
 import type { Cell } from "../../ipc";
 import { useCellSelection } from "./useCellSelection";
-import { columnWidths } from "./widths";
+import { useColumnResize } from "./useColumnResize";
+import { columnWidths, fitWidth } from "./widths";
+import { contentWidth } from "./contentWidth";
 
 const ROW = 30;
 // What the server side cuts a value at, before adding "…".
@@ -11,7 +13,13 @@ const CUT_AT = 10_000;
 /** `clipped` says that some value of the result arrived cut. */
 export function Grid({ columns, rows, clipped }: { columns: string[]; rows: Cell[][]; clipped?: boolean }) {
   const scroller = useRef<HTMLDivElement>(null);
-  const widths = useMemo(() => columnWidths(columns, rows), [columns, rows]);
+  const natural = useMemo(() => columnWidths(columns, rows), [columns, rows]);
+  const resize = useColumnResize({
+    id: JSON.stringify(["grid", columns]),
+    current: () => natural,
+    fit: (column, header) => fitWidth(rows, column, contentWidth(header)),
+  });
+  const widths = resize.widths ?? natural;
   const virtual = useVirtualizer({ count: rows.length, getScrollElement: () => scroller.current, estimateSize: () => ROW, overscan: 10 });
   const width = widths.reduce((a, b) => a + b, 0);
   // A cell off screen is not in the document; the header covers the first row of the view.
@@ -44,7 +52,10 @@ export function Grid({ columns, rows, clipped }: { columns: string[]; rows: Cell
     >
       <div className="grid-row grid-head" role="row" style={{ minWidth: width }}>
         {columns.map((name, i) => (
-          <div key={i} role="columnheader" style={{ width: widths[i] }} {...selection.headerProps(i)} className={`grid-cell ${selection.headerProps(i).className}`}>{name}</div>
+          <div key={i} role="columnheader" style={{ width: widths[i] }} {...resize.header(i, { ...selection.headerProps(i), className: `grid-cell ${selection.headerProps(i).className}` })}>
+            {name}
+            {resize.edges(i)}
+          </div>
         ))}
       </div>
       <div style={{ height: virtual.getTotalSize(), position: "relative", minWidth: width }}>

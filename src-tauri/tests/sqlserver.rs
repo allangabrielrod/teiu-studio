@@ -655,6 +655,43 @@ async fn lists_procedures_with_their_parameters() {
 }
 
 #[tokio::test]
+async fn keeps_the_logins_inside_the_security_folder() {
+    if !sqlserver_server::available() {
+        return;
+    }
+    // Arrange
+    let session = writable().await;
+
+    // Act
+    let found = labels(&session, "security", None).await;
+
+    // Assert
+    assert_eq!(found, ["Logins"]);
+}
+
+#[tokio::test]
+async fn says_that_a_server_without_an_agent_has_no_jobs() {
+    if !sqlserver_server::available() {
+        return;
+    }
+    // Arrange: the test server is Azure SQL Edge, which has no Agent.
+    let session = writable().await;
+    let node = NodeRef {
+        kind: "jobs".into(),
+        ..Default::default()
+    };
+
+    // Act
+    let result = session.children(&node).await;
+
+    // Assert
+    assert_eq!(
+        result.unwrap_err().message,
+        "This server has no SQL Server Agent"
+    );
+}
+
+#[tokio::test]
 async fn opens_every_folder_of_the_tree() {
     if !sqlserver_server::available() {
         return;
@@ -664,6 +701,7 @@ async fn opens_every_folder_of_the_tree() {
     let folders = [
         "server",
         "databases",
+        "security",
         "logins",
         "database",
         "users",

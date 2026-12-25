@@ -1,5 +1,6 @@
 /** Strings the app has that the design catalogs do not: [pt-BR, es, zh-CN]. */
 export const extra: Record<string, [string, string, string]> = {
+  "Drag the right edge to resize. Double-click it to fit the content.": ["Arraste a borda direita para redimensionar. Clique duas vezes nela para ajustar ao conteúdo.", "Arrastra el borde derecho para cambiar el ancho. Haz doble clic en él para ajustarlo al contenido.", "拖动右边缘可调整宽度，双击可适应内容。"],
   "1 cell selected": ["1 célula selecionada", "1 celda seleccionada", "已选择 1 个单元格"],
   "{0} cells selected": ["{0} células selecionadas", "{0} celdas seleccionadas", "已选择 {0} 个单元格"],
   "Copy": ["Copiar", "Copiar", "复制"],
@@ -427,6 +428,10 @@ export const extra: Record<string, [string, string, string]> = {
   "This table uses the {0} engine, which cannot undo changes, so it cannot be edited here": ["Esta tabela usa o motor {0}, que não desfaz alterações, por isso não pode ser editada aqui", "Esta tabla usa el motor {0}, que no puede deshacer cambios, así que no se puede editar aquí", "此表使用 {0} 引擎，无法撤销更改，因此不能在此编辑"],
   "{0} takes hexadecimal, such as 0x0A1B": ["{0} aceita hexadecimal, como 0x0A1B", "{0} admite hexadecimal, como 0x0A1B", "{0} 需要十六进制值，例如 0x0A1B"],
   "Logins": ["Logins", "Inicios de sesión", "登录名"],
+  "Security": ["Segurança", "Seguridad", "安全性"],
+  "SQL Server Agent jobs": ["Jobs do SQL Server Agent", "Trabajos del Agente SQL Server", "SQL Server 代理作业"],
+  "This server has no SQL Server Agent": ["Este servidor não tem SQL Server Agent", "Este servidor no tiene Agente SQL Server", "此服务器没有 SQL Server 代理"],
+  "No permission to see the jobs in msdb": ["Sem permissão para ver os jobs em msdb", "Sin permiso para ver los trabajos en msdb", "没有权限查看 msdb 中的作业"],
   "Synonyms": ["Sinônimos", "Sinónimos", "同义词"],
   "Windows": ["Windows", "Windows", "Windows"],
   "Microsoft Entra ID": ["Microsoft Entra ID", "Microsoft Entra ID", "Microsoft Entra ID"],

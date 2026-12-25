@@ -1,10 +1,11 @@
 /** The tab of one object: what it is, and its data, columns, indexes or definition. */
 import { useEffect, useState } from "react";
 import { errorMessage } from "../../app/errors";
-import { useApp, useT } from "../../app/store";
+import { useActive, useApp, useT } from "../../app/store";
 import { api, toDbError, type DbError } from "../../ipc";
 import { walker } from "../../theme";
 import { Art } from "../../theme/Art";
+import { Code } from "../code/Code";
 import { Grid } from "../results/Grid";
 import { usePreferences } from "../settings/preferences";
 import { newQueryFor, openObject, exportDumpOf } from "./actions";
@@ -140,11 +141,12 @@ function Indexes({ object }: { object: ObjectTab }) {
 }
 
 function Definition({ object }: { object: ObjectTab }) {
+  const engine = useActive()?.engine;
   const { value, error } = useRead(() => api.objectDefinition(object.connectionId, nodeOf(object)));
   if (value === undefined) return <Pending error={error} />;
   return (
     <div className="definition">
-      <pre className="mono">{value}</pre>
+      <pre className="mono"><Code code={value} engine={engine} /></pre>
     </div>
   );
 }

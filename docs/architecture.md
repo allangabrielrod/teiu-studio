@@ -31,6 +31,7 @@ The interface never talks to a database and never receives a stored password.
 | `src/features/tree` | object browser, loaded one level at a time; remembers open nodes and picked databases |
 | `src/features/objects` | object tabs, the object menu's actions and the drop confirmation |
 | `src/features/editor` | tabs and the CodeMirror editor |
+| `src/features/code` | read-only highlighted code, with the editor's grammars |
 | `src/features/settings` | settings screen and locally stored preferences |
 | `src/features/results` | run state, virtualized grid, confirmation |
 | `src/features/plan` | query planner: plan steps and index suggestion |
@@ -468,7 +469,7 @@ the request's nonce. Any failure is a refusal.
    place that chooses a driver. The engine is part of the profile and cannot change once saved.
 2. Give `guard.rs` the engine's dialect, with tests for the syntax it could misread.
 3. Set `supported` for the engine in `src/app/engines.ts`, which holds its port, default database
-   and SSL modes, and add its editor dialect in `SqlEditor.tsx`.
+   and SSL modes, and add its editor dialect in `features/code/grammar.ts`.
 4. Say which screens work with it (`allTools` and `worksWith` in `engines.ts`) and disable the
    others: the formatter, the planner, the profiler and backup are written for PostgreSQL.
 5. Add tests against a real server in `dev/docker-compose.yml`.

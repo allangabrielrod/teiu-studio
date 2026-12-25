@@ -3,6 +3,7 @@ import { errorMessage } from "../../app/errors";
 import { Modal } from "../../app/Modal";
 import { useActive, useApp, useT } from "../../app/store";
 import { api, toDbError, type DbError, type DocumentPage, type FindQuery, type Profile, type ShownDocument } from "../../ipc";
+import { Code } from "../code/Code";
 import { usePreferences } from "../settings/preferences";
 import { findText, noQuery } from "./find";
 import { useDocuments, type OpenCollection } from "./store";
@@ -181,7 +182,7 @@ function Card({ document, raw, readOnly, onEdit }: { document: ShownDocument; ra
   return (
     <article className="mono doc">
       <div style={{ flex: 1, minWidth: 0, lineHeight: "21px", overflowWrap: "anywhere", userSelect: "text" }}>
-        {fields ? <Fields fields={fields} /> : <pre className="mono" style={{ margin: 0, whiteSpace: "pre-wrap" }}>{document.text}</pre>}
+        {fields ? <Fields fields={fields} /> : <pre className="mono" style={{ margin: 0, whiteSpace: "pre-wrap" }}><Code code={document.text} engine="json" /></pre>}
       </div>
       <button
         type="button" className="btn" disabled={!!readOnly || !document.editable} onClick={onEdit}
@@ -248,7 +249,7 @@ function Editor({ profile, collection, draft, onClose, onDone }: { profile: Prof
       <Modal label={t("Delete this document?")} onClose={onClose}>
         <h2>{t("Delete this document?")}</h2>
         <div>{collection.database}.{collection.name} · {profile.name}</div>
-        <pre className="mono sql-box">{original}</pre>
+        <pre className="mono sql-box"><Code code={original} engine="json" guarded /></pre>
         {production && (
           <label className="field">
             {t("Type {0} to continue", profile.name)}

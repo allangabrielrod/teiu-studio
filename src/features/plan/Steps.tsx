@@ -1,11 +1,13 @@
 import { useState } from "react";
-import { useApp, useT } from "../../app/store";
+import { useActive, useApp, useT } from "../../app/store";
+import { Code } from "../code/Code";
 import { suggestIndex, type Plan } from "./plan";
 
 /** `hint` says where a suggestion goes when it is not a script for the editor. */
 export function Steps({ plan, hint }: { plan: Plan; hint?: string }) {
   const t = useT();
   const copy = useApp((s) => s.copyToEditor);
+  const engine = useActive()?.engine;
   const [selected, setSelected] = useState(() => plan.steps.reduce((worst, step, i) => (step.ms > plan.steps[worst].ms ? i : worst), 0));
   const step = plan.steps[selected];
   const suggestion = step.node ? suggestIndex(step.node) : step.suggestion;
@@ -39,7 +41,7 @@ export function Steps({ plan, hint }: { plan: Plan; hint?: string }) {
         {suggestion && (
           <>
             <div className="cap next">{t("Suggestion")}</div>
-            <pre className="mono sql-box">{suggestion}</pre>
+            <pre className="mono sql-box"><Code code={suggestion} engine={engine} /></pre>
             {!hint && <button className="btn" style={{ flex: "none" }} onClick={() => copy(suggestion)}>{t("Copy to editor")}</button>}
             {hint && <div>{t(hint)}</div>}
             <div className="mu">{t("Check it on a copy of your data before using it.")}</div>

@@ -1,6 +1,8 @@
 import { useMemo } from "react";
 import { engineOf } from "../../app/engines";
 import { useActive, useApp, useT, type Explain } from "../../app/store";
+import type { Engine } from "../../ipc";
+import { Code } from "../code/Code";
 import { ConfirmDialog } from "../results/ConfirmDialog";
 import { Failure, Running, Waiting } from "../results/ResultsPanel";
 import { isCassandraTrace, parseCassandraTrace } from "./cassandraPlan";
@@ -105,7 +107,7 @@ function Pending({ plan, sql, engine }: { plan: Explain | undefined; sql: string
       {plan && <b>{t("Nothing was run.")}</b>}
       {sql.trim() ? (
         <>
-          <pre className="mono sql-box">{sql}</pre>
+          <pre className="mono sql-box"><Code code={sql} engine={engine as Engine} /></pre>
           <span className="mu">{t(engine === "postgres" ? "EXPLAIN ANALYZE executes the statement: a write really changes your data." : engine === "cassandra" ? "Cassandra has no query plan: the statement is run and its trace is shown. Only a SELECT is traced." : "A statement that only reads is run to be measured. One that writes is not run: its plan is estimated.")}</span>
         </>
       ) : (
