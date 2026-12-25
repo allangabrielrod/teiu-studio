@@ -117,7 +117,7 @@ function Body({ run }: { run: Run | undefined }) {
       return (
         <>
           {run.destructive && worksWith(engineOf(active), "backup") && <div className="bar"><BackupOffer /></div>}
-          <Grid columns={run.columns} rows={run.rows} />
+          <Grid columns={run.columns} rows={run.rows} clipped={run.clipped} />
         </>
       );
   }
