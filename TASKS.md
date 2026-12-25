@@ -117,7 +117,9 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [x] `teiu-studio mcp` over stdio, permissions per assistant and connection, tokens, limits,
   hidden columns, activity log and the approval bridge (#32)
 - [x] `describe_schema` and `run_read` on every engine (#32)
-- [ ] AI access screen (#33) and approval dialog (#34)
+- [ ] AI access screen (#33)
+- [x] Approval dialog (#34)
+- [ ] Try the approval dialog in the native window on each system, with a real assistant
 - [ ] The other tools: `sample_rows`, `er_diagram`, `run_write`, `saved_queries`, `save_query`,
   `history`, `explain`, `profile`, `export`, `import`, `list_backups`, `backup`, `restore`
 - [ ] Try `mcp` on Windows and Linux, and keychain access from it on each system

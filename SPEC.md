@@ -1335,8 +1335,8 @@ Shortcuts, Editor, Connections and safety, and About are done. Backups has the d
 ## AI access (MCP)
 
 Screens `Mcp` and `McpApproval`. **Partial.** The server, the permissions, the approval bridge,
-the activity log, `describe_schema` and `run_read` work on every engine. The two screens and
-the other tools do not exist yet, and an unimplemented tool is not listed to assistants.
+the activity log, the approval dialog, `describe_schema` and `run_read` work on every engine.
+The AI access screen and the other tools do not exist yet, and an unimplemented tool is not listed to assistants.
 
 Teiú Studio runs an MCP server that assistants start with:
 
@@ -1385,8 +1385,13 @@ text that holds it without naming the column. The screen must say so.
 A request that must be asked is denied when the app is not running, its window is closed or
 minimized, or the dialog is not listening. It runs only exactly as shown.
 
-A write request opens a dialog with the database, the number of rows and the statement, with
-**Deny** and **Allow once**. No answer in 60 seconds means deny. An activity log keeps time,
+A request that must be asked, a read included, opens a dialog **(Done)** whose title says what
+is wanted, with the connection, database, environment, the number of rows when known and the
+request, with **Deny** and **Allow once**. No answer in 60 seconds means deny, and so does
+`Escape`; `Enter` presses nothing. The request is shown whole, in the order it is written, with
+control, bidirectional and other invisible characters written as their code points. Requests
+are shown one at a time, the oldest first, and **Allow once** is off for the first second of
+each, so a click meant for something else approves nothing. An activity log keeps time,
 assistant, database, request and result. **Revoke on all databases** removes an assistant's
 access. Passwords and connection settings are never exposed.
 
