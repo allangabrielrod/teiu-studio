@@ -11,11 +11,14 @@ All notable changes are listed here. The format follows
 - MongoDB connections, by fields or a connection string, with TLS and SSH tunnel, an object
   browser, and a documents screen with a JSON filter, tree, JSON and table views, and adding,
   editing and deleting one document. Read-only and production connections cannot write.
+- SQL Server: import of CSV, JSON and SQL files, in one transaction, with batches that may not
+  be undone confirmed first; a query planner that measures queries and only estimates the plan
+  of statements that write; and a profiler over the statistics of cached queries.
 - SQL Server connections with SQL Server authentication, encryption options, named instances
   and SSH tunnel, an object browser, and a T-SQL editor with completion, `GO` batches, several
   result sets, cancel and query timeout; history, saved queries and CSV and JSON export.
   Read-only and production connections only run queries, and destructive statements are
-  confirmed. Import, the planner, the profiler and backup do not work with SQL Server yet.
+  confirmed. Backup does not work with SQL Server yet.
 - SQL Server tables: the structure with **Add column**, and the table editor, which reviews the
   SQL before applying it in one transaction.
 - SQL Server: ER diagram with **Export PNG**, export of query results and tables as SQL

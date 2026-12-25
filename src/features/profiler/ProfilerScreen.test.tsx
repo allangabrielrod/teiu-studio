@@ -97,6 +97,19 @@ describe("ProfilerScreen", () => {
     expect(host.textContent).toContain("UPDATE performance_schema.setup_consumers");
   });
 
+  it("says which grant lets a SQL Server user read the statistics", async () => {
+    // Arrange
+    onMysql();
+    useApp.setState((s) => ({ connections: s.connections.map((c) => ({ ...c, engine: "sqlserver" as const })) }));
+    snapshot.mockResolvedValue({ status: "noPrivilege" });
+
+    // Act
+    await render();
+
+    // Assert
+    expect(host.textContent).toContain("GRANT VIEW SERVER PERFORMANCE STATE TO [u];");
+  });
+
   it("says which grant lets the user read the digests", async () => {
     // Arrange
     onMysql();

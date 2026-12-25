@@ -133,6 +133,22 @@ describe("worksWith", () => {
     // Assert
     expect(works).toBe(true);
   });
+
+  it("opens the planner for SQL Server", () => {
+    // Act
+    const works = worksWith(sqlServer, "plan");
+
+    // Assert
+    expect(works).toBe(true);
+  });
+
+  it("keeps backup closed for SQL Server", () => {
+    // Act
+    const works = worksWith(sqlServer, "backup");
+
+    // Assert
+    expect(works).toBe(false);
+  });
 });
 
 describe("worksWith", () => {
