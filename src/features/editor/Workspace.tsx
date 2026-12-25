@@ -60,7 +60,7 @@ export function Workspace() {
           <div className="banner">
             <b>{t("Production")}</b>
             <span className="mu">{t(writable ? "Writing is enabled for this session." : "Read-only until you enable writing.")}</span>
-            <button className="btn sp" style={{ height: 28 }} disabled={!connected} onClick={() => void setWritable(!writable)}>
+            <button className="btn sp" disabled={!connected} onClick={() => void setWritable(!writable)}>
               {t(writable ? "Back to read-only" : "Enable writing")}
             </button>
           </div>

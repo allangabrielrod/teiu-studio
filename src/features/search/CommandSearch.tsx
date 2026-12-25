@@ -139,7 +139,7 @@ function Palette() {
             </a>
           ))}
         </div>
-        {found.length === 0 && <div className="mu" style={{ padding: "14px 16px" }}>{t("Nothing matches.")}</div>}
+        {found.length === 0 && <div className="mu palnone">{t("Nothing matches.")}</div>}
         <div className="palfoot">{t("↑ ↓ to choose · Enter to open · Esc to close")}</div>
       </div>
     </div>

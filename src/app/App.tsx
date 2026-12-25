@@ -1,4 +1,5 @@
 import { Suspense, useEffect } from "react";
+import { ApprovalDialog } from "../features/approval/ApprovalDialog";
 import { ConnectionForm } from "../features/connections/ConnectionForm";
 import { DeleteDialog } from "../features/connections/DeleteDialog";
 import { useTableTitle } from "../features/table/views";
@@ -144,6 +145,7 @@ export function App() {
       <DeleteDialog />
       <SaveDialog />
       <CommandSearch />
+      <ApprovalDialog />
       {toast && <div className="toast" role="status">{toast}</div>}
     </div>
   );

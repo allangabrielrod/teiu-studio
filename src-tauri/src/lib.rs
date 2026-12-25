@@ -12,6 +12,8 @@ pub mod import;
 mod json_file;
 mod key_commands;
 pub mod key_transfer;
+pub mod mcp;
+mod mcp_commands;
 mod mysql_script;
 mod oraclesql;
 mod redact;
@@ -42,6 +44,7 @@ pub fn run() {
             )));
             app.manage(saved::SavedQueries::new(dir.clone()));
             let known_hosts = dir.join("known_hosts");
+            mcp_commands::start(app.handle(), &dir);
             let store = store::Store::new(dir);
             app.manage(commands::AppState::new(store, history, known_hosts));
             Ok(())
@@ -122,6 +125,19 @@ pub fn run() {
             backup_commands::choose_restore_file,
             backup_commands::restore_backup,
             backup_commands::cancel_backup,
+            mcp_commands::mcp_state,
+            mcp_commands::set_mcp_enabled,
+            mcp_commands::create_assistant,
+            mcp_commands::rotate_assistant_token,
+            mcp_commands::delete_assistant,
+            mcp_commands::revoke_assistant,
+            mcp_commands::set_grant,
+            mcp_commands::mcp_preset,
+            mcp_commands::mcp_activity,
+            mcp_commands::clear_mcp_activity,
+            mcp_commands::mcp_approvals_ready,
+            mcp_commands::mcp_pending_approvals,
+            mcp_commands::mcp_answer_approval,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

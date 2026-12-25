@@ -62,7 +62,7 @@ function Themes() {
   ];
   return groups.map((group) => (
     <div key={group.name}>
-      <div className="cap" style={{ padding: "12px 12px 0" }}>{t(group.name)}</div>
+      <div className="cap settings-cap">{t(group.name)}</div>
       <div className="themes">
         {group.list.map((x) => (
           // The theme's class gives the card that theme's colors.
@@ -171,8 +171,8 @@ function Editor() {
       <Toggle ready id="uppercaseKeywords" name="Uppercase keywords" help="Applied when you press Format" />
       <Toggle ready id="wrapLines" name="Wrap long lines" help="Instead of scrolling sideways" />
       <Choice ready id="rowLimit" name="Row limit" help="Rows kept from each query result. The SQL is not changed." options={[[100, "100"], [500, "500"], [1000, "1000"]]} />
-      <div style={{ padding: 14 }}>
-        <div className="cap" style={{ paddingLeft: 0 }}>{t("Preview")}</div>
+      <div className="editor-sample">
+        <div className="cap">{t("Preview")}</div>
         <div className="editor-preview">
           <Preview text={formatSql(sample, { uppercase: uppercaseKeywords, tabWidth }) ?? sample} />
         </div>
@@ -245,7 +245,7 @@ function About() {
   const theme = useApp((s) => s.theme);
   return (
     <>
-      <div style={{ display: "flex", alignItems: "center", gap: 24, padding: "24px 16px" }}>
+      <div className="about-head">
         <Art svg={mascot(theme)} height={96} />
         <div>
           <div style={{ fontSize: 32, fontWeight: 700, lineHeight: "36px" }}>Teiú Studio</div>

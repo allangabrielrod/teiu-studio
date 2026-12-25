@@ -48,7 +48,7 @@ export function ConfirmDialog({ sql, risks, more = 0, note, title = "Run this st
       {note && <div>{note}</div>}
       {more > 0 && <div>{t("And {0} more destructive statements.", more)}</div>}
       <div>{t("Database")}: <b>{database}</b> · {active.name}</div>
-      <pre className="mono" style={{ margin: 0, maxHeight: 160, overflow: "auto", border: "1px solid var(--border)", borderRadius: 8, padding: "8px 14px" }}>{sql}</pre>
+      <pre className="mono sql-box">{sql}</pre>
       {production && (
         <label className="field">
           {t("Type {0} to continue", active.name)}

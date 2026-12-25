@@ -16,18 +16,18 @@ export function ConnectionError({ title, error, tunneled, onTrust }: Props) {
   const hostKey = error.hostKey;
   const database = tunneled && (error.kind === "connection" || error.kind === "sql");
   return (
-    <div role="alert" className="err" style={{ maxWidth: 620 }}>
+    <div role="alert" className="err connect">
       <b>{title}</b>
       {error.kind === "ssh" && <div>{t("The SSH tunnel failed.")}</div>}
       {database && <div>{t("The database connection failed, through the SSH tunnel.")}</div>}
-      <div className="mono" style={{ marginTop: 6 }}>{errorMessage(t, error)}</div>
-      {error.hint && <div style={{ marginTop: 6 }}>{t(error.hint)}</div>}
-      {error.kind === "ssh" && error.detail && <div className="mono" style={{ marginTop: 6 }}>{errorDetail(t, error)}</div>}
+      <div className="mono">{errorMessage(t, error)}</div>
+      {error.hint && <div>{t(error.hint)}</div>}
+      {error.kind === "ssh" && error.detail && <div className="mono">{errorDetail(t, error)}</div>}
       {hostKey && (
         <>
-          <div style={{ marginTop: 6 }}>{t("Trust it only if this fingerprint matches the one of {0}.", `${hostKey.host}:${hostKey.port}`)}</div>
+          <div>{t("Trust it only if this fingerprint matches the one of {0}.", `${hostKey.host}:${hostKey.port}`)}</div>
           <div className="mono">{hostKey.fingerprint}</div>
-          <button type="button" className="btn" style={{ marginTop: 8 }} onClick={() => onTrust(hostKey)}>{t("Trust this host key")}</button>
+          <button type="button" className="btn" onClick={() => onTrust(hostKey)}>{t("Trust this host key")}</button>
         </>
       )}
     </div>

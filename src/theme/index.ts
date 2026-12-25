@@ -9,11 +9,13 @@ function isDark(hex: string): boolean {
 
 /** One `.t-<id>` rule of CSS variables per theme, generated from the design tokens. */
 export function themeCss(): string {
+  // The spacing scale is the same in every theme; each rule carries it so that one class gives all the tokens.
+  const spacing = tokens.spacing.tokens.map((t) => `--${t.name}:${t.value}`).join(";");
   return themes
     .map(({ id }) => {
       const values = tokens.color.tokens.map((t) => [t.name, (t.value as Record<string, string>)[id]]);
       const scheme = isDark(Object.fromEntries(values).bg) ? "dark" : "light";
-      return `.t-${id}{${values.map(([n, v]) => `--${n}:${v}`).join(";")};color-scheme:${scheme}}`;
+      return `.t-${id}{${values.map(([n, v]) => `--${n}:${v}`).join(";")};${spacing};color-scheme:${scheme}}`;
     })
     .join("\n");
 }
