@@ -10,17 +10,18 @@ export function Steps({ plan, hint }: { plan: Plan; hint?: string }) {
   const step = plan.steps[selected];
   const suggestion = step.node ? suggestIndex(step.node) : step.suggestion;
   return (
-    <div style={{ display: "flex", gap: 10, flex: 1, minHeight: 0 }}>
-      <section className="panel" style={{ flex: 1, padding: 12, gap: 8, overflow: "auto" }}>
+    <div className="panels fill">
+      <section className="panel steps">
         {plan.steps.map((x, i) => (
           <button
             key={i}
             aria-pressed={i === selected}
             onClick={() => setSelected(i)}
-            style={{ flex: "none", marginLeft: x.depth * 28, minHeight: 64, textAlign: "left", border: `2px solid var(${i === selected ? "--accent" : "--border"})`, borderRadius: 8, background: "var(--bg)", color: "var(--text)", font: "inherit", padding: "8px 12px", display: "flex", flexDirection: "column", gap: 6 }}
+            className="step"
+            style={{ marginLeft: x.depth * 28 }}
           >
-            <span style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
-              <span style={{ minWidth: 0, overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis" }} title={x.info}>
+            <span className="step-head">
+              <span className="step-name" title={x.info}>
                 <b>{x.name}</b> <span className="mu">{x.info}</span>
               </span>
               <span className="mono" style={{ whiteSpace: "nowrap" }}>{plan.estimated ? x.rows : `${x.ms.toFixed(1)} ms · ${x.share}%`}</span>
@@ -29,16 +30,16 @@ export function Steps({ plan, hint }: { plan: Plan; hint?: string }) {
           </button>
         ))}
       </section>
-      <section className="panel" style={{ width: 300, padding: 16, gap: 12, overflow: "auto" }}>
-        <div className="cap" style={{ padding: 0 }}>{t("Selected step")}</div>
+      <section className="panel step-detail">
+        <div className="cap">{t("Selected step")}</div>
         <b style={{ fontSize: 17 }}>{step.name}</b>
         <div>{t(step.note)}</div>
         {step.info && <div className="mono" style={{ overflowWrap: "anywhere" }}>{step.info}</div>}
         {!plan.estimated && <div className="mu">{t("Share of time: {0}", `${step.share}%`)}</div>}
         {suggestion && (
           <>
-            <div className="cap" style={{ padding: "16px 0 0" }}>{t("Suggestion")}</div>
-            <pre className="mono" style={{ margin: 0, padding: 10, background: "var(--bg)", borderRadius: 6, whiteSpace: "pre-wrap" }}>{suggestion}</pre>
+            <div className="cap next">{t("Suggestion")}</div>
+            <pre className="mono sql-box">{suggestion}</pre>
             {!hint && <button className="btn" style={{ flex: "none" }} onClick={() => copy(suggestion)}>{t("Copy to editor")}</button>}
             {hint && <div>{t(hint)}</div>}
             <div className="mu">{t("Check it on a copy of your data before using it.")}</div>

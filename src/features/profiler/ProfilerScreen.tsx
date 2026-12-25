@@ -121,14 +121,14 @@ function Unavailable({ installed, id }: { installed: boolean; id: string }) {
           <b>{t("The profiler needs pg_stat_statements")}</b>
           <span>{t(installed ? "The extension is installed, but the server did not load it." : "This database does not have the extension.")}</span>
           <span className="mu">{t("Add this to postgresql.conf, keeping any library already listed, and restart the server:")}</span>
-          <pre className="mono" style={{ margin: 0 }}>{PRELOAD}</pre>
+          <pre className="mono">{PRELOAD}</pre>
           {!installed && (
             <>
               <span className="mu">{t("Then run this in the database, with a role allowed to create extensions:")}</span>
-              <pre className="mono" style={{ margin: 0 }}>{CREATE}</pre>
+              <pre className="mono">{CREATE}</pre>
             </>
           )}
-          <div style={{ display: "flex", gap: 8 }}>
+          <div className="row">
             {!installed && <button className="btn" onClick={() => copyToEditor(CREATE)}>{t("Copy to editor")}</button>}
             <button className="btn pri" onClick={() => void poll(id)}>{t("Check again")}</button>
           </div>
@@ -156,8 +156,8 @@ function NoDigests({ reason, id }: { reason: "performanceSchemaOff" | "digestsOf
           <b>{t("The profiler needs the statement digests of performance_schema")}</b>
           <span>{t(problem)}</span>
           <span className="mu">{t(remedy)}</span>
-          <pre className="mono" style={{ margin: 0 }}>{code}</pre>
-          <div style={{ display: "flex", gap: 8 }}>
+          <pre className="mono">{code}</pre>
+          <div className="row">
             {reason !== "performanceSchemaOff" && <button className="btn" onClick={() => copyToEditor(code)}>{t("Copy to editor")}</button>}
             <button className="btn pri" onClick={() => void poll(id)}>{t("Check again")}</button>
           </div>
@@ -181,8 +181,8 @@ function NoServerState({ id }: { id: string }) {
           <b>{t("The profiler needs permission to read the server's statistics")}</b>
           <span>{t("Your user is not allowed to read the statistics of cached queries.")}</span>
           <span className="mu">{t("Ask an administrator to run this in the master database. Azure SQL Database needs VIEW DATABASE STATE in the database instead.")}</span>
-          <pre className="mono" style={{ margin: 0 }}>{code}</pre>
-          <div style={{ display: "flex", gap: 8 }}>
+          <pre className="mono">{code}</pre>
+          <div className="row">
             <button className="btn" onClick={() => copyToEditor(code)}>{t("Copy to editor")}</button>
             <button className="btn pri" onClick={() => void poll(id)}>{t("Check again")}</button>
           </div>
@@ -206,8 +206,8 @@ function NoViews({ id }: { id: string }) {
           <b>{t("The profiler needs permission to read the server's statistics")}</b>
           <span>{t("Your user is not allowed to read the server's dynamic performance views.")}</span>
           <span className="mu">{t("Ask an administrator to run this, signed in as SYS:")}</span>
-          <pre className="mono" style={{ margin: 0 }}>{code}</pre>
-          <div style={{ display: "flex", gap: 8 }}>
+          <pre className="mono">{code}</pre>
+          <div className="row">
             <button className="btn" onClick={() => copyToEditor(code)}>{t("Copy to editor")}</button>
             <button className="btn pri" onClick={() => void poll(id)}>{t("Check again")}</button>
           </div>
@@ -237,7 +237,7 @@ export function Cards() {
   const window = t(paused ? "paused" : recent ? "last minute" : "measuring…");
   const slow = slowCount(snapshot.statements);
   return (
-    <div style={{ display: "flex", gap: 10 }}>
+    <div className="cards">
       <Card label={t("Queries / min")} value={recent?.perMinute ?? "—"} note={window} />
       <Card label={t("Mean latency")} value={recent?.meanMs != null ? formatMs(recent.meanMs) : "—"} note={window} />
       <Card label={t("Slow queries (> 40 ms)")} value={slow} bad={slow > 0} note={t(cached)} />
@@ -271,7 +271,7 @@ export function Chart({ id }: { id: string }) {
       <div
         role="img"
         aria-label={description}
-        style={{ display: "flex", alignItems: "flex-end", gap: 6, height: 160, padding: "12px 16px 0" }}
+        className="chart"
       >
         {means.every((ms) => ms === null) && (
           <span className="mu" style={{ alignSelf: "center", margin: "0 auto" }}>
@@ -292,7 +292,7 @@ export function Chart({ id }: { id: string }) {
           />
         ))}
       </div>
-      <div className="mu" style={{ display: "flex", justifyContent: "space-between", padding: "6px 16px 10px", fontSize: 11 }}>
+      <div className="mu chart-axis">
         <span>{t("{0} min ago", CHART_MINUTES)}</span>
         <span>{t("now")}</span>
       </div>
@@ -324,7 +324,7 @@ export function Slowest() {
         {recording?.end && <button className="btn sp" onClick={discard}>{t("Discard recording")}</button>}
       </div>
       {snapshot.hidden > 0 && (
-        <div className="mu" style={{ padding: "6px 12px" }}>
+        <div className="mu panel-note">
           {t("Statements of other users are hidden: {0}. Reading them needs the pg_read_all_stats role.", snapshot.hidden)}
         </div>
       )}

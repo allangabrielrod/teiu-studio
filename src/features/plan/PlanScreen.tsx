@@ -66,7 +66,7 @@ function SqlPlanScreen() {
             {t(engine === "sqlserver" || engine === "oracle" ? "Show execution plan" : engine === "cassandra" ? "Run and trace" : "Run EXPLAIN ANALYZE")}
           </button>
         </div>
-        {parsed?.estimated && <div className="mu" style={{ padding: "0 12px 10px" }}>{t(reasonOf(engine, parsed.estimated))}</div>}
+        {parsed?.estimated && <div className="mu panel-note">{t(reasonOf(engine, parsed.estimated))}</div>}
       </section>
       {parsed ? (
         <Steps key={plan!.seq} plan={parsed} />
@@ -104,7 +104,7 @@ function Pending({ plan, sql, engine }: { plan: Explain | undefined; sql: string
       {plan && <b>{t("Nothing was run.")}</b>}
       {sql.trim() ? (
         <>
-          <pre className="mono" style={{ margin: 0, maxWidth: "100%", maxHeight: 200, overflow: "auto", textAlign: "left", border: "1px solid var(--border)", borderRadius: 8, padding: "8px 14px" }}>{sql}</pre>
+          <pre className="mono sql-box">{sql}</pre>
           <span className="mu">{t(engine === "postgres" ? "EXPLAIN ANALYZE executes the statement: a write really changes your data." : engine === "cassandra" ? "Cassandra has no query plan: the statement is run and its trace is shown. Only a SELECT is traced." : "A statement that only reads is run to be measured. One that writes is not run: its plan is estimated.")}</span>
         </>
       ) : (

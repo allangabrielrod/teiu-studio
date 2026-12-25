@@ -24,7 +24,7 @@ export function RunProfile({ run }: { run: Run | undefined }) {
   ];
   return (
     <div className="state">
-      <div style={{ display: "flex", gap: 10, alignSelf: "stretch" }}>
+      <div className="cards" style={{ alignSelf: "stretch" }}>
         {figures.map(([label, value]) => (
           <div key={label} className="stat">
             <span className="mu">{t(label)}</span>

@@ -103,9 +103,14 @@ All notable changes are listed here. The format follows
 - The app now needs macOS 10.15 or later (it was 10.13), which the SQL Server driver requires.
 - The app reads much less at startup: screens, the SQL editor and the mascot drawings load when
   first used.
+- Spacing is the same on every screen: the content of each panel starts where its title and
+  table columns do.
 
 ### Fixed
 
+- At the smallest window size, buttons of the table editor, ER diagram and Redis key bars are no
+  longer cut off, messages in the results no longer lose their top and bottom, the AI access
+  permissions can be scrolled, and long dialogs fit the window.
 - The query planner shows the elapsed time while `EXPLAIN ANALYZE` runs.
 - The Profile tab no longer shows the results when the tab has no successful run to profile.
 - The description of the latency chart, read by screen readers, says which minutes were slow.

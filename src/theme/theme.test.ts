@@ -20,6 +20,14 @@ describe("themeCss", () => {
     expect(css).not.toContain("undefined");
   });
 
+  it("gives every theme the spacing scale", () => {
+    // Act
+    const rules = themeCss().split("\n");
+
+    // Assert
+    expect(rules.every((r) => r.includes("--space-12:12px"))).toBe(true);
+  });
+
   it("sets a dark color scheme for a dark background", () => {
     // Act
     const dark = rule("teiu");

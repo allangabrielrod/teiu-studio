@@ -40,7 +40,7 @@ export function ResultsPanel({ mode, setMode }: { mode: Mode; setMode(mode: Mode
   }
 
   return (
-    <section className="panel" style={{ flex: mode === "hidden" ? "none" : 1, height: mode === "hidden" ? 51 : undefined }}>
+    <section className={mode === "hidden" ? "panel" : "panel results"} style={{ flex: mode === "hidden" ? "none" : 1, height: mode === "hidden" ? 51 : undefined }}>
       <div className="bar">
         <button className={`tab ${view === "results" ? "on" : ""}`} aria-pressed={view === "results"} onClick={() => show("results")}>{t("Results")}</button>
         <button className={`tab ${view === "history" ? "on" : ""}`} aria-pressed={view === "history"} onClick={() => show("history")}>{t("History")}</button>
@@ -76,7 +76,7 @@ function Body({ run }: { run: Run | undefined }) {
           tunneled={!!active.ssh}
           onTrust={(key) => void useApp.getState().trustHostKey(active.id, key)}
         />
-        <div style={{ display: "flex", gap: 8 }}>
+        <div className="row">
           <button className="btn pri" onClick={() => void useApp.getState().close(active.id).then(() => open(active.id))}>{t("Retry")}</button>
           <button className="btn" onClick={() => show({ name: "form", id: active.id })}>{t("Edit connection")}</button>
         </div>
@@ -180,11 +180,11 @@ export function Failure({ error }: { error: DbError }) {
   }
   return (
     <div className="state">
-      <div className="err" role="alert" style={{ textAlign: "left", maxWidth: 620 }}>
+      <div className="err" role="alert">
         <b>{t("Query failed")}{error.line ? ` · ${t("Line {0}", error.line)}` : ""}</b>
-        <div className="mono" style={{ marginTop: 6 }}>{errorMessage(t, error)}</div>
-        {error.detail && <div style={{ marginTop: 6 }}>{errorDetail(t, error)}</div>}
-        {error.hint && <div style={{ marginTop: 6 }}>{t(error.hint)}</div>}
+        <div className="mono">{errorMessage(t, error)}</div>
+        {error.detail && <div>{errorDetail(t, error)}</div>}
+        {error.hint && <div>{t(error.hint)}</div>}
       </div>
     </div>
   );

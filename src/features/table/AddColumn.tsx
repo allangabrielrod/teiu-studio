@@ -64,8 +64,7 @@ export function AddColumn({ table, onClose, onAdded }: Props) {
   return (
     <div className="review">
       <form
-        className="bar"
-        style={{ flexWrap: "wrap" }}
+        className="bar wrap"
         onSubmit={(e) => {
           e.preventDefault();
           void preview();

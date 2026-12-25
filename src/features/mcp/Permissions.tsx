@@ -49,8 +49,8 @@ export function Permissions({ overview, assistant, connection, actions }: Props)
   const guard = overview.readGuards[engine.id];
 
   return (
-    <section className="panel" style={{ flex: 1, minWidth: 0 }} aria-label={t("Permissions")}>
-      <div className="bar" style={{ flexWrap: "wrap" }}>
+    <section className="panel permissions" style={{ flex: 1, minWidth: 0 }} aria-label={t("Permissions")}>
+      <div className="bar wrap">
         <b>{connection.name}</b>
         <span className="mu">{engine.name}{environment === "production" && ` · ${t(environments[environment])}`}</span>
         <div className="seg sp" role="group" aria-label={t("Preset for {0}", connection.name)}>
@@ -82,7 +82,7 @@ export function Permissions({ overview, assistant, connection, actions }: Props)
             : t("Oracle has read-only sessions from version 23. Before it, only the app's checks keep a read from writing: use a database user that cannot write.")}
         </div>
       )}
-      <div style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
+      <div className="perm-scroll">
         {view === "tools" ? (
           <div className="tools">
             {[toolGroups.slice(0, 2), toolGroups.slice(2)].map((column, i) => (
@@ -170,7 +170,7 @@ function Limits({ limits, canAsk, save }: { limits: McpLimits; canAsk: boolean; 
           <div className="mu">{t("Never sent to the assistant, exports included")}</div>
           <div className="mu">{t("Not covered: views and functions in the database that expose the data under another name, copies of it in other tables or keys, and text that holds it without naming the column.")}</div>
         </div>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+        <div className="row" style={{ flexWrap: "wrap" }}>
           {limits.hiddenColumns.map((hidden) => (
             <span key={hidden} className="chip">
               {hidden}
@@ -178,8 +178,8 @@ function Limits({ limits, canAsk, save }: { limits: McpLimits; canAsk: boolean; 
             </span>
           ))}
         </div>
-        <form onSubmit={hide} style={{ display: "flex", gap: 6, width: "100%" }}>
-          <input aria-label={t("Column to hide")} placeholder={t("table.column or *.column")} value={column} onChange={(e) => setColumn(e.target.value)} style={{ flex: 1 }} />
+        <form onSubmit={hide} className="row" style={{ width: "100%" }}>
+          <input aria-label={t("Column to hide")} placeholder={t("table.column or *.column")} value={column} onChange={(e) => setColumn(e.target.value)} />
           <button className="btn" disabled={!column.trim()}>{t("Hide column")}</button>
         </form>
       </div>

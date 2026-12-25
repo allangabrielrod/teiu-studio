@@ -6,8 +6,6 @@ import { ConfirmDialog } from "../results/ConfirmDialog";
 import { useKeyTransfer } from "./keys";
 import { Waiting } from "./Waiting";
 
-const body = { padding: 16, display: "flex", flexDirection: "column", gap: 12 } as const;
-
 /** Import and export of the keys of a key-value connection, as a JSON file. */
 export function KeyTransfer() {
   const t = useT();
@@ -28,23 +26,23 @@ export function KeyTransfer() {
 
   return (
     <main className="main">
-      <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
+      <div className="panels start">
         <section className="panel" style={{ flex: 1 }} aria-label={t("Import")}>
           <div className="bar"><b>{t("Import")}</b></div>
-          <div style={body}>
+          <div className="panel-body">
             <div className="drop">{file ? <b>{file.name}</b> : t("Drop a JSON file of keys here")}</div>
             {!json && <span className="err" role="alert">{t("Keys are imported from a JSON file.")}</span>}
             <span className="mu">{t("Keys are written one by one: if the import stops, those already written stay.")}</span>
-            <button className="btn" style={{ justifyContent: "center" }} disabled={!connected || !!running} onClick={() => void choose()}>
+            <button className="btn" disabled={!connected || !!running} onClick={() => void choose()}>
               {t("Choose file")}
             </button>
             {blocked && <span className="mu">{t(active.readOnly ? "This connection is read-only" : "Read-only until you enable writing.")}</span>}
             {locked && !active.readOnly && connected && (
-              <button className="btn" style={{ justifyContent: "center" }} onClick={() => void useApp.getState().setWritable(true)}>
+              <button className="btn" onClick={() => void useApp.getState().setWritable(true)}>
                 {t("Enable writing")}
               </button>
             )}
-            <button className="btn pri" style={{ justifyContent: "center" }} disabled={!file || !json || !connected || blocked || !!running} onClick={() => void importKeys(active!.id)}>
+            <button className="btn pri" disabled={!file || !json || !connected || blocked || !!running} onClick={() => void importKeys(active!.id)}>
               {t("Import file")}
             </button>
             {result && ("keys" in result ? (
@@ -59,13 +57,13 @@ export function KeyTransfer() {
         </section>
         <section className="panel" style={{ flex: 1 }} aria-label={t("Export")}>
           <div className="bar"><b>{t("Export")}</b></div>
-          <div style={body}>
+          <div className="panel-body">
             <label className="field">
               {t("Key pattern")}
               <input className="mono" value={pattern} onChange={(e) => setPattern(e.target.value)} autoCapitalize="off" autoComplete="off" spellCheck={false} />
             </label>
             <span className="mu">{t("Strings, hashes, lists, sets and sorted sets are written to a JSON file, with their expiry.")}</span>
-            <button className="btn pri" style={{ justifyContent: "center" }} disabled={!connected || !!running} onClick={() => void exportKeys(active!.id, pattern)}>
+            <button className="btn pri" disabled={!connected || !!running} onClick={() => void exportKeys(active!.id, pattern)}>
               {t("Export file")}
             </button>
           </div>

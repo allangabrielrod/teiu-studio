@@ -38,7 +38,7 @@ export function ReviewPanel({ table }: { table: OpenTable }) {
 
   return (
     <div className="review">
-      <div className="bar">
+      <div className="bar wrap">
         <b>{t("Review changes")}</b>
         {blocked && <span className="mu">{t("Read-only until you enable writing.")}</span>}
         <button className="btn sp" disabled={applying} onClick={() => closeReview(table)}>{t("Keep editing")}</button>
