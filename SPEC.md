@@ -829,6 +829,39 @@ Deleting a document and dropping an index ask for confirmation, and in productio
 connection name. System collections are never written. A view may run JavaScript that its own
 definition holds. The real guarantee is a database user with only the `read` role.
 
+### Users and permissions (`Users`, `Groups`)
+
+**Partial: PostgreSQL only** (other engines: #141).
+
+- Opened from **Login/Group roles** in the object browser, on the folder or on a role, and from
+  the command search. It shows the roles of the server and the tables of the connected database.
+- **Users** and **Groups** tabs with a filter. A role that can log in is a user; turning **Can
+  log in** on or off moves it between the lists. Built-in `pg_` roles are not listed.
+- **Attributes**: Can log in, Superuser, Create databases, Create users, Replication,
+  connection limit, expiry date and a new password (**Generate**, **Show**/**Hide**).
+- **Members** (groups) and **Member of**, with memberships that would form a loop disabled.
+- **Privileges**: SELECT, INSERT, UPDATE and DELETE per table (ordinary, partitioned and
+  foreign; partitions follow their parent) of a chosen schema; a header grants or revokes a
+  column on all tables. Inherited privileges are locked and name the group or `PUBLIC`, as the
+  server grants them (`NOINHERIT` and PostgreSQL 16 membership options included). Other
+  privileges are left as they are: column privileges a table `REVOKE` would take are granted
+  again. Views, sequences, functions, default privileges and `USAGE` of the schema are not
+  shown.
+- **New user** and **New group** take lowercase names; existing names of any spelling work.
+- Edits accumulate. **Review changes** shows a diff per role and the SQL; **Apply** runs
+  exactly the reviewed statements in one transaction. New roles are created before they are
+  granted. It is refused if an edited role or table changed on the server since it was loaded,
+  and undone if the server only warned instead of granting or revoking.
+- **Delete user…** and **Delete group…** are reviewed on their own: choose who receives the
+  objects and type the name. The connection's account cannot be deleted, nor lose its login or
+  superuser rights. If the role owns something in other databases, they are named and nothing
+  runs.
+- A read-only connection cannot apply; production needs writing enabled. What the account
+  cannot change is disabled, and the server has the last word.
+- A new password is kept only in memory until applied. The server receives a SCRAM-SHA-256
+  verifier computed by the app (PostgreSQL 10 or newer), masked in the diff, the SQL, the
+  history and errors. The server's own statement log records the verifier.
+
 ## Other screens
 
 All **Planned**, except saved queries, History, the query planner, the profiler, the table editor and structure, the ER

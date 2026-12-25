@@ -33,9 +33,11 @@ mod postgres_diagram;
 mod postgres_edit;
 mod postgres_objects;
 mod postgres_profile;
+mod postgres_roles;
 mod postgres_structure;
 pub(crate) mod redis_gate;
 pub mod redis_store;
+pub mod roles;
 pub mod sqlserver;
 pub mod sqlserver_backup;
 mod sqlserver_diagram;
@@ -668,6 +670,10 @@ pub trait Session: Send + Sync {
     }
     /// The key operations of an engine that stores keys rather than tables.
     fn keys(&self) -> Option<&dyn keys::KeyStore> {
+        None
+    }
+    /// The users and permissions of an engine that manages them here.
+    fn roles(&self) -> Option<&dyn roles::RoleStore> {
         None
     }
     /// The backups of an engine whose server writes and reads them itself.

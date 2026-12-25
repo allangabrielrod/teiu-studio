@@ -8,6 +8,10 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- PostgreSQL: a **Users and permissions** screen, opened from **Login/Group roles**, to create,
+  change and delete users and groups, their memberships and table privileges. Changes are
+  reviewed as a diff and SQL and applied in one transaction; passwords are sent as
+  SCRAM-SHA-256 verifiers and never stored (#137, #138, #139, #140).
 - PostgreSQL: an **SQL dump** tab in Backup and restore writes tables to a `.sql` script, with a
   preview and options for data format, `DROP`, `CREATE DATABASE`, owners and gzip. **Export
   SQL** of a table opens it (#105).
