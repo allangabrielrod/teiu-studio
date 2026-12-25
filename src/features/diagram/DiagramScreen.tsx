@@ -38,7 +38,8 @@ function SchemaPicker({ connectionId, database }: { connectionId: string; databa
   const version = useApp((s) => s.treeVersion[connectionId] ?? 0);
   const [schemas, setSchemas] = useState<string[] | null>(null);
   const [error, setError] = useState<DbError | null>(null);
-  const [picked, setPicked] = useState("public");
+  // SQL Server's default schema is not PostgreSQL's.
+  const [picked, setPicked] = useState(engineOf(useActive()).id === "sqlserver" ? "dbo" : "public");
 
   useEffect(() => {
     api.treeChildren(connectionId, { kind: "schemas", database }).then(

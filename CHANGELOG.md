@@ -8,6 +8,14 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- SQL Server: import of CSV, JSON and SQL files, in one transaction, with batches that may not
+  be undone confirmed first; a query planner that measures queries and only estimates the plan
+  of statements that write; and a profiler over the statistics of cached queries.
+- Redis connections to standalone servers, with TLS and SSH tunnel, a tree of databases, key
+  prefixes and ACL users, and a keys screen that searches with `SCAN` and shows, edits,
+  expires and deletes strings, hashes, lists, sets and sorted sets. Read-only and production
+  connections cannot write, and deleting is confirmed. Sentinel and Cluster are not supported
+  yet.
 - Oracle connections by service name, SID or TNS name, with role, TLS and SSH tunnel, without
   Oracle client libraries; an object browser with packages, materialized views, synonyms and
   types, and a PL/SQL editor with completion, `/`-terminated blocks, errors with their line,
@@ -19,8 +27,11 @@ All notable changes are listed here. The format follows
   and SSH tunnel, an object browser, and a T-SQL editor with completion, `GO` batches, several
   result sets, cancel and query timeout; history, saved queries and CSV and JSON export.
   Read-only and production connections only run queries, and destructive statements are
-  confirmed. The table screens, diagram, import, SQL inserts, formatter, planner, profiler and
-  backup do not work with SQL Server yet.
+  confirmed. Backup does not work with SQL Server yet.
+- SQL Server tables: the structure with **Add column**, and the table editor, which reviews the
+  SQL before applying it in one transaction.
+- SQL Server: ER diagram with **Export PNG**, export of query results and tables as SQL
+  inserts, and **Format**, which leaves a script unchanged when its meaning could change.
 - Import of CSV, JSON and SQL files into MySQL. A SQL script with statements that cannot be
   undone, such as `CREATE` or `ALTER`, asks for confirmation, and a failed import says what
   stayed in the database.

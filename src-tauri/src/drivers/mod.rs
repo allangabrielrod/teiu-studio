@@ -1,5 +1,6 @@
 //! Contract every database engine implements, and where an engine's driver is chosen.
 
+pub mod keys;
 pub mod mysql;
 mod mysql_diagram;
 mod mysql_edit;
@@ -15,7 +16,16 @@ mod postgres_diagram;
 mod postgres_edit;
 mod postgres_profile;
 mod postgres_structure;
+mod redis_gate;
+pub mod redis_store;
 pub mod sqlserver;
+mod sqlserver_diagram;
+mod sqlserver_edit;
+mod sqlserver_export;
+pub mod sqlserver_import;
+mod sqlserver_plan;
+mod sqlserver_profile;
+mod sqlserver_structure;
 mod sqlserver_value;
 
 use std::sync::Arc;
@@ -71,6 +81,9 @@ pub async fn connect(
         )),
         Engine::SqlServer => Ok(Arc::new(
             sqlserver::SqlServerSession::connect_with(profile, password, ssh).await?,
+        )),
+        Engine::Redis => Ok(Arc::new(
+            redis_store::RedisSession::connect_with(profile, password, ssh).await?,
         )),
         Engine::Oracle => Ok(Arc::new(
             oracle::OracleSession::connect_with(profile, password, ssh).await?,
@@ -277,8 +290,8 @@ pub enum QueryEvent {
     Columns {
         names: Vec<String>,
     },
-    /// Which of those columns hold binary data, shown in hexadecimal. Only
-    /// MySQL sends it, for results that have such columns.
+    /// Which of those columns hold binary data, shown in hexadecimal. MySQL and
+    /// SQL Server send it, for results that have such columns.
     BinaryColumns {
         columns: Vec<usize>,
     },
@@ -297,7 +310,7 @@ pub enum QueryEvent {
 pub enum ReadItem {
     Columns(Vec<String>),
     Row(Vec<Option<String>>),
-    /// What MySQL's SQL inserts need to know, sent after the column names.
+    /// What the SQL inserts of MySQL and SQL Server need to know, sent after the column names.
     InsertColumns {
         /// Positions of the columns whose values are binary.
         binary: Vec<usize>,
@@ -306,6 +319,8 @@ pub enum ReadItem {
         /// The table has generated or invisible columns, so the inserts
         /// cannot do without column names.
         needs_names: bool,
+        /// Values go into a SQL Server identity column.
+        identity: bool,
     },
 }
 
@@ -528,6 +543,10 @@ pub type RowSink<'a> = &'a mut (dyn FnMut(ReadItem) -> Result<()> + Send);
 pub trait Session: Send + Sync {
     /// The engine it talks to, which decides how scripts are read.
     fn engine(&self) -> Engine;
+    /// The key operations of an engine that stores keys rather than tables.
+    fn keys(&self) -> Option<&dyn keys::KeyStore> {
+        None
+    }
     async fn children(&self, node: &NodeRef) -> Result<Vec<Node>>;
     /// Runs a script, sending at most `limit` rows of each result set.
     async fn execute(&self, sql: &str, limit: usize, sink: EventSink<'_>) -> Result<()>;
@@ -639,10 +658,10 @@ mod tests {
     #[tokio::test]
     async fn refuses_to_connect_an_engine_without_a_driver() {
         // Act
-        let result = connect(profile("redis"), String::new(), &SshAccess::default()).await;
+        let result = connect(profile("mongodb"), String::new(), &SshAccess::default()).await;
 
         // Assert
         let error = result.err().unwrap();
-        assert_eq!(error.values.args, ["Redis"]);
+        assert_eq!(error.values.args, ["MongoDB"]);
     }
 }

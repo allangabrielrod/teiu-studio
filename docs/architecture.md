@@ -1,7 +1,7 @@
 # Architecture
 
 ```
-React (src/)  ──invoke──▶  commands.rs  ──▶  Session trait  ──▶  PostgreSQL, MySQL, SQL Server, Oracle
+React (src/)  ──invoke──▶  commands.rs  ──▶  Session trait  ──▶  PostgreSQL, MySQL, SQL Server, Oracle, Redis
               ◀─Channel──                    (drivers/)
                            store.rs  ──▶  connections.json + system password store
                            ssh.rs    ──▶  tunnel and host key verification
@@ -263,6 +263,38 @@ splits at `GO`, and works on the tokens. Read-only is described in [SPEC.md](../
 a change there needs a way out added to the tests in `tsql/tests.rs` and
 `tests/sqlserver.rs`. The driver values arrive typed, and `drivers/sqlserver_value.rs` writes
 them as text.
+
+`sqlserver_edit.rs` is the table editor and `sqlserver_structure.rs` the structure view. The
+editor reads each column as text the server writes, and compares it with that same text before
+changing a row. The filter is checked by `tsql/filter.rs`; a change there needs a way out added
+to its tests and to `tests/sqlserver_table_editor.rs`. Each statement is followed by
+`SELECT @@ROWCOUNT, @@TRANCOUNT`, which must both be one.
+
+The SQL Server tests pass without running when nothing listens on port 51433, and fail instead
+when `CI` is set.
+
+`sqlserver_import.rs` runs a file in one transaction with `XACT_ABORT` on. A rollback does not
+tell whether a file committed from inside dynamic text, so a temporary table is created in the
+transaction: if it is there afterwards, without the transaction, it was committed. The checks
+on the file's batches are in `tsql/tools.rs`.
+
+`sqlserver_plan.rs` compiles every statement under `SHOWPLAN_XML` first, which runs nothing, and
+measures only a single query that `tsql::reads_only` accepts. The interface parses the XML.
+
+`sqlserver_profile.rs` reads `sys.dm_exec_query_stats` on the catalog connection.
+
+## Redis
+
+`drivers/redis_store.rs` uses the `redis` crate (redis-rs) for the protocol only: the app opens
+the stream itself, a socket or a channel of the SSH tunnel, adds TLS with rustls and hands it
+over, so no local port is opened. It keeps one connection for the keys screen and one for each
+other database the tree opens.
+
+A key-value engine has no scripts or tables. `Session::keys` returns its `KeyStore`
+(`drivers/keys.rs`), which the keys screen uses; the SQL methods of `Session` answer that they
+are not available. `drivers/redis_gate.rs` is the only way a command leaves the session: an
+allow-list, with writes only on a writable one. An edit watches the key, compares it with what
+was read and writes in `MULTI`.
 
 ## Oracle
 

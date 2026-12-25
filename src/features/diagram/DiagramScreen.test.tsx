@@ -62,6 +62,18 @@ describe("DiagramScreen", () => {
     expect(api.schemaDiagram).toHaveBeenCalledWith("a", "shop_dev", "audit");
   });
 
+  it("starts with the dbo schema of SQL Server", async () => {
+    // Arrange
+    useApp.setState({ connections: [{ ...profile, engine: "sqlserver" }] });
+    schemas("audit", "dbo");
+
+    // Act
+    await render();
+
+    // Assert
+    expect(api.schemaDiagram).toHaveBeenCalledWith("a", "shop_dev", "dbo");
+  });
+
   it("reads the schema that is picked", async () => {
     // Arrange
     schemas("audit", "public");

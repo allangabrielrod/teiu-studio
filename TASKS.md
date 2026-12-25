@@ -85,16 +85,20 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [x] MySQL: backup and restore (#123)
 - [x] MySQL: formatter (#120)
 - [x] SQL Server: connection, object browser, editor, history, CSV and JSON export, safety (#27)
-- [ ] SQL Server: table editor, table structure and ER diagram (#27)
-- [ ] SQL Server: import, SQL inserts, and backup and restore (#27)
-- [ ] SQL Server: formatter, query planner and profiler (#27)
+- [x] SQL Server: table editor and table structure (#27)
+- [x] SQL Server: ER diagram, SQL inserts in export and formatter (#27)
+- [x] SQL Server: import of CSV, JSON and SQL files (#27)
+- [ ] SQL Server: backup and restore (#27)
+- [x] SQL Server: query planner and profiler (#27)
 - [ ] SQL Server: Windows and Microsoft Entra ID authentication (#27)
 - [x] Oracle: connection, object browser, editor, history, CSV and JSON export, safety (#28)
 - [ ] Oracle: table editor, table structure and ER diagram (#28)
 - [ ] Oracle: import, SQL inserts, and backup and restore (#28)
 - [ ] Oracle: formatter, query planner and profiler (#28)
 - [ ] Oracle: wallet password, cancel over TLS, `DBMS_OUTPUT`; test against 19c and a TLS server (#28)
-- [ ] MongoDB, Redis, Cassandra
+- [x] Redis: standalone connection, TLS, SSH tunnel, key tree, keys screen and safety (#30)
+- [ ] Redis: Sentinel and Cluster modes (#30)
+- [ ] MongoDB, Cassandra
 
 ## Phase 4 — AI access
 

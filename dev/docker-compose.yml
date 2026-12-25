@@ -71,6 +71,30 @@ services:
         - /opt/mssql-tools18/bin/sqlcmd -C -b -l 2 -U teiu -P teiu -d shop_dev -Q "SELECT TOP 1 * FROM dbo.seeded"
       interval: 5s
       retries: 90
+  redis:
+    image: redis:7-alpine
+    # Nothing is saved: the tests make the keys they need. `teiu` signs in as a user too.
+    command:
+      - redis-server
+      - --save
+      - ""
+      - --appendonly
+      - "no"
+      - --requirepass
+      - teiu
+      - --user
+      - teiu
+      - "on"
+      - ">teiu"
+      - "~*"
+      - "&*"
+      - +@all
+    ports:
+      - "127.0.0.1:56379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "teiu", "--no-auth-warning", "ping"]
+      interval: 2s
+      retries: 30
   oracle:
     image: container-registry.oracle.com/database/free:23.26.3.0-lite
     environment:

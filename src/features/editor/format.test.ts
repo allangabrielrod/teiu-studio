@@ -252,3 +252,69 @@ describe("formatEditor", () => {
     expect(state.doc.toString()).toBe("SELECT\n    1");
   });
 });
+
+describe("formatSql for SQL Server", () => {
+  const tsql = (script: string) => formatSql(script, { engine: "sqlserver" });
+
+  it("lays out a query with uppercase keywords", () => {
+    // Act
+    const result = tsql("select top 5 [Id], name from dbo.users with (nolock)");
+
+    // Assert
+    expect(result).toBe("SELECT\n  TOP 5 [Id],\n  name\nFROM\n  dbo.users\nWITH\n  (nolock)");
+  });
+
+  it.each([
+    ["bracketed name with a bracket", "select [a]]  from] from t", "[a]]  from]"],
+    ["national string", "select N'it''s  from\n go\n where'", "N'it''s  from\n go\n where'"],
+    ["quoted name", 'select "Select  From" from t', '"Select  From"'],
+    ["nested block comment", "select /* a /* b */ select */ 1", "/* a /* b */ select */"],
+    ["line comment", "select 1 -- From  here\nfrom t", "-- From  here\n"],
+    ["variable", "declare @Select_Me int = 1 select @Select_Me", "@Select_Me"],
+    ["system variable", "select @@RowCount", "@@RowCount"],
+    ["pseudo column", "select $action", "$action"],
+    ["temporary table", "select * into ##Tmp from #Other", "##Tmp"],
+    ["name that is not reserved", "select Value from Sys.Objects", "Value\nFROM\n  Sys.Objects"],
+    ["compound operator", "update t set a+=1, b^=2 where c!<3", "a += 1"],
+    ["static method", "select hierarchyid::GetRoot()", "hierarchyid::GetRoot"],
+  ])("leaves a %s intact", (_name, script, kept) => {
+    // Act
+    const result = tsql(script);
+
+    // Assert
+    expect(result).toContain(kept);
+  });
+
+  it("formats each batch and keeps the GO lines", () => {
+    // Act
+    const result = tsql("select 1\ngo 2 -- twice\n\nselect 2\nGO");
+
+    // Assert
+    expect(result).toBe("SELECT\n  1\ngo 2 -- twice\n\nSELECT\n  2\nGO");
+  });
+
+  it.each([
+    ["an unterminated string", "select 'a from t"],
+    ["an unterminated bracket", "select [a from t"],
+    ["an unterminated nested comment", "select /* a /* b */ 1"],
+    ["a sqlcmd variable", "select '1' from $(table)"],
+    ["a sqlcmd command", ":setvar a 1\nselect 1"],
+    ["a line that starts with go and is not a separator", "select 1\ngo;\nselect 2"],
+    ["a number glued to a name", "select 1from t"],
+    ["a blank that is not ASCII", "select\u00a01"],
+  ])("refuses %s", (_name, script) => {
+    // Act
+    const result = tsql(script);
+
+    // Assert
+    expect(result).toBeNull();
+  });
+
+  it("never moves a column alias named go onto a line of its own", () => {
+    // Act
+    const result = tsql("select a as x, go from t");
+
+    // Assert
+    expect(result).toBeNull();
+  });
+});

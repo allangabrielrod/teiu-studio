@@ -35,8 +35,8 @@ A desktop tool to connect, query and manage SQL and NoSQL databases.
 - **Tagline:** connect · query · manage.
 - **Voice:** short and plain. Buttons name the action: "Run", "Save and connect".
 - **Databases:** PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Redis and Cassandra.
-  PostgreSQL exists today, and [MySQL](#mysql), [SQL Server](#sql-server) and [Oracle](#oracle)
-  in part.
+  PostgreSQL exists today, and [MySQL](#mysql), [SQL Server](#sql-server), [Oracle](#oracle) and
+  [Redis](#keys-redis) in part.
 - **Account:** none. Everything stays on the user's computer.
 
 ## Platforms and window
@@ -160,7 +160,7 @@ or reads a password.
 
 ### New and edit connection
 
-**Partial**: PostgreSQL, MySQL, SQL Server and Oracle.
+**Partial**: PostgreSQL, MySQL, SQL Server, Oracle and Redis (Standalone only).
 
 The SSH tunnel signs in with a private key (typed or picked with **Choose a key file**), with
 the keys in `ssh-agent`, or with a password; the design has none of these choices. The key's
@@ -207,6 +207,11 @@ checking the certificate, Prefer also connects without encryption when the serve
 and Verify full or Verify identity checks the certificate and the host name against the
 system's trusted authorities. Through an SSH tunnel, a MySQL connection goes through a port of
 127.0.0.1 that accepts that one connection and then closes.
+
+For Redis, **TLS** On encrypts and checks the certificate and the host name against the
+system's trusted authorities; there is no way to skip the check or to name an authority of your
+own. The user is optional (an ACL user), and so is the password. Sentinel and Cluster are
+shown disabled, and connecting to a node of either is refused.
 
 Editing keeps the engine fixed. An empty password keeps the stored one. A stored password is
 only reused for the host, port, user and SSH tunnel (host, port, user, way of signing in) it
@@ -316,7 +321,10 @@ Screens `Main`, `Autocomplete`, `Running`, `QueryError`, `NoRows`, `Search`.
   `sql_mode` (a backslash escapes inside quotes). On MySQL only words reserved before version
   8.0 change case, plus `end` closing a `CASE` and `offset` after a `LIMIT`, since other words
   may be case-sensitive table names. A script with `DELIMITER` or a name that starts with a
-  digit stays unchanged.
+  digit stays unchanged. On SQL Server only the reserved keywords change case, each batch is
+  formatted on its own and the `GO` lines stay as written. A script with a `sqlcmd` command or
+  variable, a money literal, a line that starts
+  with `go` without being a separator or a blank that is not ASCII stays unchanged.
 - Suggestions show name and type: the data type for a column, and otherwise Table, View, Schema
   or Keyword. Arrows choose, Enter or Tab inserts, Esc closes, `Ctrl Space` reopens.
 - The divider between editor and results can be dragged or moved with the arrow keys, and
@@ -385,9 +393,11 @@ statement, and is enforced by asking the server to stop it.
 ## SQL Server
 
 **Partial.** Connections with SQL Server authentication, the object browser, the editor,
-history, saved queries, CSV and JSON export and safety are done. The table editor and
-structure, the ER diagram, import, SQL inserts, the formatter, the planner, the profiler and
-backup are planned, and disabled.
+history, saved queries, export (CSV, JSON and SQL inserts),
+[table editor and structure](#table-editor-and-structure-table-structure), the ER diagram, the
+formatter, safety, [import](#import-and-export-transfer), the
+[query planner](#query-planner-plan) and the [profiler](#profiler-profiler) are done. Backup is
+planned, and disabled.
 
 The tree shows the server's databases (system ones only when connected to) and logins; a
 database has its schemas and users; a schema has tables, views, stored procedures, functions,
@@ -499,6 +509,13 @@ It guards against mistakes, not against intent.
   are not database writes are not stopped. The real guarantee is a database user with only read
   privileges.
 
+- Redis has no read-only session. The interface sends no command text: it asks for the
+  operations of the Keys screen, and every command they send goes through an allow-list. A
+  command that is not on it is never sent, whatever the connection allows, among them `KEYS`,
+  `FLUSHDB`, `FLUSHALL`, scripts and functions, `CONFIG SET`, `MODULE` and `DEBUG`; a
+  read-only connection also sends none that writes. The real guarantee is again an ACL user
+  without write permission.
+
 For Oracle, `DROP`, `TRUNCATE`, `PURGE`, a `DELETE` or `UPDATE` without `WHERE`, a `MERGE`
 that deletes, dropping or truncating part of a table, and a PL/SQL block or `CALL` that names
 a destructive command, in code or in a string, are confirmed. Procedures are not looked into.
@@ -591,6 +608,20 @@ uncommitted changes, temporary tables or session settings.
 - The index suggestion is for a measured table scan whose filter discards at least 1,000 rows
   and 90% of them, with the same kinds of filter.
 
+With SQL Server the button reads **Show execution plan**, and the plan is the server's XML
+showplan, read on a connection of its own, in the database the editor uses. It does not see the
+editor's uncommitted changes, temporary tables or session settings. The user needs `SHOWPLAN`
+on the database, and the screen says so.
+
+- Every statement is first compiled under `SET SHOWPLAN_XML ON`, which runs nothing.
+- It is measured, with `SET STATISTICS XML ON` in a transaction that is rolled back, only if
+  the plan is one `SELECT` that a read-only connection could send.
+- Anything else (`INSERT`, `UPDATE`, `DELETE`, `MERGE`, `SELECT … INTO`, a query that takes a
+  sequence number) keeps the estimated plan, and says it was not run. This works on read-only
+  connections too, since nothing runs. Destructive statements are still confirmed.
+- The index suggestion is the one SQL Server itself reports as missing, on measured and
+  estimated plans alike.
+
 ### Profiler (`Profiler`)
 
 **Done**, not yet tried in the native window. Numbers come from `pg_stat_statements`, for the
@@ -626,6 +657,16 @@ current database. When the server does not have it, the screen says so and how t
     `max_digest_length`, ending in `...`.
   - **Explain** appears once the MySQL query planner exists. The **Profile** tab and the slow
     queries of the home screen do not depend on it.
+- **SQL Server** numbers come from `sys.dm_exec_query_stats`, grouped by query hash, for the
+  current database. It needs `VIEW SERVER STATE`, or `VIEW SERVER PERFORMANCE STATE` since
+  SQL Server 2022 (`VIEW DATABASE STATE` on Azure SQL Database); without it the screen says
+  what to run.
+  - The counters are those of the plans still in the server's cache: a plan that is evicted or
+    recompiled, or a restart, takes its figures with it. Only finished executions count.
+  - Statements the server does not cache are not listed. At most 5,000 statements, those with
+    the most total time, are read.
+  - **Explain** strips the parameter declarations; a statement with `@` parameters stays in the
+    editor to be completed.
 
 ### Table editor and structure (`Table`, `Structure`)
 
@@ -651,6 +692,21 @@ current database. When the server does not have it, the screen says so and how t
       text shows is not noticed.
     - If the columns of the table changed since the load, nothing is applied until it is
       loaded again.
+  - With SQL Server, in addition:
+    - SQL Server has no read-only transaction, so the filter is checked before anything is
+      sent. It must be one condition: no `;`, no parenthesis without its pair, no second
+      statement and no command that writes, even in a subquery. A column named like a command
+      is written in brackets. The read is then rolled back, after at most 30 seconds. A CLR
+      function with outside access that the filter calls is not undone.
+    - Identity, computed, `rowversion` and period columns are not written, nor are
+      `sql_variant`, `geometry`, `geography` and `vector` values.
+    - Binary values are shown and typed in hexadecimal (`0x0A1B`).
+    - A value the server would turn into another is refused: text in a number, an empty date,
+      or characters a `varchar` column cannot hold.
+    - A trigger that ends the transaction cannot be undone: apply stops and says so. What a
+      trigger writes is not limited to the edited row.
+    - If the columns of the table changed since the load, nothing is applied until it is
+      loaded again.
 - **Structure** (**Done**): columns with type, nullability, default and key, indexes with their columns
   and uniqueness, and **Add column**.
   - A column is marked unique only when it is unique by itself; composite keys show in Indexes.
@@ -658,6 +714,10 @@ current database. When the server does not have it, the screen says so and how t
     default is a value, not an expression. The SQL is shown before **Apply**.
   - The type must be one type name, without quotes or constraints. Read-only connections cannot
     add columns; production needs **Enable writing** to apply.
+  - With SQL Server the type must be a system type, the default of a binary column is typed
+    in hexadecimal, and a default also fills the rows already there (`WITH VALUES`). A
+    default that does not fit the type is refused. The statement gives up after 10 seconds if
+    the table is locked.
 
 ### ER diagram (`Diagram`)
 
@@ -670,6 +730,8 @@ as the **Diagram** view of a table, which points that table out.
 MySQL has no schemas below a database, so the diagram from the rail is of the current database,
 picked in the top bar, with no schema selector. A connection without a database asks for one.
 The **Diagram** view of a table comes with the MySQL table screen, which is not available yet.
+
+On SQL Server the schema selector starts at `dbo`.
 
 - Tables can be dragged; **Auto arrange** puts them back, referenced tables to the left.
   Positions are not remembered after leaving the screen.
@@ -704,6 +766,18 @@ The **Diagram** view of a table comes with the MySQL table screen, which is not 
     part of the file stayed, and up to which statement was committed. CSV and JSON are refused
     for a table without transactions; `true` and `false` go into boolean columns as 1 and 0,
     and binary and bit columns take hexadecimal (`0x…`).
+  - SQL Server: a script runs batch by batch, split at `GO` (`GO 5` repeats), with
+    `XACT_ABORT` on. Transaction control, `SET XACT_ABORT OFF`, `IMPLICIT_TRANSACTIONS`,
+    `NOEXEC`, `PARSEONLY`, `FMTONLY`, `SHOWPLAN` and `sqlcmd` commands are refused; the body of
+    a procedure, function or trigger being created is not checked for them. DDL is rolled back
+    with the rest. Batches that call a procedure or run text, reach another server, run `DBCC`
+    or take a sequence number are confirmed first, since a rollback may not undo them. If the
+    file ends the transaction anyway, from inside dynamic text, the import stops and says that
+    part may have been kept. Sequence and identity numbers taken are never returned. CSV and
+    JSON values are converted by the server, with dates read as year-month-day; binary columns
+    take hexadecimal (`0x…`); identity columns named by the file get its values; empty text
+    is refused for columns that are not text, and so are characters a `varchar` column cannot
+    store.
   - Read-only connections cannot import; production needs **Enable writing**.
   - Imports are not recorded in the history. Column mapping and preview are not designed.
 - **Export** query results or a table as CSV, JSON or SQL inserts, with optional column
@@ -727,6 +801,14 @@ The **Diagram** view of a table comes with the MySQL table screen, which is not 
     table may need reordering.
   - A MySQL query result holds what the grid got: `FLOAT` values are rounded as shown, times
     are in the editor session's time zone, and a binary value that was cut refuses the export.
+
+  - SQL Server's SQL inserts use brackets and `N'…'` strings. Text with a line break, another
+    control character or `$(` is written as `CAST(0x… AS nvarchar(max))` (its UTF-16 bytes), and
+    binary values as `0x…`. The file starts with `SET DATEFORMAT ymd`, which stays set in the
+    session that replays it, and has a `GO` every 1,000 rows.
+  - A SQL Server table with an identity column turns `IDENTITY_INSERT` on and off again.
+    Computed, `rowversion` and period columns are left out, so such a table, like one with an
+    identity column, needs column names. A table with a `sql_variant` column is refused.
 
 File drop uses Tauri's drag-and-drop event, not HTML5 drop.
 
@@ -813,13 +895,36 @@ saved queries and commands, with up to nine results. Arrows choose, Enter opens,
 
 ## NoSQL screens
 
-All **Planned**.
+`Keys` is **Partial**; the others are **Planned**.
 
 | Screen | Contents |
 |---|---|
 | `Documents` (MongoDB) | JSON filter, **Find**, **Add document**, views as tree, JSON or table, **Edit** per document. |
 | `Keys` (Redis) | Key pattern, list of keys with type, value with expiry, **Change expiry**, **Edit value** and **Delete** with confirmation. |
 | `Cassandra` | CQL editor with **Run**, partition and clustering keys of the table, result grid. |
+
+### Keys (Redis)
+
+**Partial**: Standalone servers only. It takes the place of the SQL workspace for a Redis
+connection; the other tools of the rail that need SQL or tables, and Import and export, are
+disabled. Nothing is recorded in the history.
+
+- The tree lists the databases (`db0`…), in each the folders of keys that share what comes
+  before the first `:`, and the ACL users. It reads about 10,000 keys of a database to find the
+  folders and shows 500 keys of each, saying when there are more.
+- The list is read with `SCAN`, a page of about 100 keys at a time (**Load more**); `KEYS` is
+  never sent. The pattern is Redis's own `MATCH` glob, applied on Enter.
+- Strings, hashes, lists, sets and sorted sets (highest score first) are shown. Other types,
+  such as streams, show only their name and expiry and can be deleted.
+- At most 1,000 elements and 1 MiB of a value are read. A cut value, or one that is not UTF-8
+  text (shown escaped, as `\xNN`), cannot be edited.
+- **Edit value** (a form the design does not have) edits a string as text and the others as
+  rows. It writes only what changed, keeps the expiry, and is refused if the key changed since
+  it was read. An edit that drops elements asks first. It cannot create or rename a key, or
+  change its type.
+- **Change expiry** (not designed either) sets a number of seconds or removes the expiry.
+- **Delete** asks first. In production, it and an edit that drops elements also need the
+  connection name typed.
 
 ## Settings
 
@@ -947,6 +1052,6 @@ To decide before building the screen concerned:
 3. **Schedule:** decided: a fixed 02:00 while Teiú Studio is open, a missed backup runs when
    it is next open, and it is off until turned on (the design shows daily).
 4. **Command search results** for engines without tables.
-5. **Missing forms:** new document, edit value and expiry, and add assistant are only
-   placeholders in the prototype.
+5. **Missing forms:** new document and add assistant are only placeholders in the prototype.
+   Edit value and expiry were too; see [Keys](#keys-redis) for what was built.
 6. **Fonts:** the design system asks to confirm the official wordmark font.

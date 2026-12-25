@@ -15,6 +15,13 @@ export interface Dialect {
   lex(text: string): { tokens: Token[]; complete: boolean };
   /** False when the script must stay as it is, although it can be read. */
   accepts?(script: string, tokens: Token[]): boolean;
+  /**
+   * For scripts made of separate batches: the batches and the lines between them, taking turns.
+   * `null` when they cannot be told apart. Each batch is formatted on its own.
+   */
+  split?(script: string, tokens: Token[]): string[] | null;
+  /** False when the formatted text, lexed as `tokens`, must not replace the original. */
+  keeps?(formatted: string, tokens: Token[]): boolean;
   /** Whether token `i` may take the formatter's letter case; otherwise it stays as written. */
   takesCase(tokens: Token[], i: number): boolean;
   /** Whether it changes the meaning to add or remove the space before token `i`. */

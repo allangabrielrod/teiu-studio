@@ -8,6 +8,9 @@
 
 use crate::guard::{Risk, RiskKind};
 
+mod filter;
+pub use filter::is_condition;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
     /// A keyword or an unquoted name, variables and temporary names included.
@@ -659,6 +662,9 @@ pub fn name_parts(name: &str) -> (Option<String>, Option<String>, String) {
     let schema = next();
     (next(), schema, object)
 }
+
+mod tools;
+pub use tools::{import_refusal, only_inserts, outlives_rollback};
 
 #[cfg(test)]
 mod tests;
