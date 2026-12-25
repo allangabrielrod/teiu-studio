@@ -1066,12 +1066,58 @@ async fn redis_replaces_no_key_on_import_while_that_is_blocked() {
     );
 }
 
+#[tokio::test]
+async fn redis_runs_the_command_the_user_approves() {
+    need!(Redis);
+    // Arrange
+    let session = redis_setup("mcpt:write").await;
+    let app = App::new(Engine::Redis, &[], Destructive::Block).await;
+
+    // Act
+    let written = app.write("HSET mcpt:write:user city recife").await;
+
+    // Assert
+    let city = statement(&*session, "HGET mcpt:write:user city")
+        .await
+        .unwrap();
+    assert!(
+        written.is_ok() && format!("{city:?}").contains("recife"),
+        "{written:?} {city:?}"
+    );
+}
+
+#[tokio::test]
+async fn redis_imports_the_keys_the_user_approves() {
+    need!(Redis);
+    // Arrange
+    let session = redis_setup("mcpt:add").await;
+    let app = App::new(Engine::Redis, &[], Destructive::Block).await;
+    let file = r#"{"format":"teiu-redis-keys","version":1,"keys":[
+        {"key":"mcpt:add:new","value":{"type":"string","value":"added"}}]}"#;
+    script_file(&app, "keys.json", file).await;
+
+    // Act
+    let imported = app.call("import", json!({ "file": "keys.json" })).await;
+
+    // Assert
+    let value = statement(&*session, "GET mcpt:add:new").await.unwrap();
+    assert!(
+        imported.is_ok() && format!("{value:?}").contains("added"),
+        "{imported:?} {value:?}"
+    );
+}
+
 // Backups
 
 /// A connection whose database holds one table, and an app with the tools of
 /// the sample database's container.
 async fn backed_up(engine: Engine, destructive: Destructive) -> (App, Value) {
-    let mut app = App::new(engine, &[], destructive).await;
+    backed_up_from(profile(engine), destructive).await
+}
+
+async fn backed_up_from(server: Profile, destructive: Destructive) -> (App, Value) {
+    let engine = server.engine;
+    let mut app = App::with(server, all(&[], destructive), true).await;
     let folder = app.fixture.dir.join("backups");
     std::fs::write(
         app.fixture.dir.join("backup_folder.json"),
@@ -1152,6 +1198,30 @@ async fn replaces_no_database_from_a_backup_while_that_is_blocked() {
 
     // Assert
     assert_eq!((done.is_err(), app.asked()), (true, Vec::new()));
+}
+
+#[tokio::test]
+async fn replaces_the_database_of_a_backup_the_user_approves() {
+    need!(Postgres);
+    // Arrange
+    let setup = owner(Engine::Postgres).await;
+    let _ = setup.drop_database("mcp_replaced").await;
+    run_all(&*setup, &["CREATE DATABASE mcp_replaced".into()]).await;
+    let mut server = profile(Engine::Postgres);
+    server.database = "mcp_replaced".into();
+    let (app, made) = backed_up_from(server, Destructive::Ask).await;
+
+    // Act
+    let done = app
+        .call(
+            "restore",
+            json!({ "backup": made["id"], "database": "mcp_replaced", "replace": true }),
+        )
+        .await;
+
+    // Assert
+    let _ = setup.drop_database("mcp_replaced").await;
+    assert!(done.is_ok(), "{done:?}");
 }
 
 #[tokio::test]
