@@ -1,5 +1,6 @@
 /** Strings the app has that the design catalogs do not: [pt-BR, es, zh-CN]. */
 export const extra: Record<string, [string, string, string]> = {
+  "Drag the right edge to resize. Double-click it to fit the content.": ["Arraste a borda direita para redimensionar. Clique duas vezes nela para ajustar ao conteúdo.", "Arrastra el borde derecho para cambiar el ancho. Haz doble clic en él para ajustarlo al contenido.", "拖动右边缘可调整宽度，双击可适应内容。"],
   "1 cell selected": ["1 célula selecionada", "1 celda seleccionada", "已选择 1 个单元格"],
   "{0} cells selected": ["{0} células selecionadas", "{0} celdas seleccionadas", "已选择 {0} 个单元格"],
   "Copy": ["Copiar", "Copiar", "复制"],

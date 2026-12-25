@@ -9,6 +9,7 @@ vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 
 const { DataView } = await import("./DataView");
+const { useColumnWidths } = await import("../results/useColumnResize");
 const { useTables, emptyTable, tableKey } = await import("./store");
 
 const table = { connectionId: "a", database: "shop_dev", schema: "public", name: "orders" };
@@ -155,5 +156,38 @@ describe("DataView cell selection", () => {
 
     // Assert
     expect(host.querySelector<HTMLInputElement>("input.cell-input")!.value).toBe("fresh");
+  });
+
+  const header = (host: Element, column: number) => host.querySelectorAll("th")[column];
+  const col = (host: Element, column: number) => parseInt(host.querySelectorAll("col")[column]?.style.width);
+  const resize = (host: Element, column: number, name: string) =>
+    fire(header(host, column), new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }));
+
+  it("resizes a column of the table editor from its header", async () => {
+    // Arrange
+    useColumnWidths.setState({}, true);
+    const host = await render({});
+
+    // Act
+    await resize(host, 1, "ArrowRight");
+
+    // Assert
+    expect(col(host, 1)).toBe(56);
+  });
+
+  it("fits a table editor column to the widest of its cells", async () => {
+    // Arrange
+    useColumnWidths.setState({}, true);
+    const host = await render({}, { ...data, rows: [["1", "a longer note"]] });
+    // jsdom has no layout: a text is 10 px a character. It gives cells 1 px of padding.
+    Range.prototype.getBoundingClientRect = function (this: Range) {
+      return { width: this.toString().length * 10 } as DOMRect;
+    };
+
+    // Act
+    await resize(host, 2, "Enter");
+
+    // Assert
+    expect(col(host, 2)).toBe(134);
   });
 });

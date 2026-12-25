@@ -12,6 +12,7 @@ Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: tru
 Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 600 });
 
 const { Grid } = await import("./Grid");
+const { useColumnWidths } = await import("./useColumnResize");
 
 const writeText = vi.fn();
 const roots: Root[] = [];
@@ -21,6 +22,7 @@ beforeEach(() => {
   writeText.mockReset().mockResolvedValue(undefined);
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
   host = document.body.appendChild(document.createElement("div"));
+  useColumnWidths.setState({}, true);
 });
 afterEach(() => {
   act(() => roots.splice(0).forEach((root) => root.unmount()));
@@ -199,4 +201,131 @@ it("says when the clipboard refuses the copy", async () => {
 
   // Assert
   expect(status()).toBe("Couldn't copy. Press Ctrl C.");
+});
+
+const header = (column: number) => host.querySelectorAll<HTMLElement>('[role="columnheader"]')[column];
+const widthOf = (column: number) => parseInt(header(column).style.width);
+const edge = (column: number) => header(column).querySelector(".rz-r")!;
+const drag = async (from: Element, by: number) => {
+  await mouse(from, "mousedown", { clientX: 100 });
+  await mouse(document.body, "mousemove", { clientX: 100 + by });
+  await mouse(document.body, "mouseup", { clientX: 100 + by });
+};
+const key = (target: Element, name: string) => fire(target, new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }));
+
+it("widens a column by dragging its right edge", async () => {
+  // Arrange
+  await render(many);
+
+  // Act
+  await drag(edge(0), 50);
+
+  // Assert
+  expect(widthOf(0)).toBe(120);
+});
+
+it("resizes the column before by dragging a left edge", async () => {
+  // Arrange
+  await render(many);
+
+  // Act
+  await drag(header(1).querySelector(".rz-l")!, 50);
+
+  // Assert
+  expect(widthOf(0)).toBe(120);
+});
+
+it("keeps a dragged column at least 56 px wide", async () => {
+  // Arrange
+  await render(many);
+
+  // Act
+  await drag(edge(0), -500);
+
+  // Assert
+  expect(widthOf(0)).toBe(56);
+});
+
+it("does not select the column when a drag ends on its header", async () => {
+  // Arrange
+  await render(many);
+  await mouse(edge(0), "mousedown", { clientX: 100 });
+
+  // Act
+  // As the browser does, the click follows the release at once.
+  await act(async () => {
+    for (const type of ["mouseup", "click"]) header(0).dispatchEvent(new MouseEvent(type, { bubbles: true }));
+  });
+
+  // Assert
+  expect(document.querySelector(".selbar")).toBeNull();
+});
+
+it("fits a column to a value off screen on a double click on its edge", async () => {
+  // Arrange
+  await render(many.map((row, i) => (i === 400 ? [row[0], "x".repeat(100)] : row)));
+
+  // Act
+  await mouse(edge(1), "dblclick");
+
+  // Assert
+  expect(widthOf(1)).toBe(806);
+});
+
+it("widens the focused header's column with Right", async () => {
+  // Arrange
+  await render(many);
+
+  // Act
+  await key(header(0), "ArrowRight");
+
+  // Assert
+  expect(widthOf(0)).toBe(86);
+});
+
+it("leaves the selection in place when Right resizes a column", async () => {
+  // Arrange
+  await render(many);
+  await mouse(cell(0, 0), "mousedown");
+
+  // Act
+  await key(header(0), "ArrowRight");
+
+  // Assert
+  expect(cell(0, 0).getAttribute("aria-selected")).toBe("true");
+});
+
+it("fits the focused header's column with Enter", async () => {
+  // Arrange
+  await render([["1", "x".repeat(100)]]);
+
+  // Act
+  await key(header(1), "Enter");
+
+  // Assert
+  expect(widthOf(1)).toBe(806);
+});
+
+it("selects the focused header's column with Space", async () => {
+  // Arrange
+  await render(many);
+
+  // Act
+  await key(header(0), " ");
+
+  // Assert
+  expect(status()).toBe("500 cells selected");
+});
+
+it("keeps the widths when the same columns are shown again", async () => {
+  // Arrange
+  await render(many);
+  await drag(edge(0), 50);
+  act(() => roots.splice(0).forEach((root) => root.unmount()));
+
+  // Act
+  await render([["9", "z".repeat(30)]]);
+
+  // Assert
+  expect(widthOf(0)).toBe(120);
 });

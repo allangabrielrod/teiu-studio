@@ -136,6 +136,8 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [x] Select cells in the results grid and the table editor, and copy them (#178)
 - [ ] Try cell selection and copy in the native window on each system, with the system's Copy
   menu and a paste into a spreadsheet (#178)
+- [x] Resize columns in the results grid and the table editor's data (#185)
+- [ ] Try column resizing in the native window on each system (#185)
 - [x] The other tools: `sample_rows`, `er_diagram`, `run_write`, `saved_queries`, `save_query`,
   `history`, `explain`, `profile`, `export`, `import`, `list_backups`, `backup`, `restore` (#32)
 - [ ] Try `mcp` on Windows and Linux, and keychain access from it on each system

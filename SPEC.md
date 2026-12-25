@@ -415,7 +415,8 @@ The History tab lists what was run on the current connection, as in [History](#h
 - A virtualized grid; `NULL` is distinct from empty text.
 - Each result keeps as many rows as the row limit in Settings says, at most 1,000; the rest is
   read and discarded, and the cut is announced. The SQL is never changed.
-- Cells are selected and copied as in [Select and copy](#select-and-copy).
+- Cells are selected and copied as in [Select and copy](#select-and-copy), and columns are
+  resized as in [Column widths](#column-widths).
 
 | State | What the user sees |
 |---|---|
@@ -464,6 +465,25 @@ window.
   server's default as an empty field, left out of JSON.
 - A value that arrived cut at 10,000 characters is copied as received, ending in `…`, and the
   bar says how many were.
+
+### Column widths
+
+**Done** in the results grid (also the data of an open object) and in the table editor's data,
+not yet tried in the native window.
+
+- Drag the right edge of a column header to resize the column, 56 px at least. Double-click the
+  edge to fit the column to its content. The header's tooltip says so.
+- With a header focused, Left and Right change the width by 16 px and Enter fits the column.
+  Space selects the column.
+- Widths are kept while the same columns are shown (new pages, sorting, filtering, reruns),
+  until the app is closed.
+- Fitting uses every loaded row, those off screen included. In the results grid the width of
+  a value is estimated from its characters, and a fitted column is 1200 px at most, so that a
+  value cut at 10,000 characters does not make a column that wide (the design has no limit).
+- In the table editor the tooltip of a data column also keeps its type.
+- The design resizes every table of the workspace. The other tables (the table editor's
+  structure, an object's columns and indexes, documents, history, saved queries, the profiler
+  and backups) keep their automatic widths.
 
 ## MySQL
 

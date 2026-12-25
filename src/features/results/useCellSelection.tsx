@@ -206,7 +206,8 @@ export function useCellSelection({ names, rowCount, valueAt, isClipped, rows, re
     onMouseDown: (e: MouseEvent) => e.preventDefault(),
     onClick: (e: MouseEvent) => selectColumn(column, e.shiftKey, withKeep(e)),
     onKeyDown: (e: KeyboardEvent) => {
-      if ((e.key !== "Enter" && e.key !== " ") || e.shiftKey || withKeep(e)) return;
+      // Enter fits the column, which the resizing handles.
+      if (e.key !== " " || e.shiftKey || withKeep(e)) return;
       e.preventDefault();
       e.stopPropagation();
       selectColumn(column, false, false);
