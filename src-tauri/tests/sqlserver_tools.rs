@@ -9,6 +9,17 @@ use teiu_studio_lib::drivers::{
 use teiu_studio_lib::import::{self, ImportData, Imported};
 use tokio::sync::watch;
 
+mod sqlserver_server;
+
+/// Passes the test without running it when there is no server.
+macro_rules! need_server {
+    () => {
+        if !sqlserver_server::available() {
+            return;
+        }
+    };
+}
+
 fn profile() -> Profile {
     Profile {
         id: "s".into(),
@@ -113,6 +124,8 @@ fn script(sql: &str) -> ImportData {
 
 #[tokio::test]
 async fn imports_values_of_the_column_types() {
+    need_server!();
+
     // Arrange
     let table = Scratch::new(
         "n int, price decimal(10,2), at datetime, ok bit, data varbinary(4), name nvarchar(20)",
@@ -143,6 +156,8 @@ async fn imports_values_of_the_column_types() {
 
 #[tokio::test]
 async fn imports_identity_values_given_by_the_file() {
+    need_server!();
+
     // Arrange
     let table = Scratch::new("id int IDENTITY, n int").await;
 
@@ -159,6 +174,8 @@ async fn imports_identity_values_given_by_the_file() {
 
 #[tokio::test]
 async fn keeps_no_row_when_one_does_not_fit() {
+    need_server!();
+
     // Arrange
     let table = Scratch::new("n int").await;
     let text = format!("n\n{}x\n", "1\n".repeat(600));
@@ -174,6 +191,8 @@ async fn keeps_no_row_when_one_does_not_fit() {
 
 #[tokio::test]
 async fn refuses_empty_text_for_a_number() {
+    need_server!();
+
     // Arrange
     let table = Scratch::new("n int").await;
 
@@ -187,6 +206,8 @@ async fn refuses_empty_text_for_a_number() {
 
 #[tokio::test]
 async fn refuses_characters_the_column_cannot_store() {
+    need_server!();
+
     // Arrange
     let table = Scratch::new("name varchar(10) COLLATE Latin1_General_CI_AS").await;
 
@@ -200,6 +221,8 @@ async fn refuses_characters_the_column_cannot_store() {
 
 #[tokio::test]
 async fn runs_every_batch_of_a_script_and_repeats_one() {
+    need_server!();
+
     // Arrange
     let table = Scratch::new("n int").await;
     let sql = format!("INSERT INTO dbo.{} VALUES (1)\nGO 3", table.name);
@@ -214,6 +237,8 @@ async fn runs_every_batch_of_a_script_and_repeats_one() {
 
 #[tokio::test]
 async fn undoes_the_ddl_of_a_script_that_fails() {
+    need_server!();
+
     // Arrange
     let session = writable().await;
     let name = unique("tools");
@@ -230,6 +255,8 @@ async fn undoes_the_ddl_of_a_script_that_fails() {
 
 #[tokio::test]
 async fn says_which_line_of_the_file_failed() {
+    need_server!();
+
     // Arrange
     let session = writable().await;
 
@@ -242,6 +269,8 @@ async fn says_which_line_of_the_file_failed() {
 
 #[tokio::test]
 async fn says_when_dynamic_text_committed_before_a_failure() {
+    need_server!();
+
     // Arrange
     let table = Scratch::new("n int").await;
     let sql = format!(
@@ -259,6 +288,8 @@ async fn says_when_dynamic_text_committed_before_a_failure() {
 
 #[tokio::test]
 async fn says_when_dynamic_text_ended_the_transaction() {
+    need_server!();
+
     // Arrange
     let table = Scratch::new("n int").await;
     let sql = format!(
@@ -277,6 +308,8 @@ async fn says_when_dynamic_text_ended_the_transaction() {
 
 #[tokio::test]
 async fn does_not_import_on_a_read_only_connection() {
+    need_server!();
+
     // Arrange
     let session = read_only().await;
 
@@ -289,6 +322,8 @@ async fn does_not_import_on_a_read_only_connection() {
 
 #[tokio::test]
 async fn does_not_import_once_cancelled() {
+    need_server!();
+
     // Arrange
     let table = Scratch::new("n int").await;
     let (cancel, cancelled) = watch::channel(false);
@@ -319,6 +354,8 @@ async fn explain(
 
 #[tokio::test]
 async fn measures_a_query() {
+    need_server!();
+
     // Arrange
     let session = writable().await;
 
@@ -334,6 +371,8 @@ async fn measures_a_query() {
 
 #[tokio::test]
 async fn only_estimates_the_plan_of_a_write() {
+    need_server!();
+
     // Arrange
     let session = writable().await;
 
@@ -346,6 +385,8 @@ async fn only_estimates_the_plan_of_a_write() {
 
 #[tokio::test]
 async fn does_not_run_a_write_it_explains() {
+    need_server!();
+
     // Arrange
     let table = Scratch::new("n int").await;
     run(
@@ -366,6 +407,8 @@ async fn does_not_run_a_write_it_explains() {
 
 #[tokio::test]
 async fn does_not_run_a_select_that_takes_a_sequence_number() {
+    need_server!();
+
     // Arrange
     let session = writable().await;
     let name = unique("seq");
@@ -388,6 +431,8 @@ async fn does_not_run_a_select_that_takes_a_sequence_number() {
 
 #[tokio::test]
 async fn refuses_to_explain_two_statements() {
+    need_server!();
+
     // Arrange
     let table = Scratch::new("n int").await;
     let sql = format!("SELECT 1 FROM dbo.{0} DELETE FROM dbo.{0}", table.name);
@@ -402,6 +447,8 @@ async fn refuses_to_explain_two_statements() {
 
 #[tokio::test]
 async fn explains_a_write_on_a_read_only_connection_without_running_it() {
+    need_server!();
+
     // Arrange
     let session = read_only().await;
 
@@ -467,6 +514,8 @@ impl Limited {
 
 #[tokio::test]
 async fn says_that_showplan_permission_is_missing() {
+    need_server!();
+
     // Arrange
     let user = Limited::new().await;
     let session = user.connect().await;
@@ -483,6 +532,8 @@ async fn says_that_showplan_permission_is_missing() {
 
 #[tokio::test]
 async fn says_that_the_user_may_not_read_the_statistics() {
+    need_server!();
+
     // Arrange
     let user = Limited::new().await;
     let session = user.connect().await;
@@ -512,6 +563,8 @@ async fn found(session: &SqlServerSession, marker: &str) -> Vec<(i64, String)> {
 
 #[tokio::test]
 async fn counts_the_calls_of_a_statement() {
+    need_server!();
+
     // Arrange
     let table = Scratch::new("n int").await;
     let sql = format!("SELECT n FROM dbo.{} WHERE n > 0 AND n < 9", table.name);
@@ -533,6 +586,8 @@ async fn counts_the_calls_of_a_statement() {
 
 #[tokio::test]
 async fn leaves_out_the_profiler_statements() {
+    need_server!();
+
     // Arrange
     let session = writable().await;
     session.statement_stats().await.unwrap();

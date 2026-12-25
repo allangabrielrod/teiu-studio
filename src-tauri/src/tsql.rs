@@ -8,6 +8,9 @@
 
 use crate::guard::{Risk, RiskKind};
 
+mod filter;
+pub use filter::is_condition;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
     /// A keyword or an unquoted name, variables and temporary names included.

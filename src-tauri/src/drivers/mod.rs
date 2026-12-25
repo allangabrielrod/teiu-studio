@@ -14,10 +14,12 @@ mod postgres_profile;
 mod postgres_structure;
 pub mod sqlserver;
 mod sqlserver_diagram;
+mod sqlserver_edit;
 mod sqlserver_export;
 pub mod sqlserver_import;
 mod sqlserver_plan;
 mod sqlserver_profile;
+mod sqlserver_structure;
 mod sqlserver_value;
 
 use std::sync::Arc;
