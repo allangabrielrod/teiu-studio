@@ -763,13 +763,20 @@ export const mcp = {
       await listen<McpApproval>("mcp://approval", (event) => show(event.payload)),
       await listen<{ id: string }>("mcp://approval-closed", (event) => close(event.payload.id)),
     ];
-    await invoke<void>("mcp_approvals_ready", { ready: true });
-    // Those that were waiting before the dialog was, such as across a reload.
-    for (const approval of await invoke<McpApproval[]>("mcp_pending_approvals")) show(approval);
-    return async () => {
+    const stop = async () => {
       await invoke<void>("mcp_approvals_ready", { ready: false });
-      for (const stop of unlisten) stop();
+      for (const stopListening of unlisten) stopListening();
     };
+    try {
+      await invoke<void>("mcp_approvals_ready", { ready: true });
+      // Those that were waiting before the dialog was, such as across a reload.
+      for (const approval of await invoke<McpApproval[]>("mcp_pending_approvals")) show(approval);
+    } catch (error) {
+      // A dialog that could not start must not be asked.
+      await stop();
+      throw error;
+    }
+    return stop;
   },
 };
 

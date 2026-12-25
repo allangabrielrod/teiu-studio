@@ -13,6 +13,8 @@ All notable changes are listed here. The format follows
   an activity log. It is off by default.
 - The **AI access (MCP)** screen: the server's switch, assistants and their configuration,
   presets, tools, limits and hidden columns per database, revoking, and the activity log.
+- AI access: a dialog asks you to **Deny** or **Allow once** what an assistant wants to do when
+  its permission is Ask. It shows the whole request, and denies it after 60 seconds.
 - Oracle tables: the structure with **Add column**, the table editor, which reviews the SQL
   before applying it in one transaction, the ER diagram, SQL inserts in export and **Format**.
 - MongoDB: sort and projection, history and saved queries, a structure view with the fields of

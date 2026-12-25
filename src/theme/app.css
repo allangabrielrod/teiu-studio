@@ -178,3 +178,13 @@ button.home-row:hover { background: var(--surface-2); }
 .foot > span { flex: 1; min-width: 200px; }
 .snippet { margin: 0; max-height: 300px; overflow: auto; padding: 10px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 td.request { max-width: 0; width: 100%; overflow: hidden; text-overflow: ellipsis; }
+
+/* Approval of an assistant's request. A modal dialog, so it is above everything else. */
+dialog.approval { position: fixed; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 16px; border: 0; color: var(--text); }
+dialog.approval::backdrop { background: transparent; }
+.approval .dlg { width: 640px; max-width: 100%; max-height: 100%; overflow: auto; }
+.approval .dlg > * { flex: none; }
+.approval pre { flex: 0 1 auto; min-height: 120px; max-height: 45vh; margin: 0; overflow: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); padding: 8px 14px; white-space: break-spaces; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+/* In the order it is written: right-to-left text cannot rearrange what is read. */
+.approval .logical { direction: ltr; unicode-bidi: bidi-override; overflow-wrap: anywhere; }
+.approval .unseen { border: 1px solid var(--danger); border-radius: 4px; padding: 0 3px; color: var(--danger); font-size: 11px; }

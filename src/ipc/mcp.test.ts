@@ -48,6 +48,19 @@ describe("approvals", () => {
     expect(show).toHaveBeenCalledWith(waiting);
   });
 
+  it("says it is no longer ready when it cannot start", async () => {
+    // Arrange
+    vi.mocked(invoke).mockImplementation(async (command) => {
+      if (command === "mcp_pending_approvals") throw new Error("broken");
+    });
+
+    // Act
+    await mcp.listenForApprovals(vi.fn(), vi.fn()).catch(() => {});
+
+    // Assert
+    expect(invoke).toHaveBeenLastCalledWith("mcp_approvals_ready", { ready: false });
+  });
+
   it("says it is no longer ready when it stops", async () => {
     // Arrange
     const stop = await mcp.listenForApprovals(vi.fn(), vi.fn());
