@@ -13,3 +13,13 @@ describe("native controls", () => {
     expect(rule).toContain("accent-color: var(--accent)");
   });
 });
+
+describe("engine badges", () => {
+  it("leaves the badge class to the design", () => {
+    // Act
+    const restyled = css.match(/^\.srv\b[^{]*\{/m);
+
+    // Assert
+    expect(restyled).toBeNull();
+  });
+});

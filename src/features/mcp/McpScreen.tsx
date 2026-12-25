@@ -64,7 +64,7 @@ export function McpScreen() {
 
   return (
     <main className="main">
-      <section className="panel srv">
+      <section className="panel mcp-server">
         <button className="sw" role="switch" aria-checked={enabled} aria-label={t("MCP server")} onClick={() => void useMcp.getState().setEnabled(!enabled)}><i /></button>
         <div>
           <b style={{ fontSize: 15 }}>{t(enabled ? "MCP server is on" : "MCP server is off")}</b>
