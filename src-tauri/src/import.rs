@@ -38,20 +38,21 @@ impl Format {
 /// A value to insert: `None` leaves the column's default, `Some(None)` is NULL.
 pub type Value = Option<Option<String>>;
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Rows {
     pub columns: Vec<String>,
     pub rows: Vec<Vec<Value>>,
 }
 
 /// One command of a script.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Statement {
     pub sql: String,
     /// 1-based line of the file where it starts.
     pub line: u32,
 }
 
+#[derive(Clone)]
 pub enum ImportData {
     Rows {
         schema: String,
