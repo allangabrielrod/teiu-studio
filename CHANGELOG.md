@@ -8,6 +8,8 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- Oracle tables: the structure with **Add column**, the table editor, which reviews the SQL
+  before applying it in one transaction, the ER diagram, SQL inserts in export and **Format**.
 - SQL Server backup and restore, manual and scheduled, with SQL Server's own `BACKUP` and
   `RESTORE`. The files stay on the server's disk. Restores are verified first, and replacing a
   database leaves it untouched if the restore fails.
@@ -30,8 +32,7 @@ All notable changes are listed here. The format follows
   types, and a PL/SQL editor with completion, `/`-terminated blocks, errors with their line,
   cancel and query timeout; history, saved queries and CSV and JSON export. Changes wait for
   `COMMIT`. Read-only and production connections only run queries, and destructive statements
-  are confirmed. The table screens, diagram, SQL inserts and formatter do not work with Oracle
-  yet.
+  are confirmed.
 - Oracle import of CSV, JSON and SQL files, with statements that may not be undone confirmed
   first; a query planner that measures queries and only estimates the plan of statements that
   write; and a profiler over the statements in the shared pool. Backup and restore are not

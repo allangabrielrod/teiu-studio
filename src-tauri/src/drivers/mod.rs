@@ -14,11 +14,16 @@ mod mysql_plan;
 mod mysql_profile;
 mod mysql_structure;
 pub mod oracle;
+mod oracle_diagram;
+mod oracle_edit;
+pub(crate) mod oracle_export;
 pub mod oracle_import;
+mod oracle_literal;
 mod oracle_plan;
 mod oracle_profile;
 mod oracle_relay;
 mod oracle_stop;
+mod oracle_structure;
 mod oracle_value;
 pub mod postgres;
 mod postgres_diagram;
@@ -347,6 +352,11 @@ pub enum QueryEvent {
     Columns {
         names: Vec<String>,
     },
+    /// The type of each of those columns, which Oracle sends so that SQL inserts
+    /// of a result can write its values.
+    ColumnTypes {
+        types: Vec<String>,
+    },
     /// Which of those columns hold binary data, shown in hexadecimal. MySQL and
     /// SQL Server send it, for results that have such columns.
     BinaryColumns {
@@ -379,6 +389,16 @@ pub enum ReadItem {
         /// Values go into a SQL Server identity column.
         identity: bool,
     },
+    /// A row whose values the driver already wrote as SQL, as Oracle's does.
+    Written(WrittenRow),
+}
+
+#[derive(Debug, Default)]
+pub struct WrittenRow {
+    pub values: Vec<String>,
+    /// The declarations and statements of a PL/SQL block, for values too long
+    /// for a literal, whose variables `values` then names.
+    pub setup: Option<(String, String)>,
 }
 
 /// Where a node sits in the object tree.

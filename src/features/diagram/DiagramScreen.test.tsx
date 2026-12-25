@@ -74,6 +74,18 @@ describe("DiagramScreen", () => {
     expect(api.schemaDiagram).toHaveBeenCalledWith("a", "shop_dev", "dbo");
   });
 
+  it("starts with the schema of the Oracle user", async () => {
+    // Arrange
+    useApp.setState({ connections: [{ ...profile, engine: "oracle" }] });
+    schemas("AUDIT", "U");
+
+    // Act
+    await render();
+
+    // Assert
+    expect(api.schemaDiagram).toHaveBeenCalledWith("a", "shop_dev", "U");
+  });
+
   it("reads the schema that is picked", async () => {
     // Arrange
     schemas("audit", "public");

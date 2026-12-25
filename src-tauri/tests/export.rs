@@ -110,6 +110,7 @@ fn results() -> ExportSource {
         columns: vec!["n".into()],
         rows: vec![vec![Some("1".into())]],
         binary: Vec::new(),
+        types: Vec::new(),
     }
 }
 

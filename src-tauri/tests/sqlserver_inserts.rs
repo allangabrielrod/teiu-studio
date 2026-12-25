@@ -305,7 +305,7 @@ async fn replays_the_rows_of_a_result() {
             QueryEvent::Columns { names } => columns = names,
             QueryEvent::BinaryColumns { columns } => binary = columns,
             QueryEvent::Rows { rows } => values = rows,
-            QueryEvent::StatementEnd { .. } => {}
+            QueryEvent::StatementEnd { .. } | QueryEvent::ColumnTypes { .. } => {}
         }
     }
     let source = ExportSource::Results {
@@ -313,6 +313,7 @@ async fn replays_the_rows_of_a_result() {
         columns,
         rows: values,
         binary,
+        types: Vec::new(),
     };
 
     // Act

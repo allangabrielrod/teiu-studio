@@ -30,8 +30,9 @@ export function ReviewPanel({ table }: { table: OpenTable }) {
   const blocked = active.readOnly || (active.environment === "production" && !writable);
   const engine = engineOf(active).id;
   const cassandra = engine === "cassandra";
-  const begin = engine === "sqlserver" ? "BEGIN TRANSACTION;" : "BEGIN;";
-  const lines = cassandra ? review.statements : [begin, ...review.statements, "COMMIT;"];
+  // Oracle starts a transaction on its own, and its `BEGIN` opens a PL/SQL block.
+  const begin = engine === "oracle" ? [] : [engine === "sqlserver" ? "BEGIN TRANSACTION;" : "BEGIN;"];
+  const lines = cassandra ? review.statements : [...begin, ...review.statements, "COMMIT;"];
   // A value may span lines, so the numbers follow the text and not the statements.
   const count = lines.join("\n").split("\n").length;
 

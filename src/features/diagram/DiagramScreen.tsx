@@ -38,8 +38,10 @@ function SchemaPicker({ connectionId, database }: { connectionId: string; databa
   const version = useApp((s) => s.treeVersion[connectionId] ?? 0);
   const [schemas, setSchemas] = useState<string[] | null>(null);
   const [error, setError] = useState<DbError | null>(null);
-  // SQL Server's default schema is not PostgreSQL's.
-  const [picked, setPicked] = useState(engineOf(useActive()).id === "sqlserver" ? "dbo" : "public");
+  const active = useActive();
+  const engine = engineOf(active).id;
+  // Each engine has its own default schema; Oracle's is the user's.
+  const [picked, setPicked] = useState(engine === "sqlserver" ? "dbo" : engine === "oracle" ? active!.user.toUpperCase() : "public");
 
   useEffect(() => {
     api.treeChildren(connectionId, { kind: "schemas", database }).then(
