@@ -13,6 +13,8 @@ mod postgres_edit;
 mod postgres_profile;
 mod postgres_structure;
 pub mod sqlserver;
+mod sqlserver_diagram;
+mod sqlserver_export;
 pub mod sqlserver_import;
 mod sqlserver_plan;
 mod sqlserver_profile;
@@ -239,8 +241,8 @@ pub enum QueryEvent {
     Columns {
         names: Vec<String>,
     },
-    /// Which of those columns hold binary data, shown in hexadecimal. Only
-    /// MySQL sends it, for results that have such columns.
+    /// Which of those columns hold binary data, shown in hexadecimal. MySQL and
+    /// SQL Server send it, for results that have such columns.
     BinaryColumns {
         columns: Vec<usize>,
     },
@@ -259,7 +261,7 @@ pub enum QueryEvent {
 pub enum ReadItem {
     Columns(Vec<String>),
     Row(Vec<Option<String>>),
-    /// What MySQL's SQL inserts need to know, sent after the column names.
+    /// What the SQL inserts of MySQL and SQL Server need to know, sent after the column names.
     InsertColumns {
         /// Positions of the columns whose values are binary.
         binary: Vec<usize>,
@@ -268,6 +270,8 @@ pub enum ReadItem {
         /// The table has generated or invisible columns, so the inserts
         /// cannot do without column names.
         needs_names: bool,
+        /// Values go into a SQL Server identity column.
+        identity: bool,
     },
 }
 

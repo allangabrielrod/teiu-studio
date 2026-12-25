@@ -195,6 +195,39 @@ fn mysql_binary(value: Option<&str>) -> Result<String> {
         })
 }
 
+/// Rows of a SQL Server script between two `GO` lines, so that no batch grows
+/// past what the server compiles well.
+const BATCH_ROWS: u64 = 1000;
+
+fn mssql_identifier(name: &str) -> String {
+    format!("[{}]", name.replace(']', "]]"))
+}
+
+/// A value that takes one line and reads as nothing but itself. Text with a line
+/// break or another control character is written as its UTF-16 bytes, and so is
+/// `$(`, which `sqlcmd` replaces even inside a string.
+fn mssql_literal(value: Option<&str>) -> String {
+    let unsafe_char = |c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}');
+    match value {
+        None => "NULL".into(),
+        Some(v) if v.contains(unsafe_char) || v.contains("$(") => {
+            let hex: String = v
+                .encode_utf16()
+                .flat_map(u16::to_le_bytes)
+                .map(|byte| format!("{byte:02X}"))
+                .collect();
+            format!("CAST(0x{hex} AS nvarchar(max))")
+        }
+        Some(v) => format!("N'{}'", v.replace('\'', "''")),
+    }
+}
+
+/// A binary value, which arrives as `0x…`, the way SQL Server writes it too.
+fn mssql_binary(value: Option<&str>) -> Result<String> {
+    mysql_binary(value)?;
+    Ok(value.unwrap_or("NULL").to_owned())
+}
+
 /// Writes one result, row by row.
 pub struct Exporter<W: Write> {
     out: W,
@@ -207,7 +240,7 @@ pub struct Exporter<W: Write> {
     /// Positions of MySQL's binary columns.
     binary: Vec<usize>,
     /// What closes the SQL file.
-    footer: &'static str,
+    footer: String,
     rows: u64,
 }
 
@@ -220,7 +253,7 @@ impl<W: Write> Exporter<W> {
             keys: Vec::new(),
             insert: String::new(),
             binary: Vec::new(),
-            footer: "",
+            footer: String::new(),
             rows: 0,
         }
     }
@@ -254,6 +287,7 @@ impl<W: Write> Exporter<W> {
                     }
                     let identifier = match self.options.engine {
                         Engine::Mysql => mysql_identifier,
+                        Engine::SqlServer => mssql_identifier,
                         _ => sql_identifier,
                     };
                     let quoted: Vec<_> = names.iter().map(|n| identifier(n)).collect();
@@ -264,12 +298,17 @@ impl<W: Write> Exporter<W> {
                     // The file is UTF-8, whatever the client that replays it assumes.
                     writeln!(self.out, "SET NAMES utf8mb4;").map_err(io_error)?;
                 }
+                if self.options.engine == Engine::SqlServer {
+                    // Otherwise `datetime` takes the day for the month in some languages.
+                    writeln!(self.out, "SET DATEFORMAT ymd;").map_err(io_error)?;
+                }
             }
         }
         Ok(())
     }
 
-    /// Positions of the columns whose values are binary, for MySQL's inserts.
+    /// Positions of the columns whose values are binary, for MySQL's and SQL
+    /// Server's inserts.
     pub fn binary_columns(&mut self, columns: Vec<usize>) {
         self.binary = columns;
     }
@@ -290,14 +329,31 @@ impl<W: Write> Exporter<W> {
              SET sql_mode = 'NO_AUTO_VALUE_ON_ZERO,STRICT_ALL_TABLES';"
         )
         .map_err(io_error)?;
-        self.footer = "SET sql_mode = @teiu_sql_mode;\n";
+        self.footer = "SET sql_mode = @teiu_sql_mode;\n".into();
         if utc {
             writeln!(
                 self.out,
                 "SET @teiu_time_zone = @@time_zone;\nSET time_zone = '+00:00';"
             )
             .map_err(io_error)?;
-            self.footer = "SET sql_mode = @teiu_sql_mode;\nSET time_zone = @teiu_time_zone;\n";
+            self.footer =
+                "SET sql_mode = @teiu_sql_mode;\nSET time_zone = @teiu_time_zone;\n".into();
+        }
+        Ok(())
+    }
+
+    /// Prepares SQL Server's inserts of a whole table, after
+    /// [`Exporter::columns`].
+    pub fn mssql_table_settings(&mut self, identity: bool, needs_names: bool) -> Result<()> {
+        if needs_names && !self.options.column_names {
+            return Err(DbError::new(
+                ErrorKind::Other,
+                "Include column names to export a table with identity or computed columns",
+            ));
+        }
+        if identity {
+            writeln!(self.out, "SET IDENTITY_INSERT {} ON;", self.target).map_err(io_error)?;
+            self.footer = format!("SET IDENTITY_INSERT {} OFF;\n", self.target);
         }
         Ok(())
     }
@@ -338,8 +394,24 @@ impl<W: Write> Exporter<W> {
                             }
                         })
                         .collect::<Result<Vec<_>>>()?,
+                    Engine::SqlServer => values
+                        .enumerate()
+                        .map(|(at, v)| {
+                            if self.binary.contains(&at) {
+                                mssql_binary(v)
+                            } else {
+                                Ok(mssql_literal(v))
+                            }
+                        })
+                        .collect::<Result<Vec<_>>>()?,
                     _ => values.map(sql_literal).collect(),
                 };
+                if self.options.engine == Engine::SqlServer
+                    && self.rows > 0
+                    && self.rows.is_multiple_of(BATCH_ROWS)
+                {
+                    writeln!(self.out, "GO").map_err(io_error)?;
+                }
                 writeln!(self.out, "{} ({});", self.insert, literals.join(", "))
             }
         }
@@ -414,6 +486,9 @@ pub async fn export(
                 Engine::Mysql => {
                     format!("{}.{}", mysql_identifier(&schema), mysql_identifier(&table))
                 }
+                Engine::SqlServer => {
+                    format!("{}.{}", mssql_identifier(&schema), mssql_identifier(&table))
+                }
                 _ => qualified_name(&schema, &table),
             };
             let mut exporter = Exporter::new(out, options, target);
@@ -424,9 +499,14 @@ pub async fn export(
                     binary,
                     utc,
                     needs_names,
+                    identity,
                 } => {
                     exporter.binary_columns(binary);
-                    exporter.table_settings(utc, needs_names)
+                    if options.engine == Engine::SqlServer {
+                        exporter.mssql_table_settings(identity, needs_names)
+                    } else {
+                        exporter.table_settings(utc, needs_names)
+                    }
                 }
             };
             if options.format == Format::Sql {
