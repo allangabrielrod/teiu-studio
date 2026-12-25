@@ -305,7 +305,10 @@ Screens `Main`, `Autocomplete`, `Running`, `QueryError`, `NoRows`, `Search`.
   `sql_mode` (a backslash escapes inside quotes). On MySQL only words reserved before version
   8.0 change case, plus `end` closing a `CASE` and `offset` after a `LIMIT`, since other words
   may be case-sensitive table names. A script with `DELIMITER` or a name that starts with a
-  digit stays unchanged.
+  digit stays unchanged. On SQL Server only the reserved keywords change case, each batch is
+  formatted on its own and the `GO` lines stay as written. A script with a `sqlcmd` command or
+  variable, a money literal, a line that starts
+  with `go` without being a separator or a blank that is not ASCII stays unchanged.
 - Suggestions show name and type: the data type for a column, and otherwise Table, View, Schema
   or Keyword. Arrows choose, Enter or Tab inserts, Esc closes, `Ctrl Space` reopens.
 - The divider between editor and results can be dragged or moved with the arrow keys, and
@@ -374,9 +377,10 @@ statement, and is enforced by asking the server to stop it.
 ## SQL Server
 
 **Partial.** Connections with SQL Server authentication, the object browser, the editor,
-history, saved queries, CSV and JSON export and safety are done. The table editor and
-structure, the ER diagram, import, SQL inserts, the formatter, the planner, the profiler and
-backup are planned, and disabled.
+history, saved queries, export (CSV, JSON and SQL inserts),
+[table editor and structure](#table-editor-and-structure-table-structure), the ER diagram, the
+formatter and safety are done. Import, the planner, the profiler and backup are planned, and
+disabled.
 
 The tree shows the server's databases (system ones only when connected to) and logins; a
 database has its schemas and users; a schema has tables, views, stored procedures, functions,
@@ -596,6 +600,21 @@ current database. When the server does not have it, the screen says so and how t
       text shows is not noticed.
     - If the columns of the table changed since the load, nothing is applied until it is
       loaded again.
+  - With SQL Server, in addition:
+    - SQL Server has no read-only transaction, so the filter is checked before anything is
+      sent. It must be one condition: no `;`, no parenthesis without its pair, no second
+      statement and no command that writes, even in a subquery. A column named like a command
+      is written in brackets. The read is then rolled back, after at most 30 seconds. A CLR
+      function with outside access that the filter calls is not undone.
+    - Identity, computed, `rowversion` and period columns are not written, nor are
+      `sql_variant`, `geometry`, `geography` and `vector` values.
+    - Binary values are shown and typed in hexadecimal (`0x0A1B`).
+    - A value the server would turn into another is refused: text in a number, an empty date,
+      or characters a `varchar` column cannot hold.
+    - A trigger that ends the transaction cannot be undone: apply stops and says so. What a
+      trigger writes is not limited to the edited row.
+    - If the columns of the table changed since the load, nothing is applied until it is
+      loaded again.
 - **Structure** (**Done**): columns with type, nullability, default and key, indexes with their columns
   and uniqueness, and **Add column**.
   - A column is marked unique only when it is unique by itself; composite keys show in Indexes.
@@ -603,6 +622,10 @@ current database. When the server does not have it, the screen says so and how t
     default is a value, not an expression. The SQL is shown before **Apply**.
   - The type must be one type name, without quotes or constraints. Read-only connections cannot
     add columns; production needs **Enable writing** to apply.
+  - With SQL Server the type must be a system type, the default of a binary column is typed
+    in hexadecimal, and a default also fills the rows already there (`WITH VALUES`). A
+    default that does not fit the type is refused. The statement gives up after 10 seconds if
+    the table is locked.
 
 ### ER diagram (`Diagram`)
 
@@ -615,6 +638,8 @@ as the **Diagram** view of a table, which points that table out.
 MySQL has no schemas below a database, so the diagram from the rail is of the current database,
 picked in the top bar, with no schema selector. A connection without a database asks for one.
 The **Diagram** view of a table comes with the MySQL table screen, which is not available yet.
+
+On SQL Server the schema selector starts at `dbo`.
 
 - Tables can be dragged; **Auto arrange** puts them back, referenced tables to the left.
   Positions are not remembered after leaving the screen.
@@ -672,6 +697,14 @@ The **Diagram** view of a table comes with the MySQL table screen, which is not 
     table may need reordering.
   - A MySQL query result holds what the grid got: `FLOAT` values are rounded as shown, times
     are in the editor session's time zone, and a binary value that was cut refuses the export.
+
+  - SQL Server's SQL inserts use brackets and `N'…'` strings. Text with a line break, another
+    control character or `$(` is written as `CAST(0x… AS nvarchar(max))` (its UTF-16 bytes), and
+    binary values as `0x…`. The file starts with `SET DATEFORMAT ymd`, which stays set in the
+    session that replays it, and has a `GO` every 1,000 rows.
+  - A SQL Server table with an identity column turns `IDENTITY_INSERT` on and off again.
+    Computed, `rowversion` and period columns are left out, so such a table, like one with an
+    identity column, needs column names. A table with a `sql_variant` column is refused.
 
 File drop uses Tauri's drag-and-drop event, not HTML5 drop.
 
