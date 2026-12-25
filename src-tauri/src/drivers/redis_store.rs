@@ -1,8 +1,13 @@
 //! The Redis session.
 //!
-//! Nothing here takes a command from the interface: it offers the operations of
-//! the keys screen, and every command goes through `redis_gate`. A read-only
-//! session is one the gate lets no write out of. Keys are looked for with `SCAN`.
+//! Every command goes through `redis_gate`, those typed in the console too. A
+//! read-only session is one the gate lets no write out of. Keys are looked for
+//! with `SCAN`.
+//!
+//! With Sentinel, the master it names is what the session talks to. With a
+//! cluster, the session keeps a connection to each master and sends a command
+//! to the one that holds its key. Both reach the addresses the server
+//! announces, through the SSH tunnel when there is one.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -11,20 +16,25 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use redis::aio::MultiplexedConnection;
-use redis::{AsyncConnectionConfig, Cmd, FromRedisValue, Pipeline, RedisConnectionInfo};
+use redis::{AsyncConnectionConfig, Cmd, FromRedisValue, Pipeline, RedisConnectionInfo, Value};
 use rustls_platform_verifier::BuilderVerifierExt;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
-use tokio::sync::{Mutex, watch};
+use tokio::sync::{Mutex, MutexGuard, Notify, watch};
 use tokio::task::AbortHandle;
 
-use super::keys::{KeyDetails, KeyInfo, KeyPage, KeyStore, KeyValue, SaveOutcome};
+use super::keys::{
+    Dump, KeyDetails, KeyInfo, KeyPage, KeyStore, KeyValue, SaveOutcome, SlowCommand, SlowLog,
+    StoredKey,
+};
 use super::{
     Change, ColumnDefinition, DbError, Engine, ErrorKind, EventSink, Node, NodeRef, Profile,
-    Result, RowSink, SchemaDiagram, ScriptSink, Session, SslMode, StatsSnapshot, TableColumns,
-    TableData, TableRef, TableStructure, redis_gate,
+    QueryEvent, RedisMode, Result, RowSink, SchemaDiagram, ScriptSink, Session, SslMode,
+    StatsSnapshot, TableColumns, TableData, TableRef, TableStructure, redis_gate,
 };
 use crate::import::{ImportData, Imported};
+use crate::redact;
+use crate::redis_script;
 use crate::ssh::{Forward, SshAccess, Tunnel};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
@@ -41,6 +51,152 @@ const PREFIX_KEYS: usize = 500;
 /// Most elements and bytes of a value that are read. A longer one is not edited.
 const MAX_ELEMENTS: usize = 1000;
 const MAX_BYTES: usize = 1 << 20;
+/// How many elements one command of an export or import carries.
+const CHUNK: usize = 1000;
+/// How many commands of the slow log of each node are read.
+const SLOW_COMMANDS: usize = 128;
+const SLOTS: u16 = 16_384;
+
+/// A host and a port.
+type Address = (String, u16);
+
+/// The addresses written in a host field: one, or several separated by commas,
+/// each with a port of its own or `port`.
+fn addresses(hosts: &str, port: u16) -> Result<Vec<Address>> {
+    let wrong = || DbError::other("{0} is not a host").arg(hosts);
+    let one = |text: &str| -> Result<Address> {
+        if let Some(rest) = text.strip_prefix('[') {
+            let (host, rest) = rest.split_once(']').ok_or_else(wrong)?;
+            let port = match rest.strip_prefix(':') {
+                Some(number) => number.parse().map_err(|_| wrong())?,
+                None => port,
+            };
+            return Ok((host.to_owned(), port));
+        }
+        match text.split_once(':') {
+            // More than one `:` is an IPv6 address without a port.
+            Some((host, number)) if !number.contains(':') => {
+                Ok((host.to_owned(), number.parse().map_err(|_| wrong())?))
+            }
+            _ => Ok((text.to_owned(), port)),
+        }
+    };
+    let found: Vec<_> = hosts
+        .split(',')
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .map(one)
+        .collect::<Result<_>>()?;
+    if found.is_empty() {
+        return Err(wrong());
+    }
+    Ok(found)
+}
+
+/// The hash slot of a key, or of the part of it between `{` and `}`.
+fn slot(key: &[u8]) -> u16 {
+    let tagged = key.iter().position(|&b| b == b'{').and_then(|open| {
+        let rest = &key[open + 1..];
+        let close = rest.iter().position(|&b| b == b'}')?;
+        (close > 0).then(|| &rest[..close])
+    });
+    let mut crc = 0u16;
+    for &byte in tagged.unwrap_or(key) {
+        crc ^= u16::from(byte) << 8;
+        for _ in 0..8 {
+            crc = if crc & 0x8000 == 0 {
+                crc << 1
+            } else {
+                (crc << 1) ^ 0x1021
+            };
+        }
+    }
+    crc % SLOTS
+}
+
+/// The key that decides which node of a cluster runs a command.
+fn routing_key(words: &[Vec<u8>]) -> Option<&[u8]> {
+    let name = String::from_utf8_lossy(words.first()?).to_ascii_uppercase();
+    let at = match name.as_str() {
+        "PING" | "ECHO" | "INFO" | "DBSIZE" | "TIME" | "SCAN" | "RANDOMKEY" | "CONFIG" | "ACL"
+        | "SLOWLOG" | "CLUSTER" | "ROLE" | "SENTINEL" | "LASTSAVE" | "PUBSUB" => return None,
+        "MEMORY" | "OBJECT" | "XINFO" | "BITOP" | "ZUNION" | "ZINTER" | "ZDIFF" | "SINTERCARD" => 2,
+        _ => 1,
+    };
+    words.get(at).map(Vec::as_slice)
+}
+
+/// One cell of a reply: text as it is, other bytes escaped, a list in brackets.
+fn cell(value: &Value) -> Option<String> {
+    let text = |bytes: &[u8]| match std::str::from_utf8(bytes) {
+        Ok(text) => text.to_owned(),
+        Err(_) => escape(bytes),
+    };
+    let list = |items: &mut dyn Iterator<Item = &Value>| {
+        let items: Vec<_> = items
+            .map(|item| cell(item).unwrap_or_else(|| "(nil)".into()))
+            .collect();
+        format!("[{}]", items.join(", "))
+    };
+    match value {
+        Value::Nil => None,
+        Value::Int(number) => Some(number.to_string()),
+        Value::BulkString(bytes) => Some(text(bytes)),
+        Value::SimpleString(text) => Some(text.clone()),
+        Value::Okay => Some("OK".into()),
+        Value::Double(number) => Some(number.to_string()),
+        Value::Boolean(value) => Some(value.to_string()),
+        Value::Array(items) | Value::Set(items) => Some(list(&mut items.iter())),
+        Value::Map(pairs) => Some(list(&mut pairs.iter().flat_map(|(k, v)| [k, v]))),
+        other => Some(format!("{other:?}")),
+    }
+}
+
+/// A reply as the columns and rows of the results grid.
+fn table(words: &[Vec<u8>], reply: Value) -> (Vec<String>, Vec<Vec<Option<String>>>) {
+    let name = String::from_utf8_lossy(&words[0]).to_ascii_uppercase();
+    let has = |word: &str| {
+        words
+            .iter()
+            .any(|w| w.eq_ignore_ascii_case(word.as_bytes()))
+    };
+    let pairs = match name.as_str() {
+        "HGETALL" => Some(["field", "value"]),
+        "CONFIG" => Some(["setting", "value"]),
+        _ if name.starts_with('Z') && has("WITHSCORES") => Some(["member", "score"]),
+        _ => None,
+    };
+    let columns = |names: &[&str]| names.iter().map(|n| (*n).to_owned()).collect();
+    match reply {
+        Value::Array(items) | Value::Set(items) => match pairs {
+            Some(names) if items.len().is_multiple_of(2) => (
+                columns(&names),
+                items
+                    .chunks(2)
+                    .map(|pair| vec![cell(&pair[0]), cell(&pair[1])])
+                    .collect(),
+            ),
+            _ => (
+                columns(&["#", "value"]),
+                (1..)
+                    .zip(&items)
+                    .map(|(n, item): (usize, _)| vec![Some(n.to_string()), cell(item)])
+                    .collect(),
+            ),
+        },
+        // These answer with a text of many lines.
+        reply => match cell(&reply) {
+            Some(text) if matches!(name.as_str(), "INFO" | "CLUSTER") && text.contains('\n') => (
+                columns(&["value"]),
+                text.lines()
+                    .filter(|line| !line.is_empty())
+                    .map(|line| vec![Some(line.to_owned())])
+                    .collect(),
+            ),
+            value => (columns(&["value"]), vec![vec![value]]),
+        },
+    }
+}
 
 /// Writes a key or value as text that [`unescape`] reads back.
 fn escape(bytes: &[u8]) -> String {
@@ -164,28 +320,30 @@ where
 }
 
 impl Server {
-    /// Opens a connection on database `db`. With TLS, the certificate is checked
-    /// against the system's authorities and the profile's host name.
-    async fn open(&self, db: i64) -> Result<Link> {
+    /// Opens a connection to `address` on database `db`, signing in if `sign_in`.
+    /// With TLS, the certificate is checked against the system's authorities and
+    /// the name in `address`.
+    async fn open(&self, address: &Address, db: i64, sign_in: bool) -> Result<Link> {
         let profile = &self.profile;
+        let (host, port) = address;
         let mut info = RedisConnectionInfo::default().set_db(db);
-        if !profile.user.is_empty() {
+        if sign_in && !profile.user.is_empty() {
             info = info.set_username(&profile.user);
         }
-        if !self.password.is_empty() {
+        if sign_in && !self.password.is_empty() {
             info = info.set_password(&self.password);
         }
         let attempt = async {
             match &self.tunnel {
                 Some(tunnel) => {
-                    let stream = tunnel.stream(&profile.host, profile.port).await?;
-                    self.secured(&info, stream).await
+                    let stream = tunnel.stream(host, *port).await?;
+                    self.secured(&info, host, stream).await
                 }
                 None => {
-                    let stream = TcpStream::connect((profile.host.as_str(), profile.port))
+                    let stream = TcpStream::connect((host.as_str(), *port))
                         .await
                         .map_err(|e| DbError::new(ErrorKind::Connection, e.to_string()))?;
-                    self.secured(&info, stream).await
+                    self.secured(&info, host, stream).await
                 }
             }
         };
@@ -214,7 +372,7 @@ impl Server {
         })
     }
 
-    async fn secured<S>(&self, info: &RedisConnectionInfo, stream: S) -> Result<Link>
+    async fn secured<S>(&self, info: &RedisConnectionInfo, host: &str, stream: S) -> Result<Link>
     where
         S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
     {
@@ -230,7 +388,7 @@ impl Server {
             .with_platform_verifier()
             .map_err(tls)?
             .with_no_client_auth();
-        let name = rustls::pki_types::ServerName::try_from(self.profile.host.clone())
+        let name = rustls::pki_types::ServerName::try_from(host.to_owned())
             .map_err(|e| DbError::new(ErrorKind::Connection, e.to_string()))?;
         let secure = tokio_rustls::TlsConnector::from(Arc::new(config))
             .connect(name, stream)
@@ -240,11 +398,150 @@ impl Server {
     }
 }
 
+/// Sends a command without the gate: only for what finds the servers, before
+/// there is a session.
+async fn discover<T: FromRedisValue>(link: &mut Link, cmd: &Cmd) -> redis::RedisResult<T> {
+    if let Err(error) = redis_gate::check(&words(cmd), false) {
+        return Err(std::io::Error::other(error.message).into());
+    }
+    cmd.query_async(&mut link.conn).await
+}
+
+/// Asks the Sentinels where the master is. They are asked without signing in,
+/// and with the profile's user and password only if they demand it.
+async fn sentinel_master(server: &Server, sentinels: &[Address], name: &str) -> Result<Address> {
+    let mut cmd = command("SENTINEL");
+    cmd.arg("GET-MASTER-ADDR-BY-NAME").arg(name);
+    let mut last = DbError::other("Sentinel does not know the master {0}").arg(name);
+    for sentinel in sentinels {
+        for sign_in in [false, true] {
+            let mut link = match server.open(sentinel, 0, sign_in).await {
+                Ok(link) => link,
+                Err(error) => {
+                    last = error;
+                    continue;
+                }
+            };
+            match discover::<Option<(String, u16)>>(&mut link, &cmd).await {
+                Ok(Some(master)) => return Ok(master),
+                Ok(None) => break,
+                Err(error) => {
+                    let demands = error.code() == Some("NOAUTH");
+                    last = db_error(error, &server.password);
+                    last.kind = ErrorKind::Connection;
+                    if !demands {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    Err(last)
+}
+
+/// The masters of a cluster and the slots each holds, as `CLUSTER SLOTS` of the
+/// node at `seed` says.
+async fn cluster_slots(
+    server: &Server,
+    link: &mut Link,
+    seed: &Address,
+) -> Result<(Vec<Address>, Vec<(u16, u16, usize)>)> {
+    let mut cmd = command("CLUSTER");
+    cmd.arg("SLOTS");
+    let ranges: Vec<Vec<Value>> = discover(link, &cmd)
+        .await
+        .map_err(|e| db_error(e, &server.password))?;
+    let unreadable = || DbError::new(ErrorKind::Connection, "The cluster did not say its nodes");
+    let mut nodes: Vec<Address> = Vec::new();
+    let mut slots = Vec::new();
+    for range in ranges {
+        let [start, end, master, ..] = range.as_slice() else {
+            return Err(unreadable());
+        };
+        let (Value::Int(start), Value::Int(end), Value::Array(master)) = (start, end, master)
+        else {
+            return Err(unreadable());
+        };
+        let [host, Value::Int(port), ..] = master.as_slice() else {
+            return Err(unreadable());
+        };
+        // A node that does not say its address is where it was asked.
+        let host = cell(host)
+            .filter(|h| !h.is_empty() && h != "?")
+            .unwrap_or_else(|| seed.0.clone());
+        let address = (host, u16::try_from(*port).map_err(|_| unreadable())?);
+        let node = nodes.iter().position(|a| *a == address).unwrap_or_else(|| {
+            nodes.push(address);
+            nodes.len() - 1
+        });
+        slots.push((*start as u16, *end as u16, node));
+    }
+    if nodes.is_empty() {
+        return Err(unreadable());
+    }
+    Ok((nodes, slots))
+}
+
+/// The connections to the database the session is on: one, or one for each
+/// master of a cluster.
+struct Router {
+    links: Vec<(Address, Link)>,
+    /// First and last slot, and the link that holds them. Empty outside a cluster.
+    slots: Vec<(u16, u16, usize)>,
+}
+
+impl Router {
+    async fn cluster(server: &Server, seeds: &[Address]) -> Result<Self> {
+        let mut last = DbError::new(ErrorKind::Connection, "The cluster did not say its nodes");
+        for seed in seeds {
+            let found = async {
+                let mut link = server.open(seed, 0, true).await?;
+                cluster_slots(server, &mut link, seed).await
+            };
+            match found.await {
+                Ok((nodes, slots)) => {
+                    let mut links = Vec::new();
+                    for address in nodes {
+                        let link = server.open(&address, 0, true).await?;
+                        links.push((address, link));
+                    }
+                    return Ok(Self { links, slots });
+                }
+                Err(error) => last = error,
+            }
+        }
+        Err(last)
+    }
+
+    /// The link that holds `key`.
+    fn route(&self, key: &[u8]) -> usize {
+        let slot = slot(key);
+        self.slots
+            .iter()
+            .find(|(start, end, _)| (*start..=*end).contains(&slot))
+            .map_or(0, |&(_, _, node)| node)
+    }
+
+    fn link(&mut self, key: &[u8]) -> &mut Link {
+        let node = self.route(key);
+        &mut self.links[node].1
+    }
+}
+
 pub struct RedisSession {
     server: Server,
     db: i64,
+    mode: RedisMode,
+    /// The addresses of the profile.
+    seeds: Vec<Address>,
+    /// The server of a standalone or Sentinel connection.
+    address: Address,
     /// The database the session is on. Every write goes through it, one at a time.
-    main: Mutex<Link>,
+    main: Mutex<Router>,
+    /// A node answered that a key is elsewhere: the slots are read again.
+    moved: AtomicBool,
+    /// Stops the console script that is running.
+    stop: Notify,
     /// Connections that the tree opened on other databases.
     others: Mutex<HashMap<i64, Link>>,
     writable: AtomicBool,
@@ -397,6 +694,79 @@ fn edit(key: &[u8], old: &KeyValue, new: &KeyValue) -> Result<Edit> {
     Ok(plan)
 }
 
+/// The commands that write a whole key, replacing one of the same name.
+fn writes(key: &[u8], entry: &StoredKey) -> Result<Vec<Cmd>> {
+    let mut commands = vec![keyed("DEL", key)];
+    let mut add = |name: &str, words: Vec<Vec<u8>>, each: usize| {
+        for chunk in words.chunks(CHUNK * each) {
+            let mut cmd = keyed(name, key);
+            cmd.arg(chunk);
+            commands.push(cmd);
+        }
+    };
+    match &entry.value {
+        KeyValue::String { value } => add("SET", vec![unescape(value)], 1),
+        KeyValue::Hash { fields } => add(
+            "HSET",
+            fields
+                .iter()
+                .flat_map(|(f, v)| [unescape(f), unescape(v)])
+                .collect(),
+            2,
+        ),
+        KeyValue::List { items } => add("RPUSH", items.iter().map(|i| unescape(i)).collect(), 1),
+        KeyValue::Set { members } => add("SADD", members.iter().map(|m| unescape(m)).collect(), 1),
+        KeyValue::Zset { members } => add(
+            "ZADD",
+            members
+                .iter()
+                .flat_map(|(m, s)| [unescape(s), unescape(m)])
+                .collect(),
+            2,
+        ),
+        KeyValue::Other => return Err(DbError::other("This key type cannot be shown yet.")),
+    }
+    if let Some(left) = entry.ttl_ms {
+        let mut expire = keyed("PEXPIRE", key);
+        expire.arg(left);
+        commands.push(expire);
+    }
+    Ok(commands)
+}
+
+/// An entry of `SLOWLOG GET`: id, time, microseconds, arguments, client and name.
+fn slow_command(entry: &[Value], node: Option<String>) -> Option<SlowCommand> {
+    let [
+        _,
+        Value::Int(at),
+        Value::Int(micros),
+        Value::Array(args),
+        rest @ ..,
+    ] = entry
+    else {
+        return None;
+    };
+    let words: Vec<Vec<u8>> = args
+        .iter()
+        .map(|arg| match arg {
+            Value::BulkString(bytes) => bytes.clone(),
+            other => cell(other).unwrap_or_default().into_bytes(),
+        })
+        .collect();
+    let client: Vec<_> = rest
+        .iter()
+        .filter_map(cell)
+        .filter(|text| !text.is_empty())
+        .collect();
+    Some(SlowCommand {
+        at: u64::try_from(*at).ok()?,
+        micros: u64::try_from(*micros).ok()?,
+        command: redact::redis_shown(&words),
+        client: client.join(" "),
+        node,
+    })
+}
+
 /// The same value, however the server ordered what has no order.
 fn same(a: &KeyValue, b: &KeyValue) -> bool {
     let sorted = |value: &KeyValue| {
@@ -459,6 +829,19 @@ impl RedisSession {
                 .map_err(|_| DbError::other("The database must be a number, such as 0"))?
                 .into(),
         };
+        let options = profile.redis.clone().unwrap_or_default();
+        let mode = options.mode;
+        if mode == RedisMode::Cluster && db != 0 {
+            return Err(DbError::other("A Redis Cluster has only database 0"));
+        }
+        let master = options.master.trim().to_owned();
+        if mode == RedisMode::Sentinel && master.is_empty() {
+            return Err(DbError::other("Give the name of the Sentinel master"));
+        }
+        let seeds = match mode {
+            RedisMode::Standalone => vec![(profile.host.clone(), profile.port)],
+            RedisMode::Sentinel | RedisMode::Cluster => addresses(&profile.host, profile.port)?,
+        };
         let tunnel = match &profile.ssh {
             Some(settings) => Some(Tunnel::open(settings, ssh).await?),
             None => None,
@@ -469,22 +852,81 @@ impl RedisSession {
             password,
             tunnel,
         };
-        let main = server.open(db).await?;
+        let address = match mode {
+            RedisMode::Sentinel => sentinel_master(&server, &seeds, &master).await?,
+            RedisMode::Standalone | RedisMode::Cluster => seeds[0].clone(),
+        };
+        let router = match mode {
+            RedisMode::Cluster => Router::cluster(&server, &seeds).await?,
+            RedisMode::Standalone | RedisMode::Sentinel => Router {
+                links: vec![(address.clone(), server.open(&address, db, true).await?)],
+                slots: Vec::new(),
+            },
+        };
         let session = Self {
             server,
             db,
-            main: Mutex::new(main),
+            mode,
+            seeds,
+            address,
+            main: Mutex::new(router),
+            moved: Default::default(),
+            stop: Default::default(),
             others: Default::default(),
             writable: AtomicBool::new(writable),
         };
-        // A user that may not read the server's information is let through.
-        let mode = session.info("server", "redis_mode").await;
-        if matches!(mode.as_deref(), Some("cluster" | "sentinel")) {
-            return Err(DbError::other(
-                "Redis Cluster and Sentinel are not supported yet",
-            ));
-        }
+        session.check_mode().await?;
         Ok(session)
+    }
+
+    /// Refuses a server that is not what the profile says.
+    async fn check_mode(&self) -> Result<()> {
+        // A user that may not read the server's information is let through.
+        let found = self.info("server", "redis_mode").await;
+        match (self.mode, found.as_deref()) {
+            (RedisMode::Standalone, Some("cluster")) => Err(DbError::other(
+                "This server is part of a Redis Cluster: choose the Cluster mode",
+            )),
+            (RedisMode::Standalone, Some("sentinel")) => Err(DbError::other(
+                "This server is a Sentinel: choose the Sentinel mode",
+            )),
+            _ => Ok(()),
+        }?;
+        if self.mode == RedisMode::Sentinel {
+            let mut router = self.lock().await?;
+            let role: Vec<Value> = self.query(&mut router.links[0].1, &command("ROLE")).await?;
+            if role.first().and_then(cell).as_deref() != Some("master") {
+                return Err(DbError::new(
+                    ErrorKind::Connection,
+                    "The server that Sentinel named is not the master. Try again.",
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// The connections, with the slots read again if a key has moved.
+    async fn lock(&self) -> Result<MutexGuard<'_, Router>> {
+        let mut router = self.main.lock().await;
+        if self.mode == RedisMode::Cluster && self.moved.load(Ordering::SeqCst) {
+            *router = Router::cluster(&self.server, &self.seeds).await?;
+            self.moved.store(false, Ordering::SeqCst);
+        }
+        Ok(router)
+    }
+
+    fn failed(&self, error: redis::RedisError) -> DbError {
+        if self.mode == RedisMode::Cluster
+            && (error.is_io_error() || matches!(error.code(), Some("MOVED")))
+        {
+            self.moved.store(true, Ordering::SeqCst);
+        }
+        let retry = matches!(error.code(), Some("MOVED" | "ASK"));
+        let mut failed = db_error(error, &self.server.password);
+        if retry {
+            failed.hint = Some("The cluster moved this key. Try again.".to_owned());
+        }
+        failed
     }
 
     /// The only way a command leaves the session.
@@ -492,7 +934,7 @@ impl RedisSession {
         redis_gate::check(&words(cmd), self.writable())?;
         cmd.query_async(&mut link.conn)
             .await
-            .map_err(|e| db_error(e, &self.server.password))
+            .map_err(|e| self.failed(e))
     }
 
     /// As [`Self::query`], for commands sent together.
@@ -502,14 +944,14 @@ impl RedisSession {
         }
         pipe.query_async(&mut link.conn)
             .await
-            .map_err(|e| db_error(e, &self.server.password))
+            .map_err(|e| self.failed(e))
     }
 
     async fn info(&self, section: &str, name: &str) -> Option<String> {
-        let mut link = self.main.lock().await;
+        let mut router = self.lock().await.ok()?;
         let mut cmd = command("INFO");
         cmd.arg(section);
-        let text: String = self.query(&mut link, &cmd).await.ok()?;
+        let text: String = self.query(&mut router.links[0].1, &cmd).await.ok()?;
         text.lines()
             .find_map(|line| line.strip_prefix(name)?.strip_prefix(':'))
             .map(|value| value.trim().to_owned())
@@ -726,18 +1168,141 @@ impl RedisSession {
         done.map(|_| SaveOutcome::Done).ok_or_else(changed)
     }
 
+    /// Every element of a key, as its `SCAN` command gives them.
+    async fn all(&self, link: &mut Link, name: &str, key: &[u8]) -> Result<Vec<Vec<u8>>> {
+        let mut all = Vec::new();
+        let mut cursor = 0u64;
+        loop {
+            let mut scan = keyed(name, key);
+            scan.arg(cursor).arg("COUNT").arg(SCAN_COUNT);
+            let (next, batch): (u64, Vec<Vec<u8>>) = self.query(link, &scan).await?;
+            all.extend(batch);
+            cursor = next;
+            if cursor == 0 {
+                return Ok(all);
+            }
+        }
+    }
+
+    /// Writes a whole key in one transaction, which does nothing if the key
+    /// changes after it was looked for.
+    async fn put(
+        &self,
+        link: &mut Link,
+        key: &[u8],
+        entry: &StoredKey,
+        replace: bool,
+    ) -> Result<bool> {
+        self.query::<()>(link, &keyed("WATCH", key)).await?;
+        let there: u64 = self.query(link, &keyed("EXISTS", key)).await?;
+        if there > 0 && !replace {
+            return Ok(false);
+        }
+        let mut pipe = redis::pipe();
+        pipe.atomic();
+        for cmd in writes(key, entry)? {
+            pipe.add_command(cmd);
+        }
+        let done: Option<Vec<Value>> = self.pipeline(link, &pipe).await?;
+        // `EXEC` answers nothing when the watched key changed.
+        let done = done.ok_or_else(|| {
+            DbError::other("The key changed since it was read. Nothing was written.")
+        })?;
+        // A command of a transaction can fail while the others run.
+        if let Some(Value::ServerError(error)) =
+            done.iter().find(|v| matches!(v, Value::ServerError(_)))
+        {
+            return Err(DbError::other(format!("{error:?}")));
+        }
+        Ok(true)
+    }
+
+    /// Runs the commands of a console script, one per line. All of them are
+    /// checked before the first is sent.
+    async fn run_script(&self, script: &str, limit: usize, sink: EventSink<'_>) -> Result<()> {
+        let lines = redis_script::lines(script);
+        let mut commands = Vec::new();
+        for line in &lines {
+            let at = |mut error: DbError| {
+                error.line = Some(line.number);
+                error
+            };
+            let words = line
+                .words
+                .as_ref()
+                .ok_or_else(|| at(DbError::new(ErrorKind::Sql, "A quote is not closed")))?;
+            let class = redis_gate::classify(words).map_err(at)?;
+            if class != redis_gate::Class::Read {
+                self.require_writable().map_err(at)?;
+            }
+            commands.push((line.number, words));
+        }
+        let stopped = self.stop.notified();
+        tokio::pin!(stopped);
+        // From here on, a cancel is not missed.
+        stopped.as_mut().enable();
+        for (number, words) in commands {
+            let mut cmd = command(&String::from_utf8_lossy(&words[0]));
+            for word in &words[1..] {
+                cmd.arg(word.as_slice());
+            }
+            let run = async {
+                let mut router = self.lock().await?;
+                let node = routing_key(words).map_or(0, |key| router.route(key));
+                self.query::<Value>(&mut router.links[node].1, &cmd).await
+            };
+            let reply = tokio::select! {
+                reply = run => reply,
+                () = &mut stopped => {
+                    let mut error = DbError::new(ErrorKind::Cancelled, "Query cancelled");
+                    error.hint = Some("A command already sent may still have run.".to_owned());
+                    Err(error)
+                }
+            };
+            let reply = reply.map_err(|mut error| {
+                if error.kind == ErrorKind::Other {
+                    error.kind = ErrorKind::Sql;
+                }
+                error.line = Some(number);
+                error
+            })?;
+            let (names, mut rows) = table(words, reply);
+            let truncated = rows.len() > limit;
+            rows.truncate(limit);
+            let mut clipped = false;
+            for value in rows.iter_mut().flatten().flatten() {
+                if value.len() > MAX_BYTES {
+                    value.truncate(value.floor_char_boundary(MAX_BYTES));
+                    clipped = true;
+                }
+            }
+            sink(QueryEvent::Columns { names });
+            sink(QueryEvent::Rows { rows });
+            sink(QueryEvent::StatementEnd {
+                affected: 0,
+                truncated,
+                clipped,
+            });
+        }
+        Ok(())
+    }
+
     /// The databases of the server, or those in use if it does not say how many.
     async fn databases(&self) -> Result<Vec<i64>> {
+        if self.mode == RedisMode::Cluster {
+            return Ok(vec![0]);
+        }
         let mut cmd = command("CONFIG");
         cmd.arg("GET").arg("databases");
-        let mut link = self.main.lock().await;
-        let count: Result<HashMap<String, i64>> = self.query(&mut link, &cmd).await;
+        let mut router = self.lock().await?;
+        let link = &mut router.links[0].1;
+        let count: Result<HashMap<String, i64>> = self.query(link, &cmd).await;
         if let Some(&count) = count.ok().as_ref().and_then(|map| map.get("databases")) {
             return Ok((0..count.min(1024)).collect());
         }
         let mut info = command("INFO");
         info.arg("keyspace");
-        let text: String = self.query(&mut link, &info).await.unwrap_or_default();
+        let text: String = self.query(link, &info).await.unwrap_or_default();
         let mut used: BTreeSet<i64> = text
             .lines()
             .filter_map(|line| line.strip_prefix("db")?.split(':').next()?.parse().ok())
@@ -755,14 +1320,21 @@ impl RedisSession {
     ) -> Result<(Vec<Vec<u8>>, bool)> {
         let rounds = TREE_KEYS / SCAN_COUNT * 2;
         let found = if db == self.db {
-            let mut link = self.main.lock().await;
-            self.matching(&mut link, pattern, 0, limit, rounds).await
+            let mut router = self.lock().await?;
+            let mut keys = Vec::new();
+            let mut more = false;
+            for (_, link) in &mut router.links {
+                let (found, cursor) = self.matching(link, pattern, 0, limit, rounds).await?;
+                keys.extend(found);
+                more |= cursor != 0;
+            }
+            return Ok((keys, more));
         } else {
             let mut others = self.others.lock().await;
             let link = match others.entry(db) {
                 std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
                 std::collections::hash_map::Entry::Vacant(entry) => {
-                    entry.insert(self.server.open(db).await?)
+                    entry.insert(self.server.open(&self.address, db, true).await?)
                 }
             };
             self.matching(link, pattern, 0, limit, rounds).await
@@ -831,39 +1403,57 @@ fn unavailable() -> DbError {
 impl KeyStore for RedisSession {
     async fn scan(&self, pattern: &str, cursor: Option<&str>) -> Result<KeyPage> {
         let pattern = if pattern.is_empty() { "*" } else { pattern };
-        let cursor = cursor.map_or(Ok(0), str::parse).map_err(DbError::other)?;
-        let mut link = self.main.lock().await;
-        let (keys, next) = self
-            .matching(&mut link, pattern.as_bytes(), cursor, PAGE, SCAN_ROUNDS)
-            .await?;
-        let mut types = redis::pipe();
-        for key in &keys {
-            types.add_command(keyed("TYPE", key));
-        }
-        let types: Vec<String> = if keys.is_empty() {
-            Vec::new()
-        } else {
-            self.pipeline(&mut link, &types).await?
+        // `node:cursor`: a cluster is scanned one master after another.
+        let wrong = || DbError::other("Unknown cursor");
+        let (mut node, mut at) = match cursor {
+            None => (0, 0),
+            Some(cursor) => {
+                let (node, at) = cursor.split_once(':').ok_or_else(wrong)?;
+                (
+                    node.parse::<usize>().map_err(|_| wrong())?,
+                    at.parse::<u64>().map_err(|_| wrong())?,
+                )
+            }
         };
-        let keys = keys
-            .iter()
-            .zip(types)
-            // One that expired since the scan is left out.
-            .filter(|(_, kind)| kind != "none")
-            .map(|(key, kind)| KeyInfo {
-                key: escape(key),
-                kind,
-            })
-            .collect();
+        let mut router = self.lock().await?;
+        let mut found = Vec::new();
+        while node < router.links.len() && found.len() < PAGE {
+            let link = &mut router.links[node].1;
+            let (keys, next) = self
+                .matching(link, pattern.as_bytes(), at, PAGE, SCAN_ROUNDS)
+                .await?;
+            if !keys.is_empty() {
+                let mut types = redis::pipe();
+                for key in &keys {
+                    types.add_command(keyed("TYPE", key));
+                }
+                let types: Vec<String> = self.pipeline(link, &types).await?;
+                found.extend(
+                    keys.iter()
+                        .zip(types)
+                        // One that expired since the scan is left out.
+                        .filter(|(_, kind)| kind != "none")
+                        .map(|(key, kind)| KeyInfo {
+                            key: escape(key),
+                            kind,
+                        }),
+                );
+            }
+            at = next;
+            if next != 0 {
+                break;
+            }
+            node += 1;
+        }
         Ok(KeyPage {
-            keys,
-            cursor: (next != 0).then(|| next.to_string()),
+            keys: found,
+            cursor: (node < router.links.len()).then(|| format!("{node}:{at}")),
         })
     }
 
     async fn read(&self, key: &str) -> Result<KeyDetails> {
-        let mut link = self.main.lock().await;
-        self.details(&mut link, key).await
+        let mut router = self.lock().await?;
+        self.details(router.link(&unescape(key)), key).await
     }
 
     async fn set_expiry(&self, key: &str, seconds: Option<u32>) -> Result<()> {
@@ -872,8 +1462,9 @@ impl KeyStore for RedisSession {
             return Err(DbError::other("The expiry must be at least 1 second"));
         }
         let raw = unescape(key);
-        let mut link = self.main.lock().await;
-        let kind: String = self.query(&mut link, &keyed("TYPE", &raw)).await?;
+        let mut router = self.lock().await?;
+        let link = router.link(&raw);
+        let kind: String = self.query(link, &keyed("TYPE", &raw)).await?;
         if kind == "none" {
             return Err(DbError::other("The key no longer exists"));
         }
@@ -885,7 +1476,7 @@ impl KeyStore for RedisSession {
             }
             None => keyed("PERSIST", &raw),
         };
-        self.query(&mut link, &cmd).await
+        self.query(link, &cmd).await
     }
 
     async fn save(
@@ -896,10 +1487,11 @@ impl KeyStore for RedisSession {
         confirmed: bool,
     ) -> Result<SaveOutcome> {
         self.require_writable()?;
-        let mut link = self.main.lock().await;
-        let outcome = self.write(&mut link, key, old, new, confirmed).await;
+        let mut router = self.lock().await?;
+        let link = router.link(&unescape(key));
+        let outcome = self.write(link, key, old, new, confirmed).await;
         // `EXEC` ends the watch; anything else leaves it on the connection.
-        let _ = self.query::<()>(&mut link, &command("UNWATCH")).await;
+        let _ = self.query::<()>(link, &command("UNWATCH")).await;
         outcome
     }
 
@@ -908,8 +1500,141 @@ impl KeyStore for RedisSession {
         if !confirmed {
             return Err(DbError::other("Deleting a key needs confirmation"));
         }
-        let mut link = self.main.lock().await;
-        self.query(&mut link, &keyed("DEL", &unescape(key))).await
+        let mut router = self.lock().await?;
+        let raw = unescape(key);
+        self.query(router.link(&raw), &keyed("DEL", &raw)).await
+    }
+
+    async fn dump(&self, key: &str) -> Result<Dump> {
+        let raw = unescape(key);
+        let mut router = self.lock().await?;
+        let link = router.link(&raw);
+        let kind: String = self.query(link, &keyed("TYPE", &raw)).await?;
+        let value = match kind.as_str() {
+            "none" => return Ok(Dump::Gone),
+            "string" => {
+                let bytes: Option<Vec<u8>> = self.query(link, &keyed("GET", &raw)).await?;
+                let Some(bytes) = bytes else {
+                    return Ok(Dump::Gone);
+                };
+                KeyValue::String {
+                    value: escape(&bytes),
+                }
+            }
+            "hash" => {
+                let all = self.all(link, "HSCAN", &raw).await?;
+                let pairs: BTreeMap<_, _> = all
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .cloned()
+                    .map(Into::into)
+                    .collect();
+                KeyValue::Hash {
+                    fields: pairs.iter().map(|(f, v)| (escape(f), escape(v))).collect(),
+                }
+            }
+            "set" => {
+                let all: BTreeSet<_> = self.all(link, "SSCAN", &raw).await?.into_iter().collect();
+                KeyValue::Set {
+                    members: all.iter().map(|m| escape(m)).collect(),
+                }
+            }
+            "zset" => {
+                let all = self.all(link, "ZSCAN", &raw).await?;
+                let pairs: BTreeMap<_, _> = all
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .cloned()
+                    .map(Into::into)
+                    .collect();
+                KeyValue::Zset {
+                    members: pairs.iter().map(|(m, s)| (escape(m), escape(s))).collect(),
+                }
+            }
+            "list" => {
+                let mut items = Vec::new();
+                loop {
+                    let mut range = keyed("LRANGE", &raw);
+                    range.arg(items.len()).arg(items.len() + CHUNK - 1);
+                    let batch: Vec<Vec<u8>> = self.query(link, &range).await?;
+                    let last = batch.len() < CHUNK;
+                    items.extend(batch.iter().map(|item| escape(item)));
+                    if last {
+                        break;
+                    }
+                }
+                KeyValue::List { items }
+            }
+            _ => return Ok(Dump::Unsupported),
+        };
+        let gone = match &value {
+            KeyValue::Hash { fields } => fields.is_empty(),
+            KeyValue::List { items } => items.is_empty(),
+            KeyValue::Set { members } => members.is_empty(),
+            KeyValue::Zset { members } => members.is_empty(),
+            KeyValue::String { .. } | KeyValue::Other => false,
+        };
+        let left: i64 = self.query(link, &keyed("PTTL", &raw)).await?;
+        if gone || left == -2 {
+            return Ok(Dump::Gone);
+        }
+        Ok(Dump::Key(StoredKey {
+            key: key.to_owned(),
+            ttl_ms: u64::try_from(left).ok().map(|ms| ms.max(1)),
+            value,
+        }))
+    }
+
+    async fn existing(&self, keys: &[String]) -> Result<Vec<String>> {
+        let mut router = self.lock().await?;
+        let mut found = Vec::new();
+        for key in keys {
+            let raw = unescape(key);
+            let there: u64 = self
+                .query(router.link(&raw), &keyed("EXISTS", &raw))
+                .await?;
+            if there > 0 {
+                found.push(key.clone());
+            }
+        }
+        Ok(found)
+    }
+
+    async fn restore(&self, entry: &StoredKey, replace: bool) -> Result<bool> {
+        self.require_writable()?;
+        let raw = unescape(&entry.key);
+        let mut router = self.lock().await?;
+        let link = router.link(&raw);
+        let outcome = self.put(link, &raw, entry, replace).await;
+        // `EXEC` ends the watch; anything else leaves it on the connection.
+        let _ = self.query::<()>(link, &command("UNWATCH")).await;
+        outcome
+    }
+
+    async fn slowlog(&self) -> Result<SlowLog> {
+        let mut router = self.lock().await?;
+        let cluster = self.mode == RedisMode::Cluster;
+        let mut threshold = None;
+        let mut commands = Vec::new();
+        for (address, link) in &mut router.links {
+            let mut get = command("SLOWLOG");
+            get.arg("GET").arg(SLOW_COMMANDS);
+            let entries: Vec<Vec<Value>> = self.query(link, &get).await?;
+            let node = cluster.then(|| format!("{}:{}", address.0, address.1));
+            commands.extend(entries.iter().filter_map(|e| slow_command(e, node.clone())));
+            let mut setting = command("CONFIG");
+            setting.arg("GET").arg("slowlog-log-slower-than");
+            // A user may be denied `CONFIG`.
+            let found: Result<HashMap<String, i64>> = self.query(link, &setting).await;
+            threshold = threshold.or(found.ok().and_then(|m| m.values().next().copied()));
+        }
+        commands.sort_by_key(|c| std::cmp::Reverse(c.micros));
+        Ok(SlowLog {
+            threshold_micros: threshold,
+            commands,
+        })
     }
 }
 
@@ -980,8 +1705,8 @@ impl Session for RedisSession {
             "users" => {
                 let mut users = command("ACL");
                 users.arg("USERS");
-                let mut link = self.main.lock().await;
-                let users: Vec<String> = self.query(&mut link, &users).await?;
+                let mut router = self.lock().await?;
+                let users: Vec<String> = self.query(&mut router.links[0].1, &users).await?;
                 users
                     .into_iter()
                     .map(|name| {
@@ -994,8 +1719,8 @@ impl Session for RedisSession {
         })
     }
 
-    async fn execute(&self, _: &str, _: usize, _: EventSink<'_>) -> Result<()> {
-        Err(unavailable())
+    async fn execute(&self, sql: &str, limit: usize, sink: EventSink<'_>) -> Result<()> {
+        self.run_script(sql, limit, sink).await
     }
 
     async fn explain(&self, _: &str, _: ScriptSink<'_>) -> Result<serde_json::Value> {
@@ -1007,6 +1732,7 @@ impl Session for RedisSession {
     }
 
     async fn cancel(&self) -> Result<()> {
+        self.stop.notify_waiters();
         Ok(())
     }
 
@@ -1159,6 +1885,36 @@ mod tests {
 
         // Assert
         assert_eq!(pattern, b"a\\*\\[1\\]:*");
+    }
+
+    #[test]
+    fn places_a_key_in_the_slot_redis_does() {
+        // Act
+        let slot = slot(b"foo");
+
+        // Assert
+        assert_eq!(slot, 12182);
+    }
+
+    #[test]
+    fn places_keys_with_one_tag_in_one_slot() {
+        // Act
+        let (first, second) = (slot(b"{cart}:1"), slot(b"{cart}:2"));
+
+        // Assert
+        assert_eq!(first, second);
+    }
+
+    #[test]
+    fn reads_several_sentinels_from_one_host() {
+        // Act
+        let found = addresses("a, b:1,[::1]:2", 26379).unwrap();
+
+        // Assert
+        assert_eq!(
+            found,
+            [("a".into(), 26379), ("b".into(), 1), ("::1".into(), 2)]
+        );
     }
 
     #[test]

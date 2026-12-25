@@ -99,7 +99,9 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [x] MongoDB: connection, object browser, documents screen, safety (#29)
 - [ ] MongoDB: import and export, sorting and projection, private certificate authorities (#29)
 - [x] Redis: standalone connection, TLS, SSH tunnel, key tree, keys screen and safety (#30)
-- [ ] Redis: Sentinel and Cluster modes (#30)
+- [x] Redis: Sentinel and Cluster modes (#30, #155)
+- [x] Redis: console with history and saved commands, slow log, export and import of keys (#155)
+- [ ] Redis: follow a failover or an `ASK` redirection, export streams, try TLS against real servers
 - [x] Cassandra: connection, tree, CQL editor with the table's keys, safety (#31)
 - [ ] Cassandra: try TLS against a real server, and the screens in the native window (#31)
 

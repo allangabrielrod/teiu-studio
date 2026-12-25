@@ -43,11 +43,27 @@ describe("the form of a Redis connection", () => {
     expect(required).toBe(false);
   });
 
-  it("does not offer the modes that are not supported", () => {
+  it("asks for the master name of a Sentinel", async () => {
     // Act
-    const disabled = ["Sentinel", "Cluster"].map((name) => button(name).disabled);
+    await act(async () => button("Sentinel").click());
 
     // Assert
-    expect(disabled).toEqual([true, true]);
+    expect(field("Sentinel master name").value).toBe("mymaster");
+  });
+
+  it("moves to the Sentinel port", async () => {
+    // Act
+    await act(async () => button("Sentinel").click());
+
+    // Assert
+    expect(field("Port").value).toBe("26379");
+  });
+
+  it("keeps a cluster on database 0", async () => {
+    // Act
+    await act(async () => button("Cluster").click());
+
+    // Assert
+    expect(field("Database number").disabled).toBe(true);
   });
 });

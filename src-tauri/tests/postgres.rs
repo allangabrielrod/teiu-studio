@@ -24,6 +24,7 @@ fn profile() -> Profile {
         ssh: None,
         mongo: None,
         oracle: None,
+        redis: None,
     }
 }
 
@@ -253,6 +254,7 @@ async fn read_only_connections_cannot_be_made_writable() {
         read_only: true,
         ssh: None,
         oracle: None,
+        redis: None,
         ..profile()
     })
     .await;
@@ -424,6 +426,7 @@ async fn explain_cannot_write_on_a_read_only_session() {
         read_only: true,
         ssh: None,
         oracle: None,
+        redis: None,
         ..profile()
     })
     .await;

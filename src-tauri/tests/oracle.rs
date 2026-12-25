@@ -49,6 +49,7 @@ fn profile() -> Profile {
         read_only: false,
         ssh: None,
         oracle: None,
+        redis: None,
         mongo: None,
     }
 }
@@ -56,6 +57,7 @@ fn profile() -> Profile {
 fn with(options: OracleOptions) -> Profile {
     Profile {
         oracle: Some(options),
+        redis: None,
         ..profile()
     }
 }

@@ -1427,6 +1427,7 @@ mod tests {
             ssh: None,
             mongo: None,
             oracle: None,
+            redis: None,
         }
     }
 

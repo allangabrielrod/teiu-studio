@@ -15,8 +15,10 @@ use sqlparser::tokenizer::{Token, Tokenizer};
 
 use crate::cql;
 use crate::drivers::Engine;
+use crate::drivers::redis_gate::{self, Class};
 use crate::mysql_script;
 use crate::oraclesql;
+use crate::redis_script;
 use crate::tsql;
 
 /// How scripts of `engine` are read. Engines without a driver yet run nothing.
@@ -48,6 +50,8 @@ pub enum RiskKind {
     Replace,
     /// A column rewritten with an expression, which can lose what it held.
     Rewrite,
+    /// A Redis command that replaces whatever another key held.
+    Overwrite,
     /// The script could not be parsed but names a destructive command.
     Unknown,
 }
@@ -170,6 +174,27 @@ fn risks_of(engine: Engine, sql: &str) -> Vec<Risk> {
     risks
 }
 
+/// The commands of a console script that remove or replace data. A line that
+/// cannot be read is refused before anything runs, so it is no risk.
+fn redis_risks(script: &str) -> Vec<Risk> {
+    let text = |key: &[u8]| String::from_utf8_lossy(key).into_owned();
+    redis_script::lines(script)
+        .iter()
+        .filter_map(|line| redis_gate::classify(line.words.as_ref()?).ok())
+        .filter_map(|class| match class {
+            Class::Removes(keys) => Some(Risk {
+                kind: RiskKind::Delete,
+                object: Some(keys.iter().map(|k| text(k)).collect::<Vec<_>>().join(", ")),
+            }),
+            Class::Overwrites(key) => Some(Risk {
+                kind: RiskKind::Overwrite,
+                object: Some(text(&key)),
+            }),
+            Class::Read | Class::Write => None,
+        })
+        .collect()
+}
+
 /// How many statements the script holds, or `None` if it cannot be parsed.
 pub fn statement_count(engine: Engine, sql: &str) -> Option<usize> {
     if matches!(
@@ -185,6 +210,9 @@ pub fn statement_count(engine: Engine, sql: &str) -> Option<usize> {
 }
 
 pub fn analyze(engine: Engine, sql: &str) -> Vec<Risk> {
+    if engine == Engine::Redis {
+        return redis_risks(sql);
+    }
     // T-SQL needs no `;` between statements, which the parser here expects.
     if engine == Engine::SqlServer {
         return tsql::risks(sql);

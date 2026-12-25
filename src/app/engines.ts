@@ -40,7 +40,7 @@ export const engines: EngineInfo[] = [
   { id: "sqlserver", name: "SQL Server", badge: "MS", port: 1433, database: "master", sslModes: encryption, ssl: "require", supported: true, allTools: false, screens: ["table", "structure", "diagram", "format", "import", "plan", "profiler"] },
   { id: "oracle", name: "Oracle", badge: "OR", port: 1521, database: "ORCL", sslModes: verified, ssl: "off", supported: true, allTools: false },
   { id: "mongodb", name: "MongoDB", badge: "MG", port: 27017, database: "admin", sslModes: onOff, supported: true, allTools: false, documents: true },
-  { id: "redis", name: "Redis", badge: "RD", port: 6379, database: "0", sslModes: onOff, supported: true, allTools: false, keyValue: true },
+  { id: "redis", name: "Redis", badge: "RD", port: 6379, database: "0", sslModes: onOff, supported: true, allTools: false, screens: ["profiler"], keyValue: true },
   { id: "cassandra", name: "Cassandra", badge: "CS", port: 9042, database: "", sslModes: onOff, ssl: "off", supported: true, allTools: false },
 ];
 
@@ -52,8 +52,8 @@ const limitedScreens = ["plan", "profiler", "diagram", "backup", "table", "struc
 
 /** Whether a screen can be used on a connection of this engine. */
 export const worksWith = (engine: EngineInfo, screen: string) =>
-  // Nothing of an engine without tables can be imported or exported.
-  !((engine.documents || engine.keyValue) && screen === "transfer") &&
+  // Documents cannot be imported or exported yet; keys can.
+  !(engine.documents && screen === "transfer") &&
   (engine.allTools || !limitedScreens.includes(screen) || !!engine.screens?.includes(screen));
 
 /**

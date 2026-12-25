@@ -23,6 +23,7 @@ fn profile() -> Profile {
         ssh: None,
         mongo: None,
         oracle: None,
+        redis: None,
     }
 }
 
