@@ -45,7 +45,7 @@ export function DocumentsScreen() {
           <div className="banner">
             <b>{t("Production")}</b>
             <span className="mu">{t(writable ? "Writing is enabled for this session." : "Read-only until you enable writing.")}</span>
-            <button className="btn sp" style={{ height: 28 }} disabled={!connected} onClick={() => void setWritable(!writable)}>
+            <button className="btn sp" disabled={!connected} onClick={() => void setWritable(!writable)}>
               {t(writable ? "Back to read-only" : "Enable writing")}
             </button>
           </div>
@@ -161,7 +161,7 @@ function Collection({ profile, collection, canWrite }: { profile: Profile; colle
           view === "Table"
             ? <Table documents={page.documents} />
             : (
-              <div style={{ padding: 12, display: "flex", flexDirection: "column", gap: 10 }}>
+              <div className="doc-list">
                 {page.documents.map((document, i) => (
                   <Card key={i} document={document} raw={view === "JSON"} readOnly={readOnly} onEdit={() => setDraft({ original: document.text, text: document.text })} />
                 ))}
@@ -179,7 +179,7 @@ function Card({ document, raw, readOnly, onEdit }: { document: ShownDocument; ra
   const t = useT();
   const fields = raw ? null : read(document.text);
   return (
-    <article className="mono" style={{ border: "1px solid var(--border)", borderRadius: 8, background: "var(--bg)", padding: "10px 14px", display: "flex", gap: 12 }}>
+    <article className="mono doc">
       <div style={{ flex: 1, minWidth: 0, lineHeight: "21px", overflowWrap: "anywhere", userSelect: "text" }}>
         {fields ? <Fields fields={fields} /> : <pre className="mono" style={{ margin: 0, whiteSpace: "pre-wrap" }}>{document.text}</pre>}
       </div>
@@ -248,7 +248,7 @@ function Editor({ profile, collection, draft, onClose, onDone }: { profile: Prof
       <Modal label={t("Delete this document?")} onClose={onClose}>
         <h2>{t("Delete this document?")}</h2>
         <div>{collection.database}.{collection.name} · {profile.name}</div>
-        <pre className="mono" style={{ margin: 0, maxHeight: 160, overflow: "auto", border: "1px solid var(--border)", borderRadius: 8, padding: "8px 14px" }}>{original}</pre>
+        <pre className="mono sql-box">{original}</pre>
         {production && (
           <label className="field">
             {t("Type {0} to continue", profile.name)}
@@ -271,7 +271,7 @@ function Editor({ profile, collection, draft, onClose, onDone }: { profile: Prof
       <textarea aria-label={title} className="mono" rows={18} value={text} onChange={(e) => setText(e.target.value)} autoFocus spellCheck={false} autoCapitalize="off" autoCorrect="off" />
       {failure}
       <div className="acts">
-        {original !== undefined && <button className="btn bad" style={{ marginRight: "auto" }} onClick={() => { setError(null); setConfirming(true); }}>{t("Delete")}</button>}
+        {original !== undefined && <button className="btn bad lead" onClick={() => { setError(null); setConfirming(true); }}>{t("Delete")}</button>}
         <button className="btn" onClick={onClose}>{t("Cancel")}</button>
         <button className="btn pri" disabled={busy} onClick={() => void save()}>{t("Save")}</button>
       </div>

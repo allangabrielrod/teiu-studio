@@ -9,7 +9,7 @@ use tokio::sync::watch;
 use super::{ExportOptions, Exporter, Format, io_error};
 use crate::drivers::documents::{CollectionRef, FindQuery, extended, extended_value};
 use crate::drivers::{DbError, ErrorKind, Result, Session};
-use mongodb::bson::Bson;
+use mongodb::bson::{Bson, Document};
 
 /// A CSV cell that the import reads back as `value`: text stays as it is unless
 /// it would read as JSON, and everything else is written as JSON.
@@ -21,6 +21,46 @@ fn cell(value: &Bson) -> String {
         // An empty string is a quoted empty field, which the CSV writer makes.
         Bson::String(text) if text.is_empty() => String::new(),
         other => extended_value(other),
+    }
+}
+
+/// Writes documents that were already read, as JSON or CSV.
+pub(super) fn write_found<W: Write>(
+    mut out: W,
+    options: ExportOptions,
+    documents: &[Document],
+) -> Result<u64> {
+    match options.format {
+        Format::Json => {
+            write!(out, "[").map_err(io_error)?;
+            for (at, document) in documents.iter().enumerate() {
+                let separator = if at == 0 { "" } else { "," };
+                write!(out, "{separator}\n{}", extended(document)).map_err(io_error)?;
+            }
+            writeln!(out, "\n]").map_err(io_error)?;
+            out.flush().map_err(io_error)?;
+            Ok(documents.len() as u64)
+        }
+        Format::Csv => {
+            let mut columns: Vec<String> = Vec::new();
+            let mut known = HashSet::new();
+            for name in documents.iter().flat_map(Document::keys) {
+                if known.insert(name.clone()) {
+                    columns.push(name.clone());
+                }
+            }
+            let mut exporter = Exporter::new(out, options, String::new());
+            exporter.columns(&columns)?;
+            for document in documents {
+                let cells: Vec<_> = columns.iter().map(|c| document.get(c).map(cell)).collect();
+                exporter.row(&cells)?;
+            }
+            exporter.finish()
+        }
+        Format::Sql => Err(DbError::new(
+            ErrorKind::Other,
+            "Documents are exported as JSON or CSV",
+        )),
     }
 }
 

@@ -26,6 +26,7 @@ use crate::export::{self, ExportOptions, ExportSource};
 use crate::guard::{self, Risk, RiskKind};
 use crate::history::{Entry, History};
 use crate::import::{self, Format, ImportData, Imported};
+use crate::mcp_commands::McpState;
 use crate::saved::{Library, SavedQueries, SavedQuery};
 use crate::ssh::{self, SshAccess};
 use crate::store::{self, Store};
@@ -295,6 +296,7 @@ fn keeps_engine(old: Option<&Profile>, new: &Profile) -> Result<()> {
 #[tauri::command]
 pub async fn save_connection(
     state: State<'_, AppState>,
+    mcp: State<'_, McpState>,
     profile: Profile,
     password: Option<String>,
     passphrase: Option<String>,
@@ -324,6 +326,12 @@ pub async fn save_connection(
         (store::set_passphrase, changes.passphrase),
         (store::set_ssh_password, changes.ssh_password),
     ];
+    // What assistants were given was given for where it led until now.
+    if let Some(old) = &old
+        && (!same_destination(old, &profile) || old.database != profile.database)
+    {
+        mcp.forget_connection(&old.id)?;
+    }
     // Old secrets go first, so a failure never leaves one with a new destination.
     if let Some(old) = &old {
         for (set, _) in changes.iter().filter(|(_, value)| value.is_some()) {
@@ -365,8 +373,10 @@ pub async fn duplicate_connection(
 pub async fn delete_connection(
     state: State<'_, AppState>,
     backups: State<'_, BackupState>,
+    mcp: State<'_, McpState>,
     id: String,
 ) -> Result<()> {
+    mcp.forget_connection(&id)?;
     backups.forget(&id)?;
     state.sessions.lock().await.remove(&id);
     store::set_password(&id, "")?;

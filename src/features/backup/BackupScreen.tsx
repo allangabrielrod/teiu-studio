@@ -37,7 +37,7 @@ export function BackupScreen() {
   return (
     <main className="main" style={{ overflow: "auto" }}>
       {connected && problem && <Problem error={problem} />}
-      <div style={{ display: "flex", gap: 10, flex: "none" }}>
+      <div className="panels" style={{ flex: "none" }}>
         <BackUpPanel key={`backup-${id}`} databases={databases} />
         <SchedulePanel key={`schedule-${id}`} databases={databases} />
       </div>
@@ -45,7 +45,7 @@ export function BackupScreen() {
       {picked && picked.connectionId === id && <RestorePanel key={JSON.stringify(picked.source)} picked={picked} databases={databases} />}
       {failure && failure.connectionId === id && <Problem error={failure.error} />}
       {restored && restored === id && (
-        <div role="status" style={{ padding: "12px 16px", borderRadius: 10, background: "var(--selected)", color: "var(--on-selected)" }}>
+        <div role="status" className="done-note">
           {t("Restore finished.")}
         </div>
       )}
@@ -102,7 +102,7 @@ function BackUpPanel({ databases }: { databases: string[] }) {
   return (
     <section className="panel" style={{ flex: 1, flexShrink: 0 }} aria-label={t("Back up now")}>
       <div className="bar"><b>{t("Back up now")}</b></div>
-      <div style={{ padding: 14, display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 12 }}>
+      <div className="panel-body two">
         <label className="field">
           {t("Database")}
           <select value={database} disabled={!connected} onChange={(e) => setPicked(e.target.value)}>
@@ -121,13 +121,13 @@ function BackUpPanel({ databases }: { databases: string[] }) {
         ) : (
           <div className="field" style={{ gridColumn: "1 / -1" }}>
             {t("Save to")}
-            <div style={{ display: "flex", gap: 6 }}>
-              <input aria-label={t("Save to")} readOnly value={folder} title={folder} style={{ flex: 1, minWidth: 0 }} />
+            <div className="row">
+              <input aria-label={t("Save to")} readOnly value={folder} title={folder} />
               <button className="btn" onClick={() => void useBackup.getState().chooseFolder()}>{t("Choose…")}</button>
             </div>
           </div>
         )}
-        <div style={{ display: "flex", flexDirection: "column", justifyContent: "flex-end", gap: 6 }}>
+        <div className="checks">
           <label className="check">
             <input type="checkbox" checked={compress} onChange={(e) => setCompress(e.target.checked)} />
             {t("Compress")}
@@ -155,7 +155,7 @@ function BackUpPanel({ databases }: { databases: string[] }) {
         )}
         {engineOf(active).id === "mysql" && <span className="mu wide">{t("Only InnoDB tables are copied as they were at one moment.")}</span>}
         {documents && <span className="mu wide">{t("Writes made during the backup may be in it only in part.")}</span>}
-        <button className="btn pri wide" style={{ justifyContent: "center" }} disabled={!connected || !!running || unmatched} onClick={backUp}>
+        <button className="btn pri wide" disabled={!connected || !!running || unmatched} onClick={backUp}>
           {t("Back up {0}", database)}
         </button>
       </div>
@@ -192,7 +192,7 @@ function SchedulePanel({ databases }: { databases: string[] }) {
   return (
     <section className="panel" style={{ width: 360, flexShrink: 0 }} aria-label={t("Schedule")}>
       <div className="bar"><b>{t("Schedule")}</b><span className={`chip sp ${saved ? "on" : ""}`}>{t(saved ? "On" : "Off")}</span></div>
-      <div style={{ padding: 14, display: "flex", flexDirection: "column", gap: 12 }}>
+      <div className="panel-body">
         <label className="field">
           {t("Repeat")}
           <select value={saved?.repeat ?? "off"} disabled={!active} onChange={(e) => repeat(e.target.value)}>
@@ -268,8 +268,8 @@ function BackupList() {
         </button>
       </div>
       {onServer && path !== null && (
-        <form style={{ display: "flex", gap: 6, padding: "8px 14px", alignItems: "flex-end" }} onSubmit={restorePath}>
-          <label className="field" style={{ flex: 1 }}>
+        <form className="row panel-note server-file" onSubmit={restorePath}>
+          <label className="field">
             {t("Path of the file on the server")}
             <input autoFocus value={path} onChange={(e) => setPath(e.target.value)} />
           </label>
@@ -288,7 +288,7 @@ function BackupList() {
                 <td title={b.path}>{when(language, b.createdAt)}</td>
                 <td>
                   {b.database}
-                  {onServer && b.path && <div className="mono mu" style={{ overflowWrap: "anywhere" }}>{b.path}</div>}
+                  {onServer && b.path && <div className="mono mu server-path">{b.path}</div>}
                 </td>
                 <td>{t(b.contents === "full" ? "Full" : contentsNames[b.contents])}{b.scheduled && ` · ${t("Scheduled")}`}</td>
                 <td>{b.size === null ? "—" : fileSize(b.size)}</td>
@@ -296,8 +296,7 @@ function BackupList() {
                 <td>
                   {b.path ? (
                     <button
-                      className="btn"
-                      style={{ height: 24 }}
+                      className="btn row-btn"
                       disabled={!connected || !!running}
                       onClick={() =>
                         useBackup.getState().pick({
@@ -321,8 +320,8 @@ function BackupList() {
           </tbody>
         </table>
         {own.length === 0 && <div className="state"><span className="mu">{t("No backups yet")}</span></div>}
-        {onServer && own.length > 0 && <div className="mu" style={{ padding: "8px 14px" }}>{t("Verified means that the server read the file back and checked it. It was not restored to test it.")}</div>}
-        {mysql && own.length > 0 && <div className="mu" style={{ padding: "8px 14px" }}>{t("Complete means that the file was read back to its end. It was not restored to test it.")}</div>}
+        {onServer && own.length > 0 && <div className="mu panel-note">{t("Verified means that the server read the file back and checked it. It was not restored to test it.")}</div>}
+        {mysql && own.length > 0 && <div className="mu panel-note">{t("Complete means that the file was read back to its end. It was not restored to test it.")}</div>}
       </div>
     </section>
   );

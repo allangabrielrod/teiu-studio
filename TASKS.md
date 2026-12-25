@@ -114,7 +114,19 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 
 ## Phase 4 — AI access
 
-- [ ] MCP server with per-assistant, per-database permissions
+- [x] `teiu-studio mcp` over stdio, permissions per assistant and connection, tokens, limits,
+  hidden columns, activity log and the approval bridge (#32)
+- [x] `describe_schema` and `run_read` on every engine (#32)
+- [x] AI access screen (#33)
+- [x] Approval dialog (#34)
+- [ ] Try the approval dialog in the native window on each system, with a real assistant
+- [ ] Try the AI access screen in the native window: the server switch, **Copy config** and the
+  configuration with a real assistant
+- [x] Review the interface's padding, margins and gaps (#170)
+- [ ] Check the spacing in the native window on each system (#170)
+- [x] The other tools: `sample_rows`, `er_diagram`, `run_write`, `saved_queries`, `save_query`,
+  `history`, `explain`, `profile`, `export`, `import`, `list_backups`, `backup`, `restore` (#32)
+- [ ] Try `mcp` on Windows and Linux, and keychain access from it on each system
 
 ## Tests
 

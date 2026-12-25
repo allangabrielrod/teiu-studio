@@ -37,7 +37,7 @@ export function KeysScreen() {
                 tunneled={!!active.ssh}
                 onTrust={(key) => void useApp.getState().trustHostKey(active.id, key)}
               />
-              <div style={{ display: "flex", gap: 8 }}>
+              <div className="row">
                 <button className="btn pri" onClick={() => void close(active.id).then(() => open(active.id))}>{t("Retry")}</button>
                 <button className="btn" onClick={() => show({ name: "form", id: active.id })}>{t("Edit connection")}</button>
               </div>
@@ -196,19 +196,19 @@ function Keys({ profile, database }: { profile: Profile; database: string }) {
     <main className="main">
       {production && !profile.readOnly && (
         <div className="panel" style={{ flex: "none" }}>
-          <div className="banner" style={{ borderBottom: 0 }}>
+          <div className="banner">
             <b>{t("Production")}</b>
             <span className="mu">{t(writable ? "Writing is enabled for this session." : "Read-only until you enable writing.")}</span>
-            <button className="btn sp" style={{ height: 28 }} onClick={() => void setWritable(!writable)}>
+            <button className="btn sp" onClick={() => void setWritable(!writable)}>
               {t(writable ? "Back to read-only" : "Enable writing")}
             </button>
           </div>
         </div>
       )}
-      <div style={{ display: "flex", gap: 10, flex: 1, minHeight: 0 }}>
-        <section className="panel" style={{ width: 320, padding: 8, gap: 2 }}>
-          <div style={{ display: "flex", gap: 6, marginBottom: 6 }}><KeyViews /></div>
-          <form onSubmit={(e) => { e.preventDefault(); void load(pattern, null); }} style={{ display: "flex", marginBottom: 6 }}>
+      <div className="panels fill">
+        <section className="panel key-panel">
+          <div className="key-views"><KeyViews /></div>
+          <form onSubmit={(e) => { e.preventDefault(); void load(pattern, null); }} className="row">
             <input aria-label={t("Key pattern")} title={t("Key pattern")} value={pattern} onChange={(e) => setPattern(e.target.value)} className="mono key-pattern" autoCapitalize="off" autoComplete="off" spellCheck={false} />
           </form>
           <div className="key-list">
@@ -227,7 +227,7 @@ function Keys({ profile, database }: { profile: Profile; database: string }) {
         <section className="panel" style={{ flex: 1, minWidth: 0 }}>
           {details ? (
             <>
-              <div className="bar">
+              <div className="bar wrap">
                 <b className="mono key-name" title={details.key}>{details.key}</b>
                 <span className="chip">{details.kind}</span>
                 <span className="mu">{t("expires:")} {expires ?? t("never")}</span>
@@ -235,7 +235,7 @@ function Keys({ profile, database }: { profile: Profile; database: string }) {
                 <button className="btn bad" disabled={readOnly} title={locked} onClick={() => setDialog({ kind: "delete" })}>{t("Delete")}</button>
                 <button className="btn pri" disabled={readOnly || !!uneditable} title={locked ?? (uneditable ? t(uneditable) : undefined)} onClick={() => setDialog({ kind: "edit" })}>{t("Edit value")}</button>
               </div>
-              {uneditable && <div className="mu" style={{ padding: "8px 16px 0" }}>{t(uneditable)}</div>}
+              {uneditable && <div className="mu panel-note">{t(uneditable)}</div>}
               <pre className="mono key-value">{valueText(details.value)}</pre>
             </>
           ) : (
@@ -323,7 +323,7 @@ function ExpiryDialog({ ttl, onSave, onClose }: { ttl: number | null; onSave(sec
           <input type="number" min={1} max={4294967295} step={1} required value={seconds} onChange={(e) => setSeconds(e.target.value)} autoFocus />
         </label>
         <div className="acts">
-          {ttl !== null && <button type="button" className="btn" style={{ marginRight: "auto" }} onClick={() => onSave(null)}>{t("Remove expiry")}</button>}
+          {ttl !== null && <button type="button" className="btn lead" onClick={() => onSave(null)}>{t("Remove expiry")}</button>}
           <button type="button" className="btn" onClick={onClose}>{t("Cancel")}</button>
           <button type="submit" className="btn pri">{t("Save changes")}</button>
         </div>

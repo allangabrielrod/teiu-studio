@@ -20,6 +20,7 @@ const SavedScreen = lazy(async () => ({ default: (await import("../features/save
 const BackupScreen = lazy(async () => ({ default: (await import("../features/backup/BackupScreen")).BackupScreen }));
 const DiagramScreen = lazy(async () => ({ default: (await import("../features/diagram/DiagramScreen")).DiagramScreen }));
 const DocumentsScreen = lazy(async () => ({ default: (await import("../features/documents/DocumentsScreen")).DocumentsScreen }));
+const McpScreen = lazy(async () => ({ default: (await import("../features/mcp/McpScreen")).McpScreen }));
 const TableScreen = lazy(async () => ({ default: (await import("../features/table/TableScreen")).TableScreen }));
 
 /** Holds the place of a screen while it loads. */
@@ -82,4 +83,5 @@ export const screens: Partial<Record<ToolName, ScreenEntry>> = {
   diagram: { title: "ER diagram", component: DiagramWorkspace },
   transfer: { title: "Import and export", component: TransferScreen },
   backup: { title: "Backup and restore", component: BackupScreen },
+  mcp: { title: "AI access (MCP)", component: McpScreen },
 };

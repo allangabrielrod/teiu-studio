@@ -48,7 +48,7 @@ export function ObjectTree() {
           </div>
         </>
       )}
-      <button className="btn" style={{ marginTop: 8, justifyContent: "center", flex: "none" }} onClick={() => show({ name: "form", id: null })}>
+      <button className="btn" onClick={() => show({ name: "form", id: null })}>
         {t("New connection")}
       </button>
     </aside>

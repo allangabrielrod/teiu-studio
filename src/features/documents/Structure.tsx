@@ -91,7 +91,7 @@ export function Structure({ profile, collection, canWrite, readOnly }: { profile
                     <td className="mono">{index.options}</td>
                     <td>
                       <button
-                        className="btn bad" style={{ height: 24 }} title={readOnly}
+                        className="btn bad row-btn" title={readOnly}
                         disabled={!canWrite || busy || index.name === "_id_"}
                         onClick={() => { setTyped(""); setDropping(index.name); }}
                       >

@@ -15,7 +15,7 @@ export function TransferScreen() {
   if (keys) return <KeyTransfer />;
   return (
     <main className="main">
-      <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
+      <div className="panels start">
         <ImportPanel />
         <ExportPanel />
       </div>
@@ -23,8 +23,6 @@ export function TransferScreen() {
     </main>
   );
 }
-
-const body = { padding: 16, display: "flex", flexDirection: "column", gap: 12 } as const;
 
 function ExportPanel() {
   const t = useT();
@@ -69,7 +67,7 @@ function ExportPanel() {
   return (
     <section className="panel" style={{ flex: 1 }} aria-label={t("Export")}>
       <div className="bar"><b>{t("Export")}</b></div>
-      <div style={body}>
+      <div className="panel-body">
         <label className="field">
           {t("Source")}
           <select value={value ?? ""} disabled={!value} onChange={(e) => setPicked(e.target.value)}>
@@ -105,7 +103,6 @@ function ExportPanel() {
           ))}
         <button
           className="btn pri"
-          style={{ justifyContent: "center" }}
           disabled={!value || phase !== "idle"}
           onClick={() => void useExport.getState().start(active!.id, source(), { format, columnNames: documents || columnNames, guardFormulas })}
         >

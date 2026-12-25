@@ -6,6 +6,42 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-25
+
+AI access: assistants can work with your databases over MCP, under permissions you set.
+
+### Added
+
+- AI access, first part: `teiu-studio mcp` lets an assistant describe the schema and read from
+  the connections it was given, on every engine, with hidden columns, row and time limits and
+  an activity log. It is off by default.
+- The **AI access (MCP)** screen: the server's switch, assistants and their configuration,
+  presets, tools, limits and hidden columns per database, revoking, and the activity log.
+- AI access: a dialog asks you to **Deny** or **Allow once** what an assistant wants to do when
+  its permission is Ask. It shows the whole request, and denies it after 60 seconds.
+- AI access, the other tools: sample rows, ER diagram, query plans and profile, history and
+  saved queries, writes, export, import, and backup and restore, on the engines where the app
+  has them. Writes, imports and restores are asked about every time and never happen on
+  production or read-only connections.
+
+### Changed
+
+- Spacing is the same on every screen: the content of each panel starts where its title and
+  table columns do.
+
+### Fixed
+
+- At the smallest window size, buttons of the table editor, ER diagram and Redis key bars are no
+  longer cut off, messages in the results no longer lose their top and bottom, and long dialogs
+  fit the window.
+
+### Known limitations
+
+- AI access is off by default. Its screens and the approval dialog were checked by automated
+  tests, not by hand in the app; only reading was tried with a real assistant.
+- Hidden columns can still be reached through a view or function that exposes them under
+  another name, and another program running as your user can edit the permissions file.
+
 ## [0.3.0] - 2026-12-25
 
 Six more databases: MySQL, SQL Server, Oracle, MongoDB, Redis and Cassandra.

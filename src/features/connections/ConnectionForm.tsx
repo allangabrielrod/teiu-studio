@@ -148,7 +148,7 @@ export function ConnectionForm({ id }: { id: string | null }) {
   const pills = <T extends string>(label: string, options: [T, string][], value: T, change: (v: T) => void) => (
     <div className="field wide">
       {t(label)}
-      <div style={{ display: "flex", gap: 6 }} role="group" aria-label={t(label)}>
+      <div className="row" role="group" aria-label={t(label)}>
         {options.map(([option, name]) => (
           <button type="button" key={option} className={`pill ${value === option ? "on" : ""}`} aria-pressed={value === option} onClick={() => change(option)}>
             {t(name)}
@@ -160,8 +160,8 @@ export function ConnectionForm({ id }: { id: string | null }) {
 
   return (
     <main className="main">
-      <div style={{ display: "flex", gap: 10, flex: 1, minHeight: 0 }}>
-        <section className="panel" style={{ width: 260, padding: 8, gap: 4 }}>
+      <div className="panels fill">
+        <section className="panel types">
           <div className="cap">{t("Database type")}</div>
           {/* A saved connection keeps its engine. */}
           {engines.map((option) => (
@@ -213,7 +213,7 @@ export function ConnectionForm({ id }: { id: string | null }) {
             {sqlServer && (
               <div className="field wide">
                 {t("Authentication")}
-                <div style={{ display: "flex", gap: 6 }} role="group" aria-label={t("Authentication")}>
+                <div className="row" role="group" aria-label={t("Authentication")}>
                   <button type="button" className="pill on" aria-pressed="true">{t("SQL Server")}</button>
                   {["Windows", "Microsoft Entra ID"].map((name) => (
                     <button type="button" key={name} className="pill" aria-pressed="false" disabled title={t("Not supported yet.")}>{t(name)}</button>
@@ -263,8 +263,8 @@ export function ConnectionForm({ id }: { id: string | null }) {
                   <>
                     <div className="field">
                       <label htmlFor="ssh-key-file">{t("Private key file")}</label>
-                      <div style={{ display: "flex", gap: 6 }}>
-                        <input id="ssh-key-file" style={{ flex: 1, minWidth: 0 }} value={ssh.keyFile} onChange={(e) => setTunnel("keyFile", e.target.value)} required autoComplete="off" autoCapitalize="off" spellCheck={false} />
+                      <div className="row">
+                        <input id="ssh-key-file" value={ssh.keyFile} onChange={(e) => setTunnel("keyFile", e.target.value)} required autoComplete="off" autoCapitalize="off" spellCheck={false} />
                         <button type="button" className="btn" onClick={() => void chooseKeyFile()}>{t("Choose a key file")}</button>
                       </div>
                     </div>
@@ -286,7 +286,7 @@ export function ConnectionForm({ id }: { id: string | null }) {
               </div>
             )}
             <div className="acts wide">
-              {id && <button type="button" className="btn bad" style={{ marginRight: "auto" }} onClick={() => askDelete(id)}>{t("Delete connection")}</button>}
+              {id && <button type="button" className="btn bad lead" onClick={() => askDelete(id)}>{t("Delete connection")}</button>}
               <button type="button" className="btn" onClick={() => show({ name: "workspace" })}>{t("Cancel")}</button>
               <button type="button" className="btn" onClick={(e) => e.currentTarget.form!.reportValidity() && void submit(false)}>{t("Test connection")}</button>
               <button type="submit" className="btn pri">{t(id ? "Save changes" : "Save and connect")}</button>
@@ -296,7 +296,7 @@ export function ConnectionForm({ id }: { id: string | null }) {
       </div>
       {busy && (
         <div className="veil wait">
-          <div className="dlg" role="status" style={{ alignItems: "center", textAlign: "center", width: 300 }}>
+          <div className="dlg waiting" role="status">
             <Art svg={walker(theme)} height={56} />
             <b>{busy}</b>
             <button className="btn bad" onClick={() => { attempt.current++; setBusy(""); }}>{t("Cancel")}</button>
