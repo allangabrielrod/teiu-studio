@@ -316,3 +316,147 @@ describe("BackupScreen", () => {
     expect(host.querySelector<HTMLInputElement>('input[aria-label="Save to"]')!.closest<HTMLElement>(".field")!.style.gridColumn).toBe("1 / -1");
   });
 });
+
+describe("BackupScreen of a MySQL connection", () => {
+  const mysql: Profile = { ...connection, engine: "mysql" };
+
+  beforeEach(() => {
+    restoreBackup.mockReset().mockResolvedValue(undefined);
+    listBackups.mockReset().mockResolvedValue(listing);
+    checkBackupTools.mockReset().mockResolvedValue(undefined);
+    useBackup.setState({ backups: [], schedules: [], problem: null, running: null, picked: null, failure: null, restored: null });
+    connectTo(mysql);
+    host = document.body.appendChild(document.createElement("div"));
+    root = createRoot(host);
+  });
+
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    host.remove();
+  });
+
+  it("calls a backup that was read back complete, not verified", async () => {
+    // Act
+    await render();
+
+    // Assert
+    expect(host.querySelector("td .chip")!.textContent).toBe("complete");
+  });
+
+  it("warns that a failed replacement is left partly restored", async () => {
+    // Arrange
+    await render();
+
+    // Act
+    await chooseReplace();
+
+    // Assert
+    expect(host.textContent).toContain("is left partly restored");
+  });
+
+  it("asks for confirmation before replacing", async () => {
+    // Arrange
+    await render();
+    await chooseReplace();
+
+    // Act
+    await click("Start restore");
+
+    // Assert
+    expect(restoreBackup).not.toHaveBeenCalled();
+  });
+});
+
+describe("BackupScreen of a SQL Server connection", () => {
+  const sqlServer: Profile = { ...connection, engine: "sqlserver" };
+  const onServer: Backup = { ...backup, path: "/var/backups/shop.bak" };
+
+  beforeEach(() => {
+    backUp.mockReset().mockResolvedValue(onServer);
+    restoreBackup.mockReset().mockResolvedValue(undefined);
+    listBackups.mockReset().mockResolvedValue({ ...listing, backups: [onServer] });
+    setBackupSchedule.mockReset().mockResolvedValue(undefined);
+    checkBackupTools.mockReset().mockResolvedValue(undefined);
+    useBackup.setState({ backups: [], schedules: [], problem: null, running: null, picked: null, failure: null, restored: null });
+    connectTo(sqlServer);
+    host = document.body.appendChild(document.createElement("div"));
+    root = createRoot(host);
+  });
+
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    host.remove();
+  });
+
+  it("shows where on the server a backup is", async () => {
+    // Act
+    await render();
+
+    // Assert
+    expect(host.querySelector("tbody")!.textContent).toContain("/var/backups/shop.bak");
+  });
+
+  it("offers no folder of this computer", async () => {
+    // Act
+    await render();
+
+    // Assert
+    expect(host.querySelector('input[aria-label="Save to"]')).toBeNull();
+  });
+
+  it("offers no password for the file", async () => {
+    // Act
+    await render();
+
+    // Assert
+    expect(host.textContent).not.toContain("Encrypt with a password");
+  });
+
+  it("backs up all of the database, unencrypted", async () => {
+    // Arrange
+    await render();
+
+    // Act
+    await click("Back up shop");
+
+    // Assert
+    expect(backUp).toHaveBeenCalledWith("c", "shop", "full", true, null);
+  });
+
+  it("keeps every scheduled backup", async () => {
+    // Arrange
+    await render();
+
+    // Act
+    await type(repeat(), "daily");
+
+    // Assert
+    expect(setBackupSchedule).toHaveBeenCalledWith("c", { database: "shop", repeat: "daily", keep: null, compress: true });
+  });
+
+  it("restores a file of the server by its path", async () => {
+    // Arrange
+    await render();
+    await click("Restore from a server file…");
+    await type(host.querySelector<HTMLInputElement>("form input")!, " /var/backups/old.bak ");
+    await click("Continue");
+
+    // Act
+    await click("Start restore");
+
+    // Assert
+    expect(restoreBackup).toHaveBeenCalledWith("c", { kind: "server", path: "/var/backups/old.bak" }, { kind: "new", database: "shop_restored" }, null);
+  });
+
+  it("asks for confirmation before replacing", async () => {
+    // Arrange
+    await render();
+    await chooseReplace();
+
+    // Act
+    await click("Start restore");
+
+    // Assert
+    expect(restoreBackup).not.toHaveBeenCalled();
+  });
+});

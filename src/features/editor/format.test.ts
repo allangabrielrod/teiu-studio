@@ -77,6 +77,81 @@ describe("formatSql", () => {
   });
 });
 
+describe("formatSql for MySQL", () => {
+  const mysql = { engine: "mysql" } as const;
+
+  it("lays out a query with uppercase reserved words", () => {
+    // Act
+    const result = formatSql("select `id` from users where id=1", mysql);
+
+    // Assert
+    expect(result).toBe("SELECT\n  `id`\nFROM\n  users\nWHERE\n  id = 1");
+  });
+
+  it.each([
+    ["backquoted name", "select `a  from``b` from t", "`a  from``b`"],
+    ["string with a backslash escape", "select 'it\\'s  from'", "'it\\'s  from'"],
+    ["double-quoted string", 'select "say \\"select\\"  from"', '"say \\"select\\"  from"'],
+    ["hash comment", "select 1 # From  here\nfrom t", "# From  here\n"],
+    ["dash comment", "select 1 -- From  here\nfrom t", "-- From  here\n"],
+    ["double minus", "select 1--a", "--a"],
+    ["executable comment", "/*!40101 set @a='*' */;", "/*!40101 set @a='*' */"],
+    ["hint comment", "select /*+ max_execution_time(10) */ 1", "/*+ max_execution_time(10) */"],
+    ["user variable", "select @From:=1", "@From := 1"],
+    ["system variable", "select @@global.max_connections", "@@global.max_connections"],
+    ["user and host", "grant select on *.* to 'u'@'%'", "'u'@'%'"],
+    ["call with no space before its parenthesis", "select count(*) from t", "count(*)"],
+    ["name apart from its parenthesis", "select count (*) from t", "count ("],
+    ["table name that is a keyword elsewhere", "select * from events", "events"],
+    ["table named end", "select 1 from end", "  end"],
+    ["reserved word used after a dot", "select t.order from t", "t.order"],
+    ["null-safe operator", "select a<=>b", "a <=> b"],
+  ])("leaves a %s intact", (_name, script, kept) => {
+    // Act
+    const result = formatSql(script, mysql);
+
+    // Assert
+    expect(result).toContain(kept);
+  });
+
+  it.each([
+    ["the end of a CASE", "select case when 1 then 2 end", "END"],
+    ["the offset of a LIMIT", "select 1 limit 2 offset 3", "OFFSET"],
+  ])("uppercases %s", (_name, script, word) => {
+    // Act
+    const result = formatSql(script, mysql);
+
+    // Assert
+    expect(result).toContain(word);
+  });
+
+  it.each([
+    ["a DELIMITER command", "delimiter $$\nselect 1$$"],
+    ["a client command", "select 1\\G"],
+    ["an unterminated string", "select 'a\\'"],
+    ["an unterminated backquote", "select `a"],
+    ["an unterminated comment", "select 1 /* a"],
+    ["an executable comment with a quoted end", "/*! select '*/' */"],
+    ["a name that starts with a digit", "select 1abc from t"],
+  ])("refuses %s", (_name, script) => {
+    // Act
+    const result = formatSql(script, mysql);
+
+    // Assert
+    expect(result).toBeNull();
+  });
+});
+
+describe("formatSql for an engine without a dialect", () => {
+  it("refuses the script", () => {
+    // Act
+    const result = formatSql("select 1", { engine: "redis" });
+
+    // Assert
+    expect(result).toBeNull();
+  });
+});
+
 describe("formatChange", () => {
   it("formats only the selection", () => {
     // Arrange
@@ -175,5 +250,108 @@ describe("formatEditor", () => {
 
     // Assert
     expect(state.doc.toString()).toBe("SELECT\n    1");
+  });
+});
+
+describe("formatSql for SQL Server", () => {
+  const tsql = (script: string) => formatSql(script, { engine: "sqlserver" });
+
+  it("lays out a query with uppercase keywords", () => {
+    // Act
+    const result = tsql("select top 5 [Id], name from dbo.users with (nolock)");
+
+    // Assert
+    expect(result).toBe("SELECT\n  TOP 5 [Id],\n  name\nFROM\n  dbo.users\nWITH\n  (nolock)");
+  });
+
+  it.each([
+    ["bracketed name with a bracket", "select [a]]  from] from t", "[a]]  from]"],
+    ["national string", "select N'it''s  from\n go\n where'", "N'it''s  from\n go\n where'"],
+    ["quoted name", 'select "Select  From" from t', '"Select  From"'],
+    ["nested block comment", "select /* a /* b */ select */ 1", "/* a /* b */ select */"],
+    ["line comment", "select 1 -- From  here\nfrom t", "-- From  here\n"],
+    ["variable", "declare @Select_Me int = 1 select @Select_Me", "@Select_Me"],
+    ["system variable", "select @@RowCount", "@@RowCount"],
+    ["pseudo column", "select $action", "$action"],
+    ["temporary table", "select * into ##Tmp from #Other", "##Tmp"],
+    ["name that is not reserved", "select Value from Sys.Objects", "Value\nFROM\n  Sys.Objects"],
+    ["compound operator", "update t set a+=1, b^=2 where c!<3", "a += 1"],
+    ["static method", "select hierarchyid::GetRoot()", "hierarchyid::GetRoot"],
+  ])("leaves a %s intact", (_name, script, kept) => {
+    // Act
+    const result = tsql(script);
+
+    // Assert
+    expect(result).toContain(kept);
+  });
+
+  it("formats each batch and keeps the GO lines", () => {
+    // Act
+    const result = tsql("select 1\ngo 2 -- twice\n\nselect 2\nGO");
+
+    // Assert
+    expect(result).toBe("SELECT\n  1\ngo 2 -- twice\n\nSELECT\n  2\nGO");
+  });
+
+  it.each([
+    ["an unterminated string", "select 'a from t"],
+    ["an unterminated bracket", "select [a from t"],
+    ["an unterminated nested comment", "select /* a /* b */ 1"],
+    ["a sqlcmd variable", "select '1' from $(table)"],
+    ["a sqlcmd command", ":setvar a 1\nselect 1"],
+    ["a line that starts with go and is not a separator", "select 1\ngo;\nselect 2"],
+    ["a number glued to a name", "select 1from t"],
+    ["a blank that is not ASCII", "select\u00a01"],
+  ])("refuses %s", (_name, script) => {
+    // Act
+    const result = tsql(script);
+
+    // Assert
+    expect(result).toBeNull();
+  });
+
+  it("never moves a column alias named go onto a line of its own", () => {
+    // Act
+    const result = tsql("select a as x, go from t");
+
+    // Assert
+    expect(result).toBeNull();
+  });
+});
+
+describe("formatSql for CQL", () => {
+  const cql = (script: string) => formatSql(script, { engine: "cassandra" });
+
+  it("puts ALLOW FILTERING on a line of its own", () => {
+    // Act
+    const result = cql("select * from t where a = 1 allow filtering");
+
+    // Assert
+    expect(result).toBe("SELECT\n  *\nFROM\n  t\nWHERE\n  a = 1\nALLOW FILTERING");
+  });
+
+  it("keeps a UUID and a duration whole", () => {
+    // Act
+    const result = cql("select * from t where k = 550e8400-e29b-41d4-a716-446655440000 and d = -1mo2d");
+
+    // Assert
+    expect(result).toContain("k = 550e8400-e29b-41d4-a716-446655440000\n  AND d = -1mo2d");
+  });
+
+  it("keeps a collection type and a map literal as written", () => {
+    // Act
+    const result = cql("alter table t add m frozen<list<int>>; update t set n = {'a': 1} where k = 1");
+
+    // Assert
+    expect(result).toContain("frozen<list<int>>");
+    expect(result).toContain("{'a': 1}");
+  });
+
+  it("leaves a script with an unclosed comment alone", () => {
+    // Act
+    const result = cql("select 1 /* open");
+
+    // Assert
+    expect(result).toBeNull();
   });
 });

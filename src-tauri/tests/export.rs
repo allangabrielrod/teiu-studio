@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use teiu_studio_lib::drivers::postgres::PgSession;
-use teiu_studio_lib::drivers::{Environment, ErrorKind, Profile, Session, SslMode};
+use teiu_studio_lib::drivers::{Engine, Environment, ErrorKind, Profile, Session, SslMode};
 use teiu_studio_lib::export::{ExportOptions, ExportSource, Exporter, Format, export};
 use tokio::sync::watch;
 
@@ -14,6 +14,7 @@ fn options(format: Format) -> ExportOptions {
         format,
         column_names: true,
         guard_formulas: true,
+        engine: Default::default(),
     }
 }
 
@@ -60,12 +61,16 @@ async fn session() -> Arc<PgSession> {
         name: "shop_dev".into(),
         host: "127.0.0.1".into(),
         port: 55432,
+        engine: Default::default(),
         database: "shop_dev".into(),
         user: "teiu".into(),
         ssl: SslMode::Prefer,
         environment: Environment::Development,
         read_only: false,
         ssh: None,
+        mongo: None,
+        oracle: None,
+        redis: None,
     };
     Arc::new(
         PgSession::connect(profile, "teiu".into())
@@ -104,6 +109,8 @@ fn results() -> ExportSource {
         name: "query_1.sql".into(),
         columns: vec!["n".into()],
         rows: vec![vec![Some("1".into())]],
+        binary: Vec::new(),
+        types: Vec::new(),
     }
 }
 
@@ -283,7 +290,7 @@ fn sql_refuses_repeated_column_names() {
 #[test]
 fn names_the_file_after_the_query_tab() {
     // Act
-    let name = results().file_name(Format::Json);
+    let name = results().file_name(Format::Json, Engine::Postgres);
 
     // Assert
     assert_eq!(name, "query_1.json");

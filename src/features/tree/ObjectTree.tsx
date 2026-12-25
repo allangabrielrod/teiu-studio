@@ -2,8 +2,11 @@ import { useEffect, useState } from "react";
 import { useApp, useT } from "../../app/store";
 import { api, toDbError, type Profile, type DbError, type TreeNode } from "../../ipc";
 import { tableKey } from "../table/store";
+import { useDocuments } from "../documents/store";
+import { openKeys } from "../keys/request";
 import { nodeKey, useTreeMemory } from "./memory";
 import { errorMessage } from "../../app/errors";
+import { engineOf, worksWith } from "../../app/engines";
 
 const server = { kind: "server" };
 
@@ -68,7 +71,7 @@ function Server({ profile, onMenu }: { profile: Profile; onMenu(id: string, e: R
           {shown ? "▾" : "▸"}
         </button>
         <button className="label" onClick={connect}>
-          <span className="ic srv db-PG" role="img" aria-label="PostgreSQL" />
+          <span className={`ic srv db-${engineOf(profile).badge}`} role="img" aria-label={engineOf(profile).name} />
           <span className="nm">{profile.name}</span>
         </button>
         <button className="more" aria-label={profile.name} title={t("Connection options")} onClick={(e) => onMenu(profile.id, e)}>⋯</button>
@@ -110,18 +113,38 @@ function Item({ connectionId, item, depth }: { connectionId: string; item: TreeN
   const toggle = () => item.expandable && setExpanded(!expanded);
   const openTable = useApp((s) => s.openTable);
   const { kind, database, schema, name } = item.node;
-  const table = !item.dir && kind === "table" ? { connectionId, database: database!, schema: schema!, name: name! } : null;
+  // Elsewhere a table only opens in the tree: there is no table screen for it.
+  const editable = useApp((s) => worksWith(engineOf(s.connections.find((c) => c.id === connectionId)), "table"));
+  const table = editable && !item.dir && kind === "table" ? { connectionId, database: database!, schema: schema!, name: name! } : null;
+  // A key, or the keys that share a prefix, open in the keys screen.
+  const keys = (kind === "key" || kind === "prefix") && !!database && !!name;
+  const collection = !item.dir && (kind === "collection" || kind === "docview")
+    ? { connectionId, database: database!, name: name!, view: kind === "docview" }
+    : null;
+  const selected = useDocuments(
+    (s) => !!collection && s.selected?.connectionId === connectionId && s.selected.database === database && s.selected.name === name,
+  );
+  const openCollection = () => {
+    useDocuments.getState().select(collection!);
+    void useApp.getState().open(connectionId);
+  };
+  const pick = () => {
+    if (table) void openTable(table);
+    else if (keys) void openKeys(connectionId, database, kind === "key" ? { key: name } : { prefix: name });
+    else if (collection) openCollection();
+    else toggle();
+  };
   const shown = useApp(
     (s) => !!table && s.screen.name === "table" && tableKey(s.screen.table) === tableKey(table),
   );
   const label = item.dir ? t(item.label) : item.label;
   return (
     <>
-      <div className={`node ${shown ? "on" : ""}`} style={{ paddingLeft: depth * 12 }}>
+      <div className={`node ${shown || selected ? "on" : ""}`} style={{ paddingLeft: depth * 12 }}>
         <button className="tw" tabIndex={item.expandable ? 0 : -1} aria-expanded={item.expandable ? expanded : undefined} aria-label={label} onClick={toggle}>
           {item.expandable ? (expanded ? "▾" : "▸") : ""}
         </button>
-        <button className="label" onClick={() => (table ? void openTable(table) : toggle())} title={label}>
+        <button className="label" onClick={pick} title={label}>
           <span className={`ic i-${item.icon} ${item.dir ? "dir" : ""}`} aria-hidden="true" />
           <span className="nm">{label}</span>
         </button>

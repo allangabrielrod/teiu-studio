@@ -29,7 +29,7 @@ impl Format {
         match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
             "csv" => Some(Format::Csv),
             "json" => Some(Format::Json),
-            "sql" => Some(Format::Sql),
+            "sql" | "cql" => Some(Format::Sql),
             _ => None,
         }
     }
@@ -38,20 +38,21 @@ impl Format {
 /// A value to insert: `None` leaves the column's default, `Some(None)` is NULL.
 pub type Value = Option<Option<String>>;
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Rows {
     pub columns: Vec<String>,
     pub rows: Vec<Vec<Value>>,
 }
 
 /// One command of a script.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Statement {
     pub sql: String,
     /// 1-based line of the file where it starts.
     pub line: u32,
 }
 
+#[derive(Clone)]
 pub enum ImportData {
     Rows {
         schema: String,
@@ -388,7 +389,7 @@ pub fn refuse(statements: &[Statement]) -> Result<()> {
     Ok(())
 }
 
-const TRANSACTION: &str = "The file controls transactions (BEGIN, COMMIT, ROLLBACK…). Remove those statements: the import runs in one transaction.";
+pub(crate) const TRANSACTION: &str = "The file controls transactions (BEGIN, COMMIT, ROLLBACK…). Remove those statements: the import runs in one transaction.";
 
 #[cfg(test)]
 mod tests {

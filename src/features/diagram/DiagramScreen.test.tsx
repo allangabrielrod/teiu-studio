@@ -62,6 +62,30 @@ describe("DiagramScreen", () => {
     expect(api.schemaDiagram).toHaveBeenCalledWith("a", "shop_dev", "audit");
   });
 
+  it("starts with the dbo schema of SQL Server", async () => {
+    // Arrange
+    useApp.setState({ connections: [{ ...profile, engine: "sqlserver" }] });
+    schemas("audit", "dbo");
+
+    // Act
+    await render();
+
+    // Assert
+    expect(api.schemaDiagram).toHaveBeenCalledWith("a", "shop_dev", "dbo");
+  });
+
+  it("starts with the schema of the Oracle user", async () => {
+    // Arrange
+    useApp.setState({ connections: [{ ...profile, engine: "oracle" }] });
+    schemas("AUDIT", "U");
+
+    // Act
+    await render();
+
+    // Assert
+    expect(api.schemaDiagram).toHaveBeenCalledWith("a", "shop_dev", "U");
+  });
+
   it("reads the schema that is picked", async () => {
     // Arrange
     schemas("audit", "public");
@@ -72,6 +96,58 @@ describe("DiagramScreen", () => {
 
     // Assert
     expect(api.schemaDiagram).toHaveBeenLastCalledWith("a", "shop_dev", "audit");
+  });
+
+  describe("on a MySQL connection", () => {
+    const mysql: Profile = { ...profile, engine: "mysql" };
+
+    beforeEach(() => useApp.setState({ connections: [mysql] }));
+
+    it("draws the current database", async () => {
+      // Act
+      await render();
+
+      // Assert
+      expect(api.schemaDiagram).toHaveBeenCalledWith("a", "shop_dev", "shop_dev");
+    });
+
+    it("offers no schema to pick", async () => {
+      // Act
+      await render();
+
+      // Assert
+      expect(host.querySelector("select")).toBeNull();
+    });
+
+    it("names the database once", async () => {
+      // Arrange
+      api.schemaDiagram.mockResolvedValue({ tables: [{ name: "orders", columns: [] }], relations: [] });
+
+      // Act
+      await render();
+
+      // Assert
+      expect(host.querySelector('[role="img"]')!.getAttribute("aria-label")).toBe("Entity diagram of shop_dev: 1 tables");
+    });
+
+    it("says that the database has no tables", async () => {
+      // Act
+      await render();
+
+      // Assert
+      expect(host.textContent).toContain("No tables in this database");
+    });
+
+    it("asks for a database when the connection has none", async () => {
+      // Arrange
+      useApp.setState({ connections: [{ ...mysql, database: "" }] });
+
+      // Act
+      await render();
+
+      // Assert
+      expect(host.textContent).toContain("Choose a database to see its diagram");
+    });
   });
 
   it("asks for nothing without a connection", async () => {

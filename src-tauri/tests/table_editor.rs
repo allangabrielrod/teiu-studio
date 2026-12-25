@@ -13,12 +13,16 @@ fn profile() -> Profile {
         name: "shop_dev".into(),
         host: "127.0.0.1".into(),
         port: 55432,
+        engine: Default::default(),
         database: "shop_dev".into(),
         user: "teiu".into(),
         ssl: SslMode::Prefer,
         environment: Environment::Development,
         read_only: false,
         ssh: None,
+        mongo: None,
+        oracle: None,
+        redis: None,
     }
 }
 
@@ -371,6 +375,8 @@ async fn never_writes_on_a_read_only_connection() {
     let read_only = connect(Profile {
         read_only: true,
         ssh: None,
+        oracle: None,
+        redis: None,
         ..profile()
     })
     .await;

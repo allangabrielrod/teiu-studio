@@ -6,6 +6,47 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-25
+
+Six more databases: MySQL, SQL Server, Oracle, MongoDB, Redis and Cassandra.
+
+### Added
+
+- **MySQL:** connections with SSL and SSH tunnel, object browser, editor with `DELIMITER`, table
+  structure and editor, ER diagram, import, export (SQL inserts included), **Format**, query
+  planner, profiler, and backup and restore with `mysqldump` and `mysql`.
+- **SQL Server:** SQL Server authentication, encryption options, named instances and SSH tunnel;
+  object browser, T-SQL editor with `GO` batches, table structure and editor, ER diagram,
+  import, export, **Format**, query planner, profiler, and backup and restore on the server's
+  disk.
+- **Oracle:** service name, SID or TNS name, without Oracle client libraries; object browser,
+  PL/SQL editor, table structure and editor, ER diagram, import, export, **Format**, query
+  planner and profiler.
+- **MongoDB:** fields or a connection string; documents screen with filter, sort and projection,
+  history and saved queries, structure and indexes, query planner, profiler, JSON and CSV
+  import and export, and backup and restore with `mongodump` and `mongorestore`.
+- **Redis:** standalone, Sentinel and Cluster; keys screen, command console, slow log, and key
+  export and import.
+- **Cassandra:** CQL editor, table structure and editor, keyspace diagram, CSV, JSON and CQL
+  import, CQL inserts, **Format** and query tracing.
+- Read-only and production connections cannot write, on every database.
+
+### Changed
+
+- The app now needs macOS 10.15 or later (it was 10.13), which the SQL Server driver requires.
+
+### Known limitations
+
+- There is no backup for Oracle or Cassandra, and no profiler for Cassandra.
+- Where the database has no read-only session (SQL Server, MongoDB, Redis, Cassandra and Oracle
+  before 23), read-only is enforced by the app, which only sends what reads. For a guarantee,
+  connect with a database user that cannot write.
+- Cassandra, Redis and MongoDB without a replica set have no transaction like PostgreSQL's: a
+  failed change or import can leave part of it applied.
+- The new screens were checked by automated tests, not by hand in the app. TLS was not tested
+  against a real server for the new databases.
+- SQL Server was tested against SQL Server 2022 on CI only, on Linux.
+
 ## [0.2.0] - 2026-12-24
 
 SSH and backup over a tunnel, saved query management and many fixes.

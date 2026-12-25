@@ -6,6 +6,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
+
+use crate::drivers::Engine;
 use futures_util::TryStreamExt;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::{aws_lc_rs, verify_tls12_signature, verify_tls13_signature};
@@ -29,8 +31,8 @@ use super::{postgres_diagram, postgres_edit, postgres_profile, postgres_structur
 use crate::import::{self, ImportData, Imported};
 use crate::ssh::{Forward, SshAccess, Tunnel};
 
-const ROWS_PER_EVENT: usize = 200;
-const MAX_CELL_CHARS: usize = 10_000;
+pub(super) const ROWS_PER_EVENT: usize = 200;
+pub(super) const MAX_CELL_CHARS: usize = 10_000;
 const ROWS_PER_INSERT: usize = 500;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -182,7 +184,7 @@ fn hint_for(code: Option<&SqlState>, io: Option<IoErrorKind>, message: &str) -> 
 }
 
 /// The value to send to the interface, and whether it was cut.
-fn clip(value: &str) -> (String, bool) {
+pub(super) fn clip(value: &str) -> (String, bool) {
     match value.char_indices().nth(MAX_CELL_CHARS) {
         Some((end, _)) => (format!("{}…", &value[..end]), true),
         None => (value.to_owned(), false),
@@ -587,7 +589,7 @@ async fn import_in(client: &Client, data: &ImportData) -> Result<Imported> {
 }
 
 /// Returns once `cancel` becomes true.
-async fn asked_to_stop(cancel: &mut watch::Receiver<bool>) {
+pub(super) async fn asked_to_stop(cancel: &mut watch::Receiver<bool>) {
     // Nobody left to ask is not a request to stop.
     if cancel.wait_for(|cancelled| *cancelled).await.is_err() {
         std::future::pending::<()>().await;
@@ -807,6 +809,10 @@ const IN_TABLE: &str = "(SELECT c.oid FROM pg_class c JOIN pg_namespace n ON n.o
 
 #[async_trait]
 impl Session for PgSession {
+    fn engine(&self) -> Engine {
+        Engine::Postgres
+    }
+
     async fn children(&self, at: &NodeRef) -> Result<Vec<Node>> {
         let database = at.database.as_deref();
         let schema = at.schema.as_deref().unwrap_or("");
@@ -1412,12 +1418,16 @@ mod tests {
             name: "shop_dev".into(),
             host: "127.0.0.1".into(),
             port: 55432,
+            engine: Default::default(),
             database: "shop_dev".into(),
             user: "teiu".into(),
             ssl: SslMode::Prefer,
             environment: Environment::Development,
             read_only: false,
             ssh: None,
+            mongo: None,
+            oracle: None,
+            redis: None,
         }
     }
 

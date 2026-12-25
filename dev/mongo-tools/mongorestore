@@ -1,0 +1,35 @@
+#!/bin/sh
+# For `cargo test`: runs the tool of the same name in the sample database's
+# container, so the MongoDB Database Tools do not have to be installed.
+tool=$(basename "$0")
+compose="$(dirname "$0")/../docker-compose.yml"
+
+case "$1" in
+  --version) exec docker compose -f "$compose" exec -T mongo "$tool" --version ;;
+esac
+
+# The configuration file is on this computer: its contents go to the container in
+# the environment, which keeps the password off every command line.
+TEIU_CONFIG=
+for arg in "$@"; do
+  shift
+  case $arg in
+    --config=*) TEIU_CONFIG=$(cat "${arg#*=}") || exit 1 ;;
+    # The port published on this computer is 27017 inside the container.
+    --host=127.0.0.1:57017) set -- "$@" --host=127.0.0.1:27017 ;;
+    *) set -- "$@" "$arg" ;;
+  esac
+done
+export TEIU_CONFIG
+
+exec docker compose -f "$compose" exec -T -e TEIU_CONFIG mongo sh -c '
+tool=$1
+shift
+if [ -n "$TEIU_CONFIG" ]; then
+  file=$(mktemp) && trap "rm -f $file" EXIT
+  printf "%s\n" "$TEIU_CONFIG" >"$file"
+  set -- "--config=$file" "$@"
+fi
+unset TEIU_CONFIG
+"$tool" "$@"
+' sh "$tool" "$@"

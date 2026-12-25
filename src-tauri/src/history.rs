@@ -6,9 +6,9 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use serde::{Deserialize, Serialize};
 
-use crate::drivers::{ErrorKind, Result};
+use crate::drivers::{Engine, ErrorKind, Result};
 use crate::json_file;
-use crate::redact::redact;
+use crate::redact::redact_for;
 
 /// Older entries are dropped.
 pub const MAX_ENTRIES: usize = 1000;
@@ -26,6 +26,9 @@ pub struct Entry {
     /// Milliseconds since the Unix epoch.
     pub started_at: u64,
     pub duration_ms: u64,
+    /// Decides how passwords are found in `sql`. Not stored.
+    #[serde(skip)]
+    pub engine: Engine,
 }
 
 pub struct History {
@@ -57,7 +60,7 @@ impl History {
         if entry.sql.trim().is_empty() || entry.sql.len() > MAX_SQL_BYTES {
             return Ok(());
         }
-        entry.sql = redact(&entry.sql);
+        entry.sql = redact_for(entry.engine, &entry.sql);
         if entry.id.is_empty() {
             entry.id = uuid::Uuid::new_v4().to_string();
         }
@@ -117,6 +120,7 @@ mod tests {
             sql: sql.into(),
             started_at: 1,
             duration_ms: 2,
+            engine: Engine::Postgres,
         }
     }
 

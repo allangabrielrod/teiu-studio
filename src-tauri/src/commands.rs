@@ -10,11 +10,17 @@ use tauri_plugin_dialog::DialogExt;
 use tokio::sync::{Mutex, oneshot, watch};
 
 use crate::backup_commands::BackupState;
-use crate::drivers::postgres::PgSession;
+use crate::drivers;
+use crate::drivers::cassandra;
+use crate::drivers::documents::CollectionRef;
+use crate::drivers::keys::{KeyDetails, KeyPage, KeyStore, KeyValue, SaveOutcome};
+use crate::drivers::mysql_import;
+use crate::drivers::oracle_import;
+use crate::drivers::sqlserver_import;
 use crate::drivers::{
-    Change, ColumnDefinition, DbError, ErrorKind, HostKey, Node, NodeRef, Profile, QueryEvent,
-    Result, SchemaDiagram, ScriptSink, Session, Ssh, SshMethod, StatsSnapshot, TableColumns,
-    TableData, TableRef, TableStructure,
+    Change, ColumnDefinition, ConnectBy, DbError, Engine, ErrorKind, HostKey, Node, NodeRef,
+    Profile, QueryEvent, Result, SchemaDiagram, ScriptSink, Session, Ssh, SshMethod, StatsSnapshot,
+    TableColumns, TableData, TableKeys, TableRef, TableStructure,
 };
 use crate::export::{self, ExportOptions, ExportSource};
 use crate::guard::{self, Risk, RiskKind};
@@ -31,11 +37,11 @@ pub struct AppState {
     history: History,
     sessions: Mutex<HashMap<String, Arc<dyn Session>>>,
     /// Stops the export that is writing a file, if there is one.
-    export: Mutex<Option<watch::Sender<bool>>>,
+    pub(crate) export: Mutex<Option<watch::Sender<bool>>>,
     /// The files chosen or dropped to be imported, by the token the interface has.
     files: std::sync::Mutex<HashMap<String, Picked>>,
     /// Stops the import that is running, if there is one.
-    import: Mutex<Option<watch::Sender<bool>>>,
+    pub(crate) import: Mutex<Option<watch::Sender<bool>>>,
 }
 
 impl AppState {
@@ -97,6 +103,16 @@ impl AppState {
     }
 }
 
+/// An Oracle TNS name, and the folder it is looked up in, decide the server in
+/// place of the host and the port.
+fn tns_target(profile: &Profile) -> Option<(&str, &str)> {
+    profile
+        .oracle
+        .as_ref()
+        .filter(|o| o.connect_by == ConnectBy::Tns)
+        .map(|o| (profile.database.as_str(), o.wallet.as_str()))
+}
+
 /// Whether a password saved for `saved` may be sent where `next` points: same
 /// server, user, tunnel and way of signing in to it, with encryption no weaker.
 /// The tunnel decides which machine `host` names.
@@ -109,7 +125,13 @@ fn same_destination(saved: &Profile, next: &Profile) -> bool {
     saved.host == next.host
         && saved.port == next.port
         && saved.user == next.user
+        // A password is not a connection string, nor the reverse.
+        && saved.uses_connection_string() == next.uses_connection_string()
         && tunnel(saved) == tunnel(next)
+        && tns_target(saved) == tns_target(next)
+        // The mode and the master decide which server a Redis password goes to.
+        // A profile saved without the options is a standalone one.
+        && saved.redis.clone().unwrap_or_default() == next.redis.clone().unwrap_or_default()
         && next.ssl >= saved.ssl
 }
 
@@ -249,15 +271,24 @@ pub async fn test_connection(
         passphrase_for(&state, &profile, passphrase)?,
         ssh_password_for(&state, &profile, ssh_password)?,
     );
-    PgSession::connect_with(profile, password, &access)
-        .await
-        .map(drop)
+    drivers::connect(profile, password, &access).await.map(drop)
 }
 
 /// Records an SSH host key whose fingerprint the user confirmed.
 #[tauri::command]
 pub fn trust_host_key(state: State<'_, AppState>, host_key: HostKey) -> Result<()> {
     ssh::trust(&host_key, &state.known_hosts, &state.trusted_hosts())
+}
+
+/// A connection's engine is chosen once: its secrets, history and saved queries
+/// belong to that kind of server.
+fn keeps_engine(old: Option<&Profile>, new: &Profile) -> Result<()> {
+    match old {
+        Some(old) if old.engine != new.engine => Err(DbError::other(
+            "The database type of a saved connection cannot change",
+        )),
+        _ => Ok(()),
+    }
 }
 
 /// `None` keeps a stored secret; an empty string removes it.
@@ -273,6 +304,14 @@ pub async fn save_connection(
         "" => None,
         id => Some(state.store.get(id)?),
     };
+    keeps_engine(old.as_ref(), &profile)?;
+    let mut profile = profile;
+    // The list of connections shows the hosts; the string itself stays secret.
+    if profile.uses_connection_string()
+        && let Some(typed) = password.as_deref().filter(|p| !p.is_empty())
+    {
+        profile.host = drivers::mongo::hosts_of(typed)?;
+    }
     let typed = Secrets {
         password,
         passphrase,
@@ -350,8 +389,8 @@ pub async fn connect(
     }
     let (passphrase, ssh_password) = stored_tunnel_secrets(&profile)?;
     let access = state.access(passphrase, ssh_password);
-    let session = PgSession::connect_with(profile, store::password(&id)?, &access).await?;
-    state.sessions.lock().await.insert(id, Arc::new(session));
+    let session = drivers::connect(profile, store::password(&id)?, &access).await?;
+    state.sessions.lock().await.insert(id, session);
     Ok(())
 }
 
@@ -384,6 +423,16 @@ pub async fn completion(state: State<'_, AppState>, id: String) -> Result<Vec<Ta
     state.session(&id).await?.completion().await
 }
 
+/// The keys of the table a script reads, or `None` if there is none to show.
+#[tauri::command]
+pub async fn table_keys(
+    state: State<'_, AppState>,
+    id: String,
+    sql: String,
+) -> Result<Option<TableKeys>> {
+    state.session(&id).await?.table_keys(&sql).await
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PendingRisk {
@@ -402,7 +451,7 @@ pub enum RunOutcome {
 
 /// The destructive statements of a script, to be confirmed before it runs.
 async fn pending_risks(session: &dyn Session, sql: &str) -> Vec<PendingRisk> {
-    with_rows(session, guard::analyze(sql)).await
+    with_rows(session, guard::analyze(session.engine(), sql)).await
 }
 
 /// Adds the estimate of the rows each statement would touch.
@@ -428,14 +477,14 @@ pub enum ExplainOutcome {
 }
 
 /// A script on its way to the server, timed for the history.
-struct Sent {
+pub(crate) struct Sent {
     sql: String,
     started_at: u64,
     clock: Instant,
 }
 
 impl Sent {
-    fn now(sql: &str) -> Self {
+    pub(crate) fn now(sql: &str) -> Self {
         Self {
             sql: sql.to_owned(),
             started_at: SystemTime::now()
@@ -449,7 +498,13 @@ impl Sent {
 
 impl AppState {
     /// Records what was sent to the server, if anything was, once it has ended.
-    fn remember<T>(&self, id: &str, name: String, sent: Option<Sent>, outcome: &Result<T>) {
+    pub(crate) fn remember<T>(
+        &self,
+        id: &str,
+        name: String,
+        sent: Option<Sent>,
+        outcome: &Result<T>,
+    ) {
         let Some(sent) = sent else {
             return;
         };
@@ -460,6 +515,7 @@ impl AppState {
             sql: sent.sql,
             started_at: sent.started_at,
             duration_ms: sent.clock.elapsed().as_millis() as u64,
+            engine: self.store.get(id).map(|p| p.engine).unwrap_or_default(),
         };
         // The script has already run: failing to remember it must not hide its outcome.
         let _ = self.history.record_run(entry, outcome);
@@ -473,7 +529,7 @@ async fn explain_checked(
     confirmed: bool,
     sent: ScriptSink<'_>,
 ) -> Result<ExplainOutcome> {
-    if guard::statement_count(sql).is_some_and(|count| count != 1) {
+    if guard::statement_count(session.engine(), sql).is_some_and(|count| count != 1) {
         return Err(DbError::new(
             ErrorKind::Sql,
             "The planner explains one statement at a time. Select the one to explain.",
@@ -573,10 +629,16 @@ pub fn save_query(
     mut query: SavedQuery,
 ) -> Result<SavedQuery> {
     // A deleted connection keeps the name it was saved with.
+    let mut engine = Engine::default();
     if let Ok(profile) = state.store.get(&query.connection_id) {
         query.connection_name = profile.name;
+        engine = profile.engine;
     }
-    saved.save(query)
+    // A MongoDB find stays one when its connection is gone, and is masked as one.
+    if query.sql.starts_with("find ") {
+        engine = Engine::MongoDb;
+    }
+    saved.save_for(engine, query)
 }
 
 #[tauri::command]
@@ -623,6 +685,69 @@ pub async fn set_writable(state: State<'_, AppState>, id: String, writable: bool
     state.session(&id).await?.set_writable(writable).await
 }
 
+/// The session's key operations, which only a key-value engine has.
+pub(crate) fn keys_of(session: &dyn Session) -> Result<&dyn KeyStore> {
+    session.keys().ok_or_else(|| {
+        DbError::other("This is not available for {0} yet").arg(session.engine().name())
+    })
+}
+
+#[tauri::command]
+pub async fn scan_keys(
+    state: State<'_, AppState>,
+    id: String,
+    pattern: String,
+    cursor: Option<String>,
+) -> Result<KeyPage> {
+    let session = state.session(&id).await?;
+    keys_of(session.as_ref())?
+        .scan(&pattern, cursor.as_deref())
+        .await
+}
+
+#[tauri::command]
+pub async fn read_key(state: State<'_, AppState>, id: String, key: String) -> Result<KeyDetails> {
+    let session = state.session(&id).await?;
+    keys_of(session.as_ref())?.read(&key).await
+}
+
+#[tauri::command]
+pub async fn set_key_expiry(
+    state: State<'_, AppState>,
+    id: String,
+    key: String,
+    seconds: Option<u32>,
+) -> Result<()> {
+    let session = state.session(&id).await?;
+    keys_of(session.as_ref())?.set_expiry(&key, seconds).await
+}
+
+#[tauri::command]
+pub async fn save_key(
+    state: State<'_, AppState>,
+    id: String,
+    key: String,
+    old: KeyValue,
+    new: KeyValue,
+    confirmed: bool,
+) -> Result<SaveOutcome> {
+    let session = state.session(&id).await?;
+    keys_of(session.as_ref())?
+        .save(&key, &old, &new, confirmed)
+        .await
+}
+
+#[tauri::command]
+pub async fn delete_key(
+    state: State<'_, AppState>,
+    id: String,
+    key: String,
+    confirmed: bool,
+) -> Result<()> {
+    let session = state.session(&id).await?;
+    keys_of(session.as_ref())?.delete(&key, confirmed).await
+}
+
 #[derive(Serialize)]
 pub struct Exported {
     path: String,
@@ -638,19 +763,25 @@ pub async fn export_data(
     state: State<'_, AppState>,
     id: String,
     source: ExportSource,
-    options: ExportOptions,
+    mut options: ExportOptions,
     started: Channel<bool>,
 ) -> Result<Option<Exported>> {
+    options.engine = state.store.get(&id)?.engine;
     // Rows already on screen can be saved after the session is gone.
     let session = match source {
-        ExportSource::Table { .. } => Some(state.session(&id).await?),
+        ExportSource::Table { .. } | ExportSource::Documents { .. } => {
+            Some(state.session(&id).await?)
+        }
         ExportSource::Results { .. } => None,
     };
     let (chosen, choice) = oneshot::channel();
     app.dialog()
         .file()
-        .set_file_name(source.file_name(options.format))
-        .add_filter(options.format.label(), &[options.format.extension()])
+        .set_file_name(source.file_name(options.format, options.engine))
+        .add_filter(
+            options.format.label(options.engine),
+            &[options.format.extension(options.engine)],
+        )
         .save_file(move |path| {
             let _ = chosen.send(path);
         });
@@ -692,7 +823,21 @@ struct Picked {
     path: PathBuf,
     /// The script that is waiting for confirmation, and the session it was
     /// checked for. What was checked is what runs, even if the file changes.
-    review: Option<(Arc<dyn Session>, String)>,
+    review: Option<Review>,
+}
+
+/// What was shown for confirmation.
+pub(crate) struct Review {
+    session: Arc<dyn Session>,
+    pub(crate) text: String,
+    /// The keys an import of Redis keys was said to replace.
+    pub(crate) replace: Vec<String>,
+}
+
+impl Review {
+    pub(crate) fn is_for(&self, session: &Arc<dyn Session>) -> bool {
+        Arc::ptr_eq(&self.session, session)
+    }
 }
 
 /// What the interface learns about a file to import: never its path.
@@ -725,6 +870,35 @@ impl AppState {
     }
 }
 
+impl AppState {
+    /// The file behind a token, and what was confirmed about it, which is used
+    /// only once.
+    pub(crate) fn picked(&self, token: &str) -> Result<(PathBuf, Option<Review>)> {
+        let mut files = self.files.lock().unwrap_or_else(|e| e.into_inner());
+        let picked = files
+            .get_mut(token)
+            .ok_or_else(|| DbError::other("Choose the file again"))?;
+        Ok((picked.path.clone(), picked.review.take()))
+    }
+
+    pub(crate) fn keep_review(
+        &self,
+        token: &str,
+        session: &Arc<dyn Session>,
+        text: String,
+        replace: Vec<String>,
+    ) {
+        let mut files = self.files.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(picked) = files.get_mut(token) {
+            picked.review = Some(Review {
+                session: session.clone(),
+                text,
+                replace,
+            });
+        }
+    }
+}
+
 /// Tells the interface about a file dropped on the window.
 pub fn file_dropped(window: &Window, paths: &[PathBuf]) {
     let picked = match paths {
@@ -747,7 +921,7 @@ pub async fn choose_import_file(
     let (chosen, choice) = oneshot::channel();
     app.dialog()
         .file()
-        .add_filter("CSV, JSON, SQL", &["csv", "json", "sql"])
+        .add_filter("CSV, JSON, SQL, CQL", &["csv", "json", "sql", "cql"])
         .pick_file(move |path| {
             let _ = chosen.send(path);
         });
@@ -774,27 +948,31 @@ pub struct ImportRisks {
     more: usize,
     /// The statements themselves, cut when very long.
     sql: String,
+    /// Some of them stay done if the import fails after them.
+    irreversible: bool,
 }
 
 const LISTED_RISKS: usize = 20;
 const LISTED_CHARS: usize = 20_000;
 
-/// The same check as Run makes, on each statement of the file.
+/// The same check as Run makes, on each statement of the file, and what the
+/// engine says it could not undo.
 async fn script_risks(
     session: &dyn Session,
     statements: &[import::Statement],
-) -> Option<ImportRisks> {
+) -> Result<Option<ImportRisks>> {
+    let irreversible = session.irreversible(statements).await?;
     let mut risky = Vec::new();
     let mut found = Vec::new();
-    for statement in statements {
-        let risks = guard::analyze(&statement.sql);
-        if !risks.is_empty() {
+    for (at, statement) in statements.iter().enumerate() {
+        let risks = guard::analyze(session.engine(), &statement.sql);
+        if !risks.is_empty() || irreversible.contains(&at) {
             risky.push(format!("{};", statement.sql));
             found.extend(risks);
         }
     }
-    if found.is_empty() {
-        return None;
+    if risky.is_empty() {
+        return Ok(None);
     }
     let more = found.len().saturating_sub(LISTED_RISKS);
     found.truncate(LISTED_RISKS);
@@ -804,7 +982,12 @@ async fn script_risks(
         sql.truncate(end);
         sql.push('…');
     }
-    Some(ImportRisks { risks, more, sql })
+    Ok(Some(ImportRisks {
+        risks,
+        more,
+        sql,
+        irreversible: !irreversible.is_empty(),
+    }))
 }
 
 #[derive(Serialize)]
@@ -830,30 +1013,45 @@ async fn import_picked(
     confirmed: bool,
     cancel: watch::Receiver<bool>,
 ) -> Result<ImportOutcome> {
-    let (path, review) = {
-        let mut files = state.files.lock().unwrap_or_else(|e| e.into_inner());
-        let picked = files
-            .get_mut(token)
-            .ok_or_else(|| DbError::other("Choose the file again"))?;
-        (picked.path.clone(), picked.review.take())
-    };
+    let (path, review) = state.picked(token)?;
     let reviewed = review
-        .filter(|(on, _)| confirmed && Arc::ptr_eq(on, &session))
-        .map(|(_, text)| text);
+        .filter(|review| confirmed && review.is_for(&session))
+        .map(|review| review.text);
     let confirmed = reviewed.is_some();
     let text = match reviewed {
         Some(text) => text,
         None => import::read_text(&path)?,
     };
     let format = Format::of(&path);
+    if let Some(documents) = session.documents() {
+        let Target { schema, table } =
+            target.ok_or_else(|| DbError::other("Choose a table to import into"))?;
+        let collection = CollectionRef {
+            database: schema,
+            name: table,
+        };
+        let format = format.ok_or_else(|| DbError::other("Choose the file again"))?;
+        let Imported { rows, statements } = documents
+            .add_from_file(&collection, format, &text, cancel)
+            .await?;
+        return Ok(ImportOutcome::Done { rows, statements });
+    }
     let data = if format == Some(Format::Sql) {
-        let statements = import::split(&text);
-        import::refuse(&statements)?;
-        if !confirmed && let Some(risks) = script_risks(session.as_ref(), &statements).await {
-            let mut files = state.files.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(picked) = files.get_mut(token) {
-                picked.review = Some((session, text));
-            }
+        let statements = if session.engine() == Engine::Mysql {
+            mysql_import::statements(&text)?
+        } else if session.engine() == Engine::SqlServer {
+            sqlserver_import::statements(&text)?
+        } else if session.engine() == Engine::Cassandra {
+            cassandra::import::statements(&text)?
+        } else if session.engine() == Engine::Oracle {
+            oracle_import::statements(&text)?
+        } else {
+            let statements = import::split(&text);
+            import::refuse(&statements)?;
+            statements
+        };
+        if !confirmed && let Some(risks) = script_risks(session.as_ref(), &statements).await? {
+            state.keep_review(token, &session, text, Vec::new());
             return Ok(ImportOutcome::NeedsConfirmation { risks });
         }
         ImportData::Script(statements)
@@ -1051,6 +1249,7 @@ async fn add_column_recorded(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::drivers::postgres::PgSession;
     use crate::drivers::{ColumnValue, Environment, SslMode};
     use crate::history::History;
     use crate::store::Store;
@@ -1062,12 +1261,16 @@ mod tests {
             name: "shop_dev".into(),
             host: "127.0.0.1".into(),
             port: 55432,
+            engine: Default::default(),
             database: "shop_dev".into(),
             user: "teiu".into(),
             ssl: SslMode::Prefer,
             environment: Environment::Development,
             read_only: false,
             ssh: None,
+            mongo: None,
+            oracle: None,
+            redis: None,
         };
         let session = PgSession::connect(profile, "teiu".into())
             .await
@@ -1145,6 +1348,47 @@ mod tests {
             self.session.execute(&drop, 1, &mut |_| {}).await.unwrap();
             std::fs::remove_dir_all(&self.dir).unwrap();
             count
+        }
+    }
+
+    #[tokio::test]
+    async fn importing_a_mysql_script_that_commits_asks_before_running_it() {
+        // Arrange
+        let (mut picking, table) = Picking::new("CREATE TABLE never_made (n int);").await;
+        let pg = picking.session.clone();
+        let profile = profile_of_a_mysql_test();
+        picking.session = drivers::connect(profile, "teiu".into(), &SshAccess::default())
+            .await
+            .unwrap();
+
+        // Act
+        let outcome = picking.import(false).await;
+
+        // Assert
+        picking.session = pg;
+        picking.finish(&table).await;
+        assert!(matches!(
+            outcome,
+            Ok(ImportOutcome::NeedsConfirmation { risks }) if risks.irreversible
+        ));
+    }
+
+    fn profile_of_a_mysql_test() -> Profile {
+        Profile {
+            id: "test".into(),
+            name: "shop_dev".into(),
+            environment: drivers::Environment::Development,
+            engine: Engine::Mysql,
+            host: "127.0.0.1".into(),
+            port: 53306,
+            database: "shop_dev".into(),
+            user: "teiu".into(),
+            ssl: drivers::SslMode::Prefer,
+            read_only: false,
+            ssh: None,
+            mongo: None,
+            oracle: None,
+            redis: None,
         }
     }
 
@@ -1388,12 +1632,16 @@ mod tests {
                 name: "shop_dev".into(),
                 host: "127.0.0.1".into(),
                 port: 55432,
+                engine: Default::default(),
                 database: "shop_dev".into(),
                 user: "teiu".into(),
                 ssl: SslMode::Prefer,
                 environment: Environment::Development,
                 read_only: false,
                 ssh: None,
+                mongo: None,
+                oracle: None,
+                redis: None,
             };
             let id = store.save(profile).unwrap().id;
             let state = AppState::new(store, History::new(dir.clone()), dir.join("known_hosts"));
@@ -1571,7 +1819,7 @@ mod tests {
 #[cfg(test)]
 mod destination_tests {
     use super::*;
-    use crate::drivers::{Environment, SslMode};
+    use crate::drivers::{Environment, OracleOptions, RedisMode, RedisOptions, SslMode};
 
     fn tunneled() -> Profile {
         Profile {
@@ -1579,6 +1827,7 @@ mod destination_tests {
             name: "shop".into(),
             host: "db.internal".into(),
             port: 5432,
+            engine: Default::default(),
             database: "shop".into(),
             user: "app".into(),
             ssl: SslMode::Prefer,
@@ -1591,6 +1840,9 @@ mod destination_tests {
                 method: SshMethod::Key,
                 key_file: "~/.ssh/id_ed25519".into(),
             }),
+            mongo: None,
+            oracle: None,
+            redis: None,
         }
     }
 
@@ -1598,6 +1850,61 @@ mod destination_tests {
         let mut profile = tunneled();
         change(profile.ssh.as_mut().unwrap());
         profile
+    }
+
+    #[test]
+    fn keeps_the_password_of_a_redis_profile_saved_without_a_mode() {
+        // Arrange
+        let saved = tunneled();
+        let next = Profile {
+            redis: Some(Default::default()),
+            ..saved.clone()
+        };
+
+        // Act
+        let same = same_destination(&saved, &next);
+
+        // Assert
+        assert!(same);
+    }
+
+    #[test]
+    fn drops_the_password_when_the_redis_mode_changes() {
+        // Arrange
+        let saved = tunneled();
+        let next = Profile {
+            redis: Some(RedisOptions {
+                mode: RedisMode::Sentinel,
+                master: "mymaster".into(),
+            }),
+            ..saved.clone()
+        };
+
+        // Act
+        let same = same_destination(&saved, &next);
+
+        // Assert
+        assert!(!same);
+    }
+
+    #[test]
+    fn drops_the_password_when_the_tns_name_changes() {
+        // Arrange
+        let mut old = tunneled();
+        old.oracle = Some(OracleOptions {
+            connect_by: ConnectBy::Tns,
+            ..Default::default()
+        });
+        let next = Profile {
+            database: "elsewhere".into(),
+            ..old.clone()
+        };
+
+        // Act
+        let changes = secret_changes(Some(&old), &next, Secrets::default());
+
+        // Assert
+        assert_eq!(changes.password, Some(String::new()));
     }
 
     #[test]
@@ -1681,6 +1988,8 @@ mod destination_tests {
         // Arrange
         let next = Profile {
             ssh: None,
+            oracle: None,
+            redis: None,
             ..tunneled()
         };
 
@@ -1801,5 +2110,40 @@ mod destination_tests {
 
         // Assert
         assert_eq!(changes.passphrase, None);
+    }
+}
+
+#[cfg(test)]
+mod engine_tests {
+    use super::keeps_engine;
+    use crate::drivers::{Engine, Profile};
+
+    fn profile(engine: Engine) -> Profile {
+        let saved = r#"{"name":"shop","host":"localhost","port":5432,"database":"shop",
+            "user":"teiu","ssl":"off","environment":"development","readOnly":false}"#;
+        let mut profile: Profile = serde_json::from_str(saved).unwrap();
+        profile.engine = engine;
+        profile
+    }
+
+    #[test]
+    fn refuses_to_change_the_engine_of_a_saved_connection() {
+        // Arrange
+        let old = profile(Engine::Postgres);
+
+        // Act
+        let result = keeps_engine(Some(&old), &profile(Engine::Mysql));
+
+        // Assert
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn lets_a_new_connection_choose_its_engine() {
+        // Act
+        let result = keeps_engine(None, &profile(Engine::Mysql));
+
+        // Assert
+        assert!(result.is_ok());
     }
 }

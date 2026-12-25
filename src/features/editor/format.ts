@@ -1,21 +1,22 @@
 /**
- * Formats PostgreSQL without changing what it means: the result is compared, token by token,
- * with the original, and discarded when anything but layout and keyword case differs.
+ * Formats SQL without changing what it means: the result is compared, token by token, with
+ * the original, and discarded when anything but layout and keyword case differs.
  */
 import { isolateHistory } from "@codemirror/commands";
 import type { EditorState, TransactionSpec } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { formatDialect, postgresql } from "sql-formatter";
+import type { Engine } from "../../ipc";
 import { usePreferences } from "../settings/preferences";
-
-interface Token {
-  kind: "comment" | "string" | "word" | "other";
-  text: string;
-  from: number;
-  to: number;
-}
+import { cqlDialect } from "./cqlDialect";
+import { match, type Dialect, type Token } from "./dialect";
+import { mysqlDialect } from "./mysqlDialect";
+import { oracleDialect } from "./oracleDialect";
+import { tsqlDialect } from "./tsqlDialect";
 
 export interface FormatOptions {
+  /** PostgreSQL when absent. */
+  engine?: Engine;
   uppercase?: boolean;
   tabWidth?: number;
 }
@@ -34,11 +35,6 @@ const PATTERNS: [Token["kind"], RegExp][] = [
   ["other", /(?:0[xXoObB][\dA-Fa-f_]+|(?:\d[\d_]*(?:\.(?!\.)[\d_]*)?|\.\d[\d_]*)(?:[eE][+-]?\d+)?)(?![\w\u0080-\uffff])/y],
   ["other", /::|:=|\.\.|[()[\],;:]|\.(?!\d)/y],
 ];
-
-function match(pattern: RegExp, text: string, at: number): string | null {
-  pattern.lastIndex = at;
-  return pattern.exec(text)?.[0] ?? null;
-}
 
 /** Block comments nest in PostgreSQL. */
 function blockComment(text: string, at: number): string | null {
@@ -69,7 +65,6 @@ function operator(text: string, at: number): string | null {
   return found || null;
 }
 
-/** `complete` is false when something could not be read; `tokens` then stop before it. */
 function lex(text: string): { tokens: Token[]; complete: boolean } {
   const tokens: Token[] = [];
   let at = 0;
@@ -101,6 +96,15 @@ function lex(text: string): { tokens: Token[]; complete: boolean } {
   return { tokens, complete: true };
 }
 
+const postgresDialect: Dialect = {
+  sql: postgresql,
+  lex,
+  takesCase: (tokens, i) => tokens[i].kind !== "comment",
+};
+
+/** An engine without a dialect here is not formatted. */
+const dialects: Partial<Record<Engine, Dialect>> = { postgres: postgresDialect, mysql: mysqlDialect, sqlserver: tsqlDialect, oracle: oracleDialect, cassandra: cqlDialect };
+
 function comparable({ kind, text }: Token): string {
   // Unquoted names and keywords are case-insensitive, but only ASCII folds safely.
   if (kind === "word") return text.replace(/[A-Z]+/g, (upper) => upper.toLowerCase());
@@ -118,28 +122,55 @@ function continuations(text: string, tokens: Token[]): string {
     .join("");
 }
 
+const BLANK_EDGES = /^([ \t\n\r\f\v]*)([\s\S]*?)([ \t\n\r\f\v]*)$/;
+
 /** The formatted script, or `null` when it cannot be formatted safely. */
-export function formatSql(script: string, { uppercase = true, tabWidth = 2 }: FormatOptions = {}): string | null {
-  const before = lex(script);
-  if (!before.complete) return null;
+export function formatSql(script: string, options: FormatOptions = {}): string | null {
+  const dialect = dialects[options.engine ?? "postgres"];
+  if (!dialect) return null;
+  if (!dialect.split) return formatPart(script, dialect, options);
+  const whole = dialect.lex(script);
+  const parts = whole.complete ? dialect.split(script, whole.tokens) : null;
+  if (!parts) return null;
+  if (parts.length === 1) return formatPart(script, dialect, options);
+  // Batches are at the even places; the lines between them stay as written.
+  const formatted = parts.map((part, at) => {
+    const [, lead, body, trail] = BLANK_EDGES.exec(part)!;
+    if (at % 2 || !body) return part;
+    const result = formatPart(body, dialect, options);
+    return result === null ? null : lead + result + trail;
+  });
+  return formatted.includes(null) ? null : formatted.join("");
+}
+
+function formatPart(script: string, dialect: Dialect, { uppercase = true, tabWidth = 2 }: FormatOptions): string | null {
+  const before = dialect.lex(script);
+  if (!before.complete || dialect.accepts?.(script, before.tokens) === false) return null;
+  const shielded = dialect.shield ? dialect.shield(script, before.tokens) : { script, restore: (text: string) => text };
+  if (!shielded) return null;
   let formatted: string;
   try {
-    formatted = formatDialect(script, { dialect: postgresql, keywordCase: uppercase ? "upper" : "preserve", tabWidth });
+    formatted = shielded.restore(formatDialect(shielded.script, { dialect: dialect.sql, keywordCase: uppercase ? "upper" : "preserve", tabWidth }));
   } catch {
     return null;
   }
-  const after = lex(formatted);
+  const after = dialect.lex(formatted);
   const same =
     after.complete &&
     after.tokens.length === before.tokens.length &&
     before.tokens.every((t, i) => comparable(t) === comparable(after.tokens[i])) &&
-    continuations(script, before.tokens) === continuations(formatted, after.tokens);
+    continuations(script, before.tokens) === continuations(formatted, after.tokens) &&
+    dialect.keeps?.(formatted, after.tokens) !== false;
   if (!same) return null;
 
-  return after.tokens.reduceRight(
-    (result, t, i) => (t.kind === "comment" ? result.slice(0, t.from) + before.tokens[i].text + result.slice(t.to) : result),
-    formatted,
-  );
+  // From the end, so that the positions still to be used do not move.
+  return after.tokens.reduceRight((result, t, i) => {
+    if (!dialect.takesCase(before.tokens, i)) result = result.slice(0, t.from) + before.tokens[i].text + result.slice(t.to);
+    if (!dialect.spaceMatters?.(before.tokens, i)) return result;
+    const glued = before.tokens[i - 1].to === before.tokens[i].from;
+    if (glued === (after.tokens[i - 1].to === t.from)) return result;
+    return result.slice(0, after.tokens[i - 1].to) + (glued ? "" : " ") + result.slice(t.from);
+  }, formatted);
 }
 
 /** One undoable edit of the selection, or of the whole script; `null` when nothing changes. */
@@ -148,11 +179,13 @@ export function formatChange(state: EditorState, options?: FormatOptions): Trans
   const selection = state.selection.main;
   const [from, to] = selection.empty ? [0, doc.length] : [selection.from, selection.to];
   // A selection that starts or ends inside a string or a comment is not SQL on its own.
-  const { tokens, complete } = lex(doc);
+  const dialect = dialects[options?.engine ?? "postgres"];
+  if (!dialect) return null;
+  const { tokens, complete } = dialect.lex(doc);
   const readUpTo = complete ? doc.length : (tokens[tokens.length - 1]?.to ?? 0);
   if (to > readUpTo || tokens.some((t) => [from, to].some((edge) => t.from < edge && edge < t.to))) return null;
 
-  const [, lead, body, trail] = /^([ \t\n\r\f\v]*)([\s\S]*?)([ \t\n\r\f\v]*)$/.exec(doc.slice(from, to))!;
+  const [, lead, body, trail] = BLANK_EDGES.exec(doc.slice(from, to))!;
   const formatted = formatSql(body, options);
   if (formatted === null || formatted === body) return null;
   const insert = lead + formatted + trail;
@@ -166,9 +199,9 @@ export function formatChange(state: EditorState, options?: FormatOptions): Trans
 }
 
 /** Formats as chosen in Settings. */
-export function formatEditor(view: Pick<EditorView, "state" | "dispatch">): void {
+export function formatEditor(view: Pick<EditorView, "state" | "dispatch">, engine?: Engine): void {
   const { uppercaseKeywords, tabWidth } = usePreferences.getState().values;
-  const change = formatChange(view.state, { uppercase: uppercaseKeywords, tabWidth });
+  const change = formatChange(view.state, { engine, uppercase: uppercaseKeywords, tabWidth });
   if (change) view.dispatch(change);
 }
 

@@ -27,6 +27,11 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [ ] The import file dialog, file drop, and cancelling from the native window
 - [ ] Backup and restore in the native window: folder and file dialogs, and finding the client
   tools when the app is opened from the Finder
+- [ ] MySQL backup and restore with client tools installed on the computer (macOS, Windows,
+  Linux): the tests use those of the sample database's container
+- [ ] MySQL backup with `Verify identity` against a certificate the system trusts
+- [ ] SQL Server backup and restore against SQL Server 2022 and on Windows (the tests use Azure
+  SQL Edge), with a login that is not `sysadmin`, and in the native window
 - [ ] A scheduled backup firing in the native window, with the password read from the system
   store while the app is in the background
 - [ ] Native window on macOS, including the position of the window buttons
@@ -70,10 +75,42 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 
 ## Phase 3 — More engines
 
-- [ ] MySQL
-- [ ] SQL Server (check the state of the Rust drivers first)
-- [ ] Oracle (check the state of the Rust drivers first)
-- [ ] MongoDB, Redis, Cassandra
+- [x] Engine in the profile, one place that chooses the driver, per-engine form and dialect (#25)
+- [x] MySQL: connection, object browser, editor, safety (#26)
+- [x] MySQL: query planner (#121)
+- [x] MySQL: profiler (#122)
+- [x] MySQL: ER diagram (#117)
+- [x] MySQL: table editor (#116)
+- [x] MySQL: table structure and Add column (#115)
+- [x] MySQL: SQL inserts in export (#118)
+- [x] MySQL: import (#119)
+- [x] MySQL: backup and restore (#123)
+- [x] MySQL: formatter (#120)
+- [x] SQL Server: connection, object browser, editor, history, CSV and JSON export, safety (#27)
+- [x] SQL Server: table editor and table structure (#27)
+- [x] SQL Server: ER diagram, SQL inserts in export and formatter (#27)
+- [x] SQL Server: import of CSV, JSON and SQL files (#27)
+- [x] SQL Server: backup and restore (#150)
+- [x] SQL Server: query planner and profiler (#27)
+- [ ] SQL Server: Windows and Microsoft Entra ID authentication (#27)
+- [x] Oracle: connection, object browser, editor, history, CSV and JSON export, safety (#28)
+- [x] Oracle: table editor, table structure, ER diagram, SQL inserts and formatter (#151)
+- [x] Oracle: import of CSV, JSON and SQL files, query planner and profiler (#152)
+- [x] Oracle: backup and restore left disabled, since Data Pump and RMAN run on the server (#152)
+- [ ] Oracle: wallet password, cancel over TLS, `DBMS_OUTPUT`; test against 19c and a TLS server (#28)
+- [x] MongoDB: connection, object browser, documents screen, safety (#29)
+- [x] MongoDB: sort and projection, history, saved queries, import and export, structure and
+  indexes, query planner, profiler, backup and restore (#153)
+- [ ] MongoDB: private certificate authorities (#29)
+- [ ] MongoDB: try the screens in the native window, and backup through an SSH tunnel (#153)
+- [x] Redis: standalone connection, TLS, SSH tunnel, key tree, keys screen and safety (#30)
+- [x] Redis: Sentinel and Cluster modes (#30, #155)
+- [x] Redis: console with history and saved commands, slow log, export and import of keys (#155)
+- [ ] Redis: follow a failover or an `ASK` redirection, export streams, try TLS against real servers
+- [x] Cassandra: connection, tree, CQL editor with the table's keys, safety (#31)
+- [x] Cassandra: table editor, structure, diagram, import, CQL inserts, formatter and query
+  tracing (#154); no profiler or backup, which the server cannot support faithfully
+- [ ] Cassandra: try TLS against a real server, and the screens in the native window (#31)
 
 ## Phase 4 — AI access
 

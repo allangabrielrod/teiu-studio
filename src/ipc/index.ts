@@ -17,9 +17,13 @@ export interface Ssh {
   keyFile: string;
 }
 
+export type Engine = "postgres" | "mysql" | "sqlserver" | "oracle" | "mongodb" | "redis" | "cassandra";
+
 export interface Profile {
   id: string;
   name: string;
+  /** Absent means PostgreSQL. */
+  engine?: Engine;
   host: string;
   port: number;
   database: string;
@@ -28,6 +32,80 @@ export interface Profile {
   environment: Environment;
   readOnly: boolean;
   ssh?: Ssh | null;
+  /** Only Oracle connections have it; `database` then holds the service name, SID or TNS name. */
+  oracle?: OracleOptions | null;
+  mongo?: Mongo | null;
+  redis?: RedisOptions | null;
+}
+
+/** What only a Redis connection has. */
+export interface RedisOptions {
+  mode: "standalone" | "sentinel" | "cluster";
+  /** The name Sentinel knows the master by. */
+  master: string;
+}
+
+/** What only a MongoDB connection has. */
+export interface Mongo {
+  /** Empty to connect to the one host alone. */
+  replicaSet: string;
+  /** The stored secret is a whole connection string, used instead of the other fields. */
+  connectionString: boolean;
+}
+
+export interface CollectionRef {
+  database: string;
+  name: string;
+}
+
+/** Each part is extended JSON; an empty one is left out. */
+export interface FindQuery {
+  filter: string;
+  sort: string;
+  projection: string;
+}
+
+export interface CollectionField {
+  /** Dot notation, as a filter names it. */
+  path: string;
+  types: string[];
+  /** Sampled documents that have it. */
+  count: number;
+}
+
+export interface CollectionIndex {
+  name: string;
+  /** Extended JSON. */
+  keys: string;
+  unique: boolean;
+  /** The other options as extended JSON; empty without any. */
+  options: string;
+}
+
+export interface CollectionStructure {
+  sampled: number;
+  fields: CollectionField[];
+  indexes: CollectionIndex[];
+}
+
+export interface ShownDocument {
+  /** MongoDB's extended JSON; cut short, and not parsable, when too long. */
+  text: string;
+  /** Whether the text gives back exactly the stored document. */
+  editable: boolean;
+}
+
+export interface DocumentPage {
+  documents: ShownDocument[];
+  /** Documents that match the filter; `null` when counting took too long. */
+  total: number | null;
+}
+
+export interface OracleOptions {
+  connectBy: "service" | "sid" | "tns";
+  role: "default" | "sysdba" | "sysoper";
+  /** Folder of a wallet (`ewallet.pem`) and of `tnsnames.ora`. */
+  wallet: string;
 }
 
 export type ErrorKind = "sql" | "cancelled" | "readOnly" | "connection" | "ssh" | "busy" | "other";
@@ -48,6 +126,8 @@ export interface DbError {
   detail: string | null;
   /** As `args`, for a `detail` the app wrote; absent for the server's own. */
   detailArgs?: string[];
+  /** A failed import left some of its changes in the database. */
+  partial?: boolean;
   hint: string | null;
   line: number | null;
   hostKey?: HostKey | null;
@@ -57,6 +137,8 @@ export type Cell = string | null;
 
 export type QueryEvent =
   | { type: "columns"; names: string[] }
+  | { type: "columnTypes"; types: string[] }
+  | { type: "binaryColumns"; columns: number[] }
   | { type: "rows"; rows: Cell[][] }
   | { type: "statementEnd"; affected: number; truncated: boolean; clipped: boolean };
 
@@ -70,8 +152,9 @@ export interface ExportOptions {
 }
 
 export type ExportSource =
-  | { kind: "results"; name: string; columns: string[]; rows: Cell[][] }
-  | { kind: "table"; schema: string; table: string };
+  | { kind: "results"; name: string; columns: string[]; rows: Cell[][]; binary: number[]; types: string[] }
+  | { kind: "table"; schema: string; table: string }
+  | { kind: "documents"; collection: CollectionRef; query: FindQuery };
 
 export interface Exported {
   path: string;
@@ -93,10 +176,10 @@ export interface ImportTarget {
 
 export type ImportOutcome =
   | { status: "done"; rows: number; statements: number }
-  | { status: "needsConfirmation"; risks: Risk[]; more: number; sql: string };
+  | { status: "needsConfirmation"; risks: Risk[]; more: number; sql: string; irreversible: boolean };
 
 export interface Risk {
-  kind: "deleteAll" | "updateAll" | "drop" | "truncate" | "mergeDelete" | "rewrite" | "unknown";
+  kind: "delete" | "deleteAll" | "updateAll" | "drop" | "truncate" | "mergeDelete" | "rewrite" | "overwrite" | "replace" | "unknown";
   object: string | null;
   rows: number | null;
 }
@@ -120,6 +203,10 @@ export interface StatementStats {
 export type StatsSnapshot =
   | { status: "notInstalled" }
   | { status: "notLoaded" }
+  | { status: "performanceSchemaOff" }
+  | { status: "digestsOff" }
+  | { status: "noPrivilege" }
+  | { status: "profilerOff" }
   | {
       status: "ready";
       statements: StatementStats[];
@@ -150,6 +237,12 @@ export interface TableColumns {
   /** A view or materialized view, not a table. */
   view: boolean;
   columns: { name: string; dataType: string }[];
+}
+
+/** The primary key of the table a CQL script reads. */
+export interface TableKeys {
+  partition: string[];
+  clustering: { name: string; descending: boolean }[];
 }
 
 export interface HistoryEntry {
@@ -271,6 +364,70 @@ export interface SchemaDiagram {
   relations: DiagramRelation[];
 }
 
+export interface KeyInfo {
+  /** Valid UTF-8 as it is, a backslash written twice and other bytes as `\\xNN`. */
+  key: string;
+  kind: string;
+}
+
+export interface KeyPage {
+  keys: KeyInfo[];
+  /** Where to go on from; `null` when every key was looked at. */
+  cursor: string | null;
+}
+
+export type KeyValue =
+  | { type: "string"; value: string }
+  | { type: "hash"; fields: [string, string][] }
+  | { type: "list"; items: string[] }
+  | { type: "set"; members: string[] }
+  /** Members with their scores, the highest first. */
+  | { type: "zset"; members: [string, string][] }
+  | { type: "other" };
+
+export interface KeyDetails {
+  key: string;
+  kind: string;
+  /** Seconds left; `null` when the key does not expire. */
+  ttl: number | null;
+  value: KeyValue;
+  /** Only the start of the value was read. */
+  truncated: boolean;
+  /** Some of it is not text, and is shown escaped. */
+  binary: boolean;
+}
+
+export type SaveKeyOutcome = { status: "done" } | { status: "needsConfirmation"; removed: number };
+
+export interface SlowCommand {
+  /** Seconds since the Unix epoch. */
+  at: number;
+  micros: number;
+  command: string;
+  client: string;
+  /** The node that ran it, in a cluster. */
+  node: string | null;
+}
+
+export interface SlowLog {
+  /** Commands slower than this are logged; `null` when the server does not say. */
+  thresholdMicros: number | null;
+  /** The slowest first. */
+  commands: SlowCommand[];
+}
+
+export interface ExportedKeys {
+  path: string;
+  keys: number;
+  /** Keys left out, since their type is not exported. */
+  skipped: number;
+}
+
+export type KeyImportOutcome =
+  | { status: "done"; keys: number }
+  /** Keys of the file exist already, and nothing was written. `names` are the first. */
+  | { status: "needsConfirmation"; existing: number; names: string[] };
+
 export type BackupContents = "full" | "schema" | "data";
 
 export interface Backup {
@@ -319,7 +476,8 @@ export interface RestoreFile {
   encrypted: boolean;
 }
 
-export type RestoreSource = { kind: "backup"; id: string } | { kind: "file"; token: string };
+/** `server` is a path on the disk of a SQL Server, which only that server reads. */
+export type RestoreSource = { kind: "backup"; id: string } | { kind: "file"; token: string } | { kind: "server"; path: string };
 
 export type RestoreTarget =
   | { kind: "new"; database: string }
@@ -349,7 +507,32 @@ export const api = {
   /** Closes only if no work would be lost. Resolves with whether it closed. */
   disconnectIfIdle: (id: string) => invoke<boolean>("disconnect_if_idle", { id }),
   treeChildren: (id: string, node: NodeRef) => invoke<TreeNode[]>("tree_children", { id, node }),
+  /** `record` puts the find in the history. */
+  findDocuments: (id: string, collection: CollectionRef, query: FindQuery, skip: number, limit: number, timeout: number | null, record: boolean) =>
+    invoke<DocumentPage>("find_documents", { id, collection, query, skip, limit, timeout, record }),
+  /** Runs the find under `explain`, which writes nothing. */
+  explainDocuments: (id: string, collection: CollectionRef, query: FindQuery, timeout: number | null) =>
+    invoke<unknown>("explain_documents", { id, collection, query, timeout }),
+  collectionStructure: (id: string, collection: CollectionRef, timeout: number | null) =>
+    invoke<CollectionStructure>("collection_structure", { id, collection, timeout }),
+  createIndex: (id: string, collection: CollectionRef, keys: string, unique: boolean) =>
+    invoke<void>("create_index", { id, collection, keys, unique }),
+  dropIndex: (id: string, collection: CollectionRef, name: string, confirmed: boolean) =>
+    invoke<void>("drop_index", { id, collection, name, confirmed }),
+  documentStatistics: (id: string, database: string) => invoke<StatsSnapshot>("document_statistics", { id, database }),
+  profilingLevel: (id: string, database: string) => invoke<number>("profiling_level", { id, database }),
+  setProfilingLevel: (id: string, database: string, level: number, confirmed: boolean) =>
+    invoke<void>("set_profiling_level", { id, database, level, confirmed }),
+  insertDocument: (id: string, collection: CollectionRef, text: string) =>
+    invoke<void>("insert_document", { id, collection, text }),
+  /** `original` is the text as found: the write is refused if the document changed since. */
+  replaceDocument: (id: string, collection: CollectionRef, original: string, text: string) =>
+    invoke<void>("replace_document", { id, collection, original, text }),
+  deleteDocument: (id: string, collection: CollectionRef, original: string, confirmed: boolean) =>
+    invoke<void>("delete_document", { id, collection, original, confirmed }),
   completion: (id: string) => invoke<TableColumns[]>("completion", { id }),
+  /** `null` when the script names no table, or the engine has no such keys. */
+  tableKeys: (id: string, sql: string) => invoke<TableKeys | null>("table_keys", { id, sql }),
   /** `timeout` is in seconds; `null` leaves the server's own. */
   runQuery(id: string, sql: string, limit: number, confirmed: boolean, timeout: number | null, onEvent: (e: QueryEvent) => void) {
     const events = new Channel<QueryEvent>();
@@ -384,6 +567,24 @@ export const api = {
   profileSnapshot: (id: string) => invoke<StatsSnapshot>("profile_snapshot", { id }),
   cancelQuery: (id: string) => invoke<void>("cancel_query", { id }),
   setWritable: (id: string, writable: boolean) => invoke<void>("set_writable", { id, writable }),
+  scanKeys: (id: string, pattern: string, cursor: string | null) => invoke<KeyPage>("scan_keys", { id, pattern, cursor }),
+  readKey: (id: string, key: string) => invoke<KeyDetails>("read_key", { id, key }),
+  /** `null` removes the expiry. */
+  setKeyExpiry: (id: string, key: string, seconds: number | null) => invoke<void>("set_key_expiry", { id, key, seconds }),
+  /** Refused when the key no longer holds `old`. */
+  saveKey: (id: string, key: string, old: KeyValue, value: KeyValue, confirmed: boolean) =>
+    invoke<SaveKeyOutcome>("save_key", { id, key, old, new: value, confirmed }),
+  deleteKey: (id: string, key: string, confirmed: boolean) => invoke<void>("delete_key", { id, key, confirmed }),
+  slowLog: (id: string) => invoke<SlowLog>("slow_log", { id }),
+  /** Resolves with `null` when the save dialog is dismissed. `cancelExport` stops it. */
+  exportKeys(id: string, pattern: string, onStart: () => void) {
+    const started = new Channel<boolean>();
+    started.onmessage = onStart;
+    return invoke<ExportedKeys | null>("export_keys", { id, pattern, started });
+  },
+  /** Replaces existing keys only once confirmed. `cancelImport` stops it. */
+  importKeys: (id: string, token: string, confirmed: boolean) =>
+    invoke<KeyImportOutcome>("import_keys", { id, token, confirmed }),
   /** Newest first. */
   listHistory: () => invoke<HistoryEntry[]>("list_history"),
   clearHistory: () => invoke<void>("clear_history"),

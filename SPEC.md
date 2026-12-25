@@ -35,7 +35,8 @@ A desktop tool to connect, query and manage SQL and NoSQL databases.
 - **Tagline:** connect · query · manage.
 - **Voice:** short and plain. Buttons name the action: "Run", "Save and connect".
 - **Databases:** PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Redis and Cassandra.
-  Only PostgreSQL exists today.
+  PostgreSQL exists today, and [MySQL](#mysql), [SQL Server](#sql-server), [Oracle](#oracle),
+  [MongoDB](#mongodb), [Redis](#keys-redis) and [Cassandra](#cassandra) in part.
 - **Account:** none. Everything stays on the user's computer.
 
 ## Platforms and window
@@ -159,7 +160,8 @@ or reads a password.
 
 ### New and edit connection
 
-**Partial**: PostgreSQL only.
+**Partial**: PostgreSQL, MySQL, SQL Server, Oracle, [MongoDB](#mongodb), Redis and
+Cassandra.
 
 The SSH tunnel signs in with a private key (typed or picked with **Choose a key file**), with
 the keys in `ssh-agent`, or with a password; the design has none of these choices. The key's
@@ -181,7 +183,8 @@ port of 127.0.0.1 that leads through it, open only while the tool runs. Meanwhil
 and programs of the computer can connect to that port and reach the database server as the SSH
 server would, so the server's own authentication is what stops them: a server that trusts the
 SSH server without a password is exposed for that long. The SSL mode and the host name the
-certificate must name are those of the connection.
+certificate must name are those of the connection. MySQL's tools cannot do that for
+**Verify identity**, so it is refused for backup and restore through a tunnel.
 
 Every engine has a name, an environment (**Development**, Staging or Production), a
 read-only option and an SSH tunnel (host, port 22, user, and a private key file, `ssh-agent` or a password). Passwords go to
@@ -191,19 +194,46 @@ the system password store.
 |---|---|---|---|
 | PostgreSQL | 5432 | host, database (`postgres`), user, password | SSL: Prefer, Off, Require, Verify full |
 | MySQL | 3306 | host, database, user, password | SSL: Prefer, Off, Require, Verify identity |
-| SQL Server | 1433 | server, database, user, password | designed in `Connect.dc.html` |
+| SQL Server | 1433 | server, instance name, database (`master`), user, password | Authentication: SQL Server (Windows and Microsoft Entra ID are planned). Encryption: Mandatory, Optional, Strict; Trust server certificate |
 | Oracle | 1521 | host, service name or SID (`ORCL`), wallet folder, user, password | Connect by: Service name, SID, TNS. Role: Default, SYSDBA, SYSOPER |
 | MongoDB | 27017 | connection string (optional), host, auth database (`admin`), replica set, user, password | TLS: Off, On |
-| Redis | 6379 | host, database number (`0`), user (optional), password | Mode: Standalone, Sentinel, Cluster. TLS: Off, On |
+| Redis | 6379 | host, database number (`0`), user (optional), password, Sentinel master name (`mymaster`) | Mode: Standalone, Sentinel, Cluster. TLS: Off, On |
 | Cassandra | 9042 | contact points, local datacenter (`datacenter1`), keyspace, user, password | TLS: Off, On |
 
 Actions: **Test connection** (success, or the address that did not answer and what to check),
 **Save and connect**, **Cancel**.
 
+The SSL modes mean the same for PostgreSQL and MySQL: Prefer and Require encrypt without
+checking the certificate, Prefer also connects without encryption when the server offers none,
+and Verify full or Verify identity checks the certificate and the host name against the
+system's trusted authorities. Through an SSH tunnel, a MySQL connection goes through a port of
+127.0.0.1 that accepts that one connection and then closes.
+
+For Redis, **TLS** On encrypts and checks the certificate and the host name against the
+system's trusted authorities; there is no way to skip the check or to name an authority of your
+own. The user is optional (an ACL user), and so is the password. See [Keys](#keys-redis) for
+**Sentinel** and **Cluster**.
+
 Editing keeps the engine fixed. An empty password keeps the stored one. A stored password is
 only reused for the host, port, user and SSH tunnel (host, port, user, way of signing in) it
 was saved for. An SSH password is only reused for the SSH host, port and user it was saved
 for.
+
+For Oracle, **Connect by** says what the field below it holds: a service name, a SID, or a
+TNS name, which may also be a whole connect descriptor. A TNS name is looked up in the
+`tnsnames.ora` of the wallet folder, or else of `TNS_ADMIN`, and gives the host, port and
+protocol, so those fields are hidden. SSL **On** (`tcps`) always checks the server's
+certificate and host name, against the public certificate authorities and the certificates of
+the wallet's `ewallet.pem`. A wallet whose private key is encrypted (mutual TLS with a wallet
+password) is not supported yet. Over TLS a query cannot be cancelled and an SSH tunnel cannot
+be used, and the same holds for a TNS name with more than one address. The default role signs
+in normally; `SYS` needs **SYSDBA** or **SYSOPER**.
+
+For SQL Server, Optional encrypts the sign-in and, unless the server requires more, nothing
+else, without checking the certificate. Mandatory encrypts and checks the certificate unless
+**Trust server certificate** is on. Strict (TDS 8.0, SQL Server 2022) always checks it. With
+an instance name, the server's SQL Browser gives the port and the Port field is not used; a
+named instance cannot be reached through an SSH tunnel.
 
 ### Connection menu
 
@@ -252,6 +282,25 @@ Other engines show their own objects: stored procedures (MySQL, SQL Server), col
 views, indexes and users (MongoDB), databases with key prefixes (Redis), and keyspaces with
 tables, materialized views, user types, functions and roles (Cassandra).
 
+**Cassandra (Done):** see [Cassandra](#cassandra).
+
+**MySQL (Done):** its databases are the schemas.
+
+```
+connection
+├── Databases
+│   └── database
+│       ├── Tables → table → Columns, Constraints, Indexes, Triggers
+│       ├── Views
+│       ├── Stored procedures
+│       ├── Functions
+│       └── Events
+└── Users
+```
+
+The server's own databases are left out, and Users lists the accounts the user may see. A table
+opens in the table editor.
+
 **Database selector (Done, not in the design):** the top bar picks which database of the
 server the editor runs on. Switching opens a new session, clears the results and returns
 production to read-only. If the database cannot be opened, the current one stays.
@@ -271,7 +320,16 @@ Screens `Main`, `Autocomplete`, `Running`, `QueryError`, `NoRows`, `Search`.
 - Toolbar: **Format** and **Run**. `⌘/Ctrl Enter` runs the selection, or the whole editor.
 - **Format** (`⌘/Ctrl Shift F`) formats the selection, or the whole editor, as one undoable
   edit, with the keyword case and tab width chosen in Settings. A script that cannot be
-  formatted without changing its meaning stays unchanged.
+  formatted without changing its meaning stays unchanged. MySQL is read with its default
+  `sql_mode` (a backslash escapes inside quotes). On MySQL only words reserved before version
+  8.0 change case, plus `end` closing a `CASE` and `offset` after a `LIMIT`, since other words
+  may be case-sensitive table names. A script with `DELIMITER` or a name that starts with a
+  digit stays unchanged. On Oracle only reserved words change case, lines with only `/` stay as
+  written, and a script with PL/SQL, a SQL*Plus command, a `&` variable or anything the layout
+  would split, such as `1.5d`, stays unchanged. On SQL Server only the reserved keywords change case, each batch is
+  formatted on its own and the `GO` lines stay as written. A script with a `sqlcmd` command or
+  variable, a money literal, a line that starts
+  with `go` without being a separator or a blank that is not ASCII stays unchanged.
 - Suggestions show name and type: the data type for a column, and otherwise Table, View, Schema
   or Keyword. Arrows choose, Enter or Tab inserts, Esc closes, `Ctrl Space` reopens.
 - The divider between editor and results can be dragged or moved with the arrow keys, and
@@ -305,6 +363,182 @@ The History tab lists what was run on the current connection, as in [History](#h
 The design says "Nothing was changed" after a cancel. That is only true for a single
 statement outside a transaction: earlier statements of a script may already be committed.
 
+## MySQL
+
+**Partial**, not yet tried in the native window.
+
+Works: connecting (SSL modes and SSH tunnel), the object browser, the editor with highlighting
+and completion (names quoted with backquotes), Run with the row limit, cancel, query timeout
+and errors with a line, history, saved queries, command search, **Format**, the query planner, the profiler, backup and restore, the
+[table editor and structure](#table-editor-and-structure-table-structure), the
+[ER diagram](#er-diagram-diagram), [import](#import-and-export-transfer), export of results and tables as CSV, JSON or
+[SQL inserts](#import-and-export-transfer), and the confirmation and read-only rules of
+[Safety](#safety).
+
+The planner measures only statements that read; a write gets the estimated plan and is never
+run, and it needs MySQL 8.3 or later. The profiler reads `performance_schema` statement
+digests. Backup and restore use `mysqldump` and `mysql`, installed on the computer. Replacing
+a database is not atomic: a failed restore can leave it partly restored.
+
+The structure needs MySQL 8.0.13 or later. **Add column** writes the type's name from a fixed
+list (with its sizes, `unsigned`, `zerofill` or the values of an `enum` or `set`, without
+backslashes), the default as a quoted value (between parentheses for text, blob and JSON
+columns) and `NULL` or `NOT NULL`. It runs on a connection of its own, so it does not join a
+transaction of the editor, and gives up after 10 seconds if the table is locked. As MySQL does,
+a `NOT NULL` column without a default fills the existing rows with an empty value.
+
+A script is split into statements by the app, so `DELIMITER` works as in the `mysql` client,
+and sent one statement at a time. As in that client, a script is not one transaction: the
+statements before a failing one stay done. Only a syntax error says its line inside a
+statement; other errors give the line where the statement starts. The app turns the
+`NO_BACKSLASH_ESCAPES` SQL mode off, and while read-only also `ANSI_QUOTES`. Binary values are
+shown in hexadecimal. `LOAD DATA LOCAL` is refused. The query timeout applies to each
+statement, and is enforced by asking the server to stop it.
+
+## SQL Server
+
+**Partial.** Connections with SQL Server authentication, the object browser, the editor,
+history, saved queries, export (CSV, JSON and SQL inserts),
+[table editor and structure](#table-editor-and-structure-table-structure), the ER diagram, the
+formatter, safety, [import](#import-and-export-transfer), the
+[query planner](#query-planner-plan), the [profiler](#profiler-profiler) and
+[backup and restore](#sql-server-1) are done.
+
+The tree shows the server's databases (system ones only when connected to) and logins; a
+database has its schemas and users; a schema has tables, views, stored procedures, functions,
+sequences, synonyms and types; a table has columns, constraints, indexes and triggers.
+
+The editor uses T-SQL highlighting and suggests the columns of the connection's database, with
+`dbo` as the default schema. A script runs one batch at a time, split at lines with `GO`
+(`GO 5` repeats the batch); `GO` inside a string or comment does not split. Every result set
+runs, and the grid shows the last one. It stops at the first batch with an error, whose line is
+counted from the start of the script. As in the server, statements after a failed one of the
+same batch may still run. Cancel and the query timeout stop the running batch.
+
+## Oracle
+
+**Partial.** Connections by service name, SID or TNS name, with a role and an SSH tunnel, the
+object browser, the editor, history, saved queries, export (CSV, JSON and SQL inserts),
+[table editor and structure](#table-editor-and-structure-table-structure), the
+[ER diagram](#er-diagram-diagram), the formatter, [import](#import-and-export-transfer),
+the [planner](#query-planner-plan), the [profiler](#profiler-profiler) and safety are done.
+[Backup and restore](#oracle-1) are not offered. It needs no Oracle client
+libraries. The driver, Oracle's own `oracledb`, is a beta. Tested against Oracle Database 23ai
+Free; the driver supports 12 and later, which has not been tried.
+
+The tree shows schemas and users. A schema has tables, views, materialized views, stored
+procedures, functions, packages, sequences, synonyms, types and triggers; a table has columns,
+constraints, indexes and triggers. There is one database to a connection, so the database
+selector only names it.
+
+The editor uses PL/SQL highlighting and suggests the columns of the schemas that are not
+Oracle's own, with the user's schema as the default. A script runs one statement at a time,
+split at `;` and at lines with only `/`. PL/SQL (blocks, and `CREATE` of a function,
+procedure, package, trigger or type) ends only at such a line or at the end of the script. It
+stops at the first statement that fails, with its line; an object that is created with
+compilation errors is reported as an error. `DBMS_OUTPUT` and bind variables are not supported,
+nor are SQL*Plus commands.
+
+As in Oracle's own tools, nothing is committed on its own: changes stay in the editor's
+transaction until `COMMIT` or `ROLLBACK`, and are lost when the connection closes. A
+connection with an open transaction is not closed for being idle. A query stops at the row
+limit without reading the rest. Cancel and the query timeout interrupt the running statement.
+Dates and timestamps are shown as `YYYY-MM-DD HH:MM:SS`, and types that cannot be shown, such
+as objects and nested cursors, by their type name. A time zone is not shown as written.
+
+## Cassandra
+
+**Partial**: not tried in the native window, and TLS has not been tried against a server.
+Profiler and backup are not available.
+
+**Connections.** Contact points are separated by commas and share the port. The keyspace and
+the user may be left empty. Requests use consistency `LOCAL_ONE`, and only nodes of the local
+datacenter; an empty datacenter means any. TLS **On** checks the certificate against the
+system's trusted authorities; it must name the address of its node or a contact point. There
+is no option to skip the check. The driver reaches every node at the address the cluster
+tells, so those must be reachable from this computer.
+
+Through an SSH tunnel only the first contact point is used: it coordinates every request, so
+the other nodes are not contacted directly and nothing fails over to them. The tunnel ends
+in a port of 127.0.0.1 that stays open while connected, so other programs of this computer can
+reach the server through it, and only the server's authentication stops them. TLS then
+accepts only a certificate that names a contact point.
+
+**Tree.** Keyspaces (the server's own are left out, unless connected to) with tables (columns,
+key columns first, and indexes), materialized views, user types and functions; and roles,
+listed with `LIST ROLES`. The database selector picks the keyspace.
+
+**CQL editor.** The SQL workspace with CQL highlighting and completion. Under the editor,
+the partition and clustering keys of the first table the script names (the design has a
+one-line field). A script runs one statement at a time, a batch as one, and stops at the
+first that fails; what ran before stays done. Cassandra does not say how many rows a write
+changed. **Cancel** and the query timeout stop waiting only: the server may still apply the
+statement. History, saved queries and command search work.
+
+**Format.** As in the editor of the other engines, keeping names, strings, UUIDs, durations and
+collection types as written. What it cannot read is left as it is.
+
+**Query planner.** Cassandra has no query plan, so **Run and trace** runs the statement with
+tracing and lists the events of the trace, each with the time since the one before on the same
+node, those of other nodes than the coordinator indented. Only one `SELECT` is traced, since a
+trace runs the statement and a write cannot be rolled back; read-only connections can trace.
+The first 1,000 rows are read. No index is suggested.
+
+**Table data.** The table editor, opened from the tree. The filter is a CQL condition. The app
+never adds `ALLOW FILTERING`: the server's refusal is shown, and it can be typed at the end of
+the filter, knowing it reads the whole table. Rows come in the cluster's order. At most 1,000.
+
+- Every table has a primary key. Its values cannot be changed for a row that exists: delete the
+  row and add another. Static columns and counters are read-only, and a counter table cannot be
+  edited at all. A row that holds only static values cannot be changed here.
+- There is no transaction, and the review shows the statements without `BEGIN` or `COMMIT`.
+  Each is a lightweight transaction of its own, run in order: a new row is added with
+  `IF NOT EXISTS`, so it never replaces one, and an update or delete applies only `IF` the
+  regular columns it compares still hold what was loaded.
+- When one fails, those before it stay applied. The screen says how many, keeps the others
+  pending and loads the rows again. A timeout may leave the failed one applied too, and the
+  message says so.
+- A changed value is written without a time-to-live, so it no longer expires with its row.
+  Setting a value to `NULL` and deleting a row leave tombstones. In a new row, a `NULL` is left
+  out.
+- A row whose compared values were all `NULL` is first read, and then updated: a row deleted
+  between the two would be created again.
+- Values other than text, dates, times and addresses are typed as CQL writes them, such as
+  `{'a', 'b'}`, and anything that is not one CQL literal is refused.
+
+**Structure.** Columns with their type and whether they are of the partition or clustering key,
+and indexes with their column. **Add column** takes a name and one CQL type only: Cassandra has
+no default and no `NOT NULL`.
+
+**Diagram.** The tables of the keyspace picked in the top bar, without materialized views.
+Cassandra has no foreign keys, so there are no lines. `↑` and `↓` give the order of a
+clustering column.
+
+**Import.** CSV, JSON, or a CQL file (`.cql` or `.sql`). Each write is separate: a failure or
+**Cancel** keeps what ran before, and the message says how many.
+
+- CSV and JSON rows are inserted with `IF NOT EXISTS`, so a row whose key exists stops the
+  import instead of being replaced. Every value is checked before the first row is written.
+  An empty CSV field leaves the column out. Collections and user types are written as CQL
+  writes them, not as nested JSON.
+- A script's statements that write are confirmed first, since none can be undone. They run as
+  written, so an `INSERT` or `UPDATE` replaces values. `USE` is refused: name the keyspace in
+  each statement.
+- Counter tables are not imported into. Read-only connections cannot import.
+
+**Export.** CSV and JSON of results and tables, and **CQL inserts** of a whole table (not of a
+result, whose types are gone). Each `INSERT` names the columns that hold a value, so that
+replaying it leaves no tombstone, and writes every value as a literal that the server reads back
+unchanged. Replaying over existing rows replaces their values and keeps those the file leaves
+out. Counter tables and materialized views are refused.
+
+**Backup** is not offered, because it could not be faithful: CQL inserts lose the time-to-live
+and write time of every value, cannot restore counters, and reading a table is not a snapshot.
+Use `nodetool snapshot` on the servers.
+
+**Profiler** is not offered: the server keeps no statistics per statement. Its virtual tables
+show queries while they run and latencies per table, and slow queries go to a log file.
+
 ## Safety
 
 **Done.** A change to this section needs tests.
@@ -316,21 +550,102 @@ stop for confirmation. A script that cannot be parsed but names one of these com
 stops. The dialog names the statement, the database and, when the server has an estimate,
 the number of rows. In production the user types the connection name to continue.
 
-A `MERGE` that deletes, and a column type change with `USING`, are confirmed too.
+A `MERGE` that deletes, and a column type change with `USING`, are confirmed too, as is
+MySQL's `REPLACE`, which deletes the rows it collides with. A MySQL script is checked one
+statement at a time, split as it will run. A statement the parser cannot read, such as an
+`UPDATE` of a list of tables or one with an executable comment, asks when it may destroy data.
 
-The check reads the script's text: it does not see inside functions or `DO` blocks. It
-guards against mistakes, not against intent.
+In CQL every `DELETE` is confirmed, in a batch too: its `WHERE` can take a whole partition, and
+the text does not tell. So are `DROP`, `TRUNCATE` and `ALTER … DROP`. No row count is estimated.
+
+The check reads the script's text: it does not see inside functions, procedures or `DO` blocks.
+It guards against mistakes, not against intent.
 
 ### Production and read-only
 
 - Production connections open read-only, with a banner and **Enable writing** for the
   current session.
 - A connection marked read-only never offers writing.
-- While read-only, each script runs inside a read-only transaction that it cannot leave:
+- While read-only, each PostgreSQL script runs inside a read-only transaction that it cannot leave:
   transaction commands (`BEGIN`, `COMMIT`, `ROLLBACK`…) are refused, and writing cannot be
   disabled while a transaction is open. This does not stop what a role can do outside the
   database, such as `COPY … TO PROGRAM`. The real guarantee is a database user without write
   permission.
+- While read-only, MySQL only runs `SELECT`, `SHOW`, `DESCRIBE`, `EXPLAIN`, `WITH`, `TABLE`,
+  `VALUES` and `USE`. A script with anything else, an executable comment or `INTO OUTFILE` is
+  refused before any of it runs. Each statement is first prepared, so the server takes one
+  command only, and runs in a `START TRANSACTION READ ONLY` of its own, which also stops what a
+  function would write. `CALL` and `SET` are refused. Outside this are the server's loadable
+  functions and what a function may change with privileges beyond tables, such as
+  `SET GLOBAL`. The real guarantee is again a database user without write permission.
+
+- Cassandra has no read-only session or transaction. While read-only, every statement of a
+  script is checked before any runs, and only `SELECT`, `USE`, `LIST` and `DESCRIBE` run:
+  writes, batches, schema and permission changes are refused. The protocol takes one statement
+  per request. The real guarantee is a role with only `SELECT` permission.
+- SQL Server has no read-only session or transaction. While read-only, every batch of a script
+  is checked before any runs: it must be queries (`SELECT`, `WITH`) or `USE`, begin again as
+  one after each `;`, and name no command that writes, changes the session or reaches another
+  server anywhere outside strings, quoted names and comments, since T-SQL needs no `;`.
+  `SELECT … INTO`, `NEXT VALUE FOR`, `EXEC`, `SET`, `DECLARE`, transaction commands and
+  `OPENQUERY`/`OPENROWSET` are among those refused, and so are characters the server might read
+  otherwise (unusual blanks, letters outside Latin-1 in unquoted names, unfinished strings or
+  comments). A column named after such a command, such as `get`, must be bracketed. Each batch
+  also runs inside a transaction that is always rolled back. Disabling writing opens a new
+  connection.
+- Outside this are what a rollback cannot undo and a query can still reach: CLR functions with
+  external access, and reads that take locks while they run. It is a guard against mistakes and
+  casual attempts, not proof. The real guarantee is a login with only read permission.
+
+- While read-only, Oracle only runs queries (`SELECT` and `WITH`), and a script with anything
+  else is refused before any of it runs. `FOR UPDATE`, `NEXTVAL`, database links (`@`), PL/SQL
+  in `WITH`, any `DBMS_` or `UTL_` name and any call that is not to a listed built-in function
+  are refused. Because a function without arguments is called like a column is named, and views
+  and virtual columns can call one, the names in a query are also looked up in the dictionary,
+  through synonyms and views, and it is refused if they lead to a function, procedure or
+  package of a user, or over a database link. A column with the name of such a function is
+  refused too.
+- The server enforces it as well. On Oracle 23 and later the session is read-only
+  (`ALTER SESSION SET READ_ONLY = TRUE`), which also stops autonomous transactions and DDL,
+  including as `SYS`. Older servers have no such session: each query runs in a
+  `SET TRANSACTION READ ONLY` that is rolled back, which does **not** stop an autonomous
+  transaction and does not bind `SYS`.
+- Outside this: code a query runs without naming it, such as a row-level security policy or the
+  order method of an object type. On Oracle 23 only code that turns the read-only session off
+  itself would write there; on older servers any autonomous code would. External effects that
+  are not database writes are not stopped. The real guarantee is a database user with only read
+  privileges.
+
+- Redis has no read-only session. Every command, from the keys screen or typed in the
+  [console](#redis-console), goes through an allow-list. A command that is not on it is never
+  sent, whatever the connection allows, among them `KEYS`, `FLUSHDB`, `FLUSHALL`, `AUTH`,
+  `SELECT`, scripts and functions, `CONFIG SET`, `ACL LIST` and `ACL SETUSER`, `MODULE`,
+  `DEBUG`, `SORT`, `RESTORE`, `MIGRATE`, blocking commands, subscriptions and `MONITOR`.
+  `CONFIG GET` reads only a few settings that hold no password or path. A read-only or
+  production connection also sends none that writes. The real guarantee is again an ACL user
+  without write permission.
+- In the console these are confirmed, with the connection name in production: commands that
+  remove data (`DEL`, `UNLINK`, `HDEL`, `SREM`, `ZREM`, the pops, `LREM`, `LTRIM`, `XDEL`,
+  `XTRIM`, `XADD` with `MAXLEN` or `MINID`, an expiry of zero or less, or at a fixed time),
+  and those that replace another key (`RENAME`, `COPY … REPLACE`, `BITOP` and the `…STORE`
+  commands). `SET` and `HSET` over an existing key are not confirmed.
+
+For Oracle, `DROP`, `TRUNCATE`, `PURGE`, a `DELETE` or `UPDATE` without `WHERE`, a `MERGE`
+that deletes, dropping or truncating part of a table, and a PL/SQL block or `CALL` that names
+a destructive command, in code or in a string, are confirmed. Procedures are not looked into.
+
+For SQL Server, `DROP`, `TRUNCATE`, a `DELETE` or `UPDATE` without `WHERE`, a `MERGE` that
+deletes, `RESTORE`, and dynamic SQL whose text names a destructive command are confirmed. A
+statement ends at `;` or where the next one begins. Text built at run time, such as
+`'DR' + 'OP'`, is not seen.
+
+For MongoDB there is no read-only session on the server. The app has no way to run a command,
+an aggregation or a script of the user's. What it can change (one document at a time, an
+import, an index, the profiler's level, a restore) is refused while read-only. A filter or
+projection with `$where`, `$function`, `$accumulator`, `$out` or `$merge` is always refused.
+Deleting a document and dropping an index ask for confirmation, and in production the
+connection name. System collections are never written. A view may run JavaScript that its own
+definition holds. The real guarantee is a database user with only the `read` role.
 
 ## Other screens
 
@@ -397,6 +712,57 @@ most. As with Run, the confirmation does not see inside functions.
 An index is suggested only for a sequential scan that discards at least 1,000 rows and 90% of
 what it reads, filtered by equalities joined by `AND` or by one range.
 
+With MySQL (8.3 or later) the plan is MySQL's `EXPLAIN FORMAT=JSON`, version 2, read on a
+connection of its own, in the database the editor uses. It does not see the editor's
+uncommitted changes, temporary tables or session settings.
+
+- Only a statement that reads is measured, with `EXPLAIN ANALYZE` in
+  `START TRANSACTION READ ONLY`, so the server refuses writes to tables, those without
+  transactions included.
+- `INSERT`, `REPLACE`, `UPDATE` and `DELETE` are never run: the estimated plan is shown, with
+  the expected rows instead of times, and says so. A read that writes while it runs, such as
+  through a function, is estimated too. These need a connection that can write: MySQL refuses
+  to explain a write in a read-only transaction, so a read-only one gets an error.
+- Statements with executable comments or `INTO OUTFILE`, and other kinds of statement, are
+  refused.
+- As with Run, loadable functions and what a function may change with privileges beyond
+  tables, such as `SET GLOBAL`, are not stopped.
+- The index suggestion is for a measured table scan whose filter discards at least 1,000 rows
+  and 90% of them, with the same kinds of filter.
+
+With SQL Server the button reads **Show execution plan**, and the plan is the server's XML
+showplan, read on a connection of its own, in the database the editor uses. It does not see the
+editor's uncommitted changes, temporary tables or session settings. The user needs `SHOWPLAN`
+on the database, and the screen says so.
+
+- Every statement is first compiled under `SET SHOWPLAN_XML ON`, which runs nothing.
+- It is measured, with `SET STATISTICS XML ON` in a transaction that is rolled back, only if
+  the plan is one `SELECT` that a read-only connection could send.
+- Anything else (`INSERT`, `UPDATE`, `DELETE`, `MERGE`, `SELECT … INTO`, a query that takes a
+  sequence number) keeps the estimated plan, and says it was not run. This works on read-only
+  connections too, since nothing runs. Destructive statements are still confirmed.
+- The index suggestion is the one SQL Server itself reports as missing, on measured and
+  estimated plans alike.
+
+With Oracle the button also reads **Show execution plan**. The plan comes from `EXPLAIN PLAN`,
+written to the server's temporary `SYS.PLAN_TABLE$` and rolled back, on a connection of its own.
+For a query the server keeps that connection read-only (Oracle 23 and later). It does not see the editor's
+uncommitted changes or session settings.
+
+- `EXPLAIN PLAN` runs nothing. A script of several statements, PL/SQL and DDL are refused.
+- A query (`SELECT`, `WITH`) that a read-only connection could send is then run to the end,
+  with `statistics_level = ALL`, and the measured figures are read from `V$SESSION` and
+  `V$SQL_PLAN_STATISTICS_ALL`. A user who may not read them gets the estimated plan, and the
+  screen says so.
+- `INSERT`, `UPDATE`, `DELETE`, `MERGE` and queries that may run code that writes (a user's
+  function, a sequence, `FOR UPDATE`) are never run: the estimated plan is shown.
+  Destructive statements are still confirmed. The server only explains a write on a session
+  that can write, so a read-only connection gets an error for one.
+- Bind variables cannot be given values, so a statement with them is not explained.
+- The index suggestion is for a measured full scan that keeps less than a tenth of the rows the
+  table's statistics report, discarding at least 1,000, filtered by equalities joined by `AND`
+  or by one range.
+
 ### Profiler (`Profiler`)
 
 **Done**, not yet tried in the native window. Numbers come from `pg_stat_statements`, for the
@@ -420,6 +786,38 @@ current database. When the server does not have it, the screen says so and how t
   kept whole, which ends in `…`.
 - Figures include what every client ran, except the profiler's own statements. Passwords are
   removed from the statement texts, which are never logged.
+- **MySQL** numbers come from the statement digests of `performance_schema`, which the screen
+  only reads. When `performance_schema` is off, digests are not being collected or the user may
+  not read them, it says so and what to run.
+  - The current database is the one the statement ran with as default, whatever tables it
+    names. A connection without a database shows the statements of all of them.
+  - A user who may read the digests reads those of every user. **rows** is rows sent plus
+    rows changed.
+  - Statements that no longer fit in the server's digest table are not listed or counted.
+  - Values show as `?` and lists as `(...)`. The text is cut by the server at
+    `max_digest_length`, ending in `...`.
+  - **Explain** appears once the MySQL query planner exists. The **Profile** tab and the slow
+    queries of the home screen do not depend on it.
+- **SQL Server** numbers come from `sys.dm_exec_query_stats`, grouped by query hash, for the
+  current database. It needs `VIEW SERVER STATE`, or `VIEW SERVER PERFORMANCE STATE` since
+  SQL Server 2022 (`VIEW DATABASE STATE` on Azure SQL Database); without it the screen says
+  what to run.
+  - The counters are those of the plans still in the server's cache: a plan that is evicted or
+    recompiled, or a restart, takes its figures with it. Only finished executions count.
+  - Statements the server does not cache are not listed. At most 5,000 statements, those with
+    the most total time, are read.
+  - **Explain** strips the parameter declarations; a statement with `@` parameters stays in the
+    editor to be completed.
+
+- **Oracle** numbers come from `V$SQLAREA`, for statements run by schemas that are not Oracle's
+  own (and the connection's current schema). The user needs `SELECT` on `V$SQLAREA`,
+  `V$SESSION` and `V$PARAMETER`; without it the screen shows the grants to ask for. These views
+  need no licensed pack.
+  - The counters are those of the statements still in the shared pool. A statement that ages
+    out, or a restart, takes its figures with it. The server keeps no longest time, so there is
+    no **max**. At most 2,000 statements, those with the most total time, are read.
+  - **Connections** are user sessions against the `sessions` parameter.
+  - **Explain** takes a statement with bind variables to the editor to be completed.
 
 ### Table editor and structure (`Table`, `Structure`)
 
@@ -434,6 +832,50 @@ current database. When the server does not have it, the screen says so and how t
     connections cannot edit; production needs **Enable writing** to apply.
   - A row is matched by its primary key and by the values loaded for the changed columns (all
     of them for a delete), so a change made by someone else since the load is not overwritten.
+  - With MySQL the database is the schema, and in addition:
+    - The filter cannot write a file on the server or hold an executable comment. It is stopped
+      after 30 seconds.
+    - Binary, geometry and bit values are shown and typed in hexadecimal (`0x0A1B`).
+    - Apply turns on strict mode, so a value that does not fit is refused instead of cut.
+    - A table whose engine cannot undo changes, such as MyISAM, can be read, but its changes
+      are refused at **Review changes**. A trigger that writes to such a table is not undone.
+    - `FLOAT` values are compared as the rounded text shown, so a change smaller than that
+      text shows is not noticed.
+    - If the columns of the table changed since the load, nothing is applied until it is
+      loaded again.
+  - With Oracle, in addition:
+    - The filter is checked before anything is sent: one condition, without `;`, a parenthesis
+      without its pair, a call of anything but a built-in function, or a name that leads to a
+      user's function, as in [Safety](#safety). It runs on a read-only session, for at most 30
+      seconds a wait.
+    - Virtual, `GENERATED ALWAYS` identity, `LONG`, `XMLTYPE`, `VECTOR`, `ROWID`, `BFILE` and
+      object columns are not written. A row holding a `LONG`, object or `BFILE` value cannot be
+      deleted here, since it cannot be compared. Invisible columns are not shown.
+    - Oracle keeps empty text as `NULL`. Dates are shown and typed as `YYYY-MM-DD HH:MM:SS`,
+      time zones are required where the type has one (`WITH LOCAL TIME ZONE` is shown at
+      `+00:00`), numbers use a point, binary values are hexadecimal and at most 2,000 bytes
+      can be written, as at most 64,000 bytes of text.
+    - Text a database character set cannot hold is refused.
+    - A row or table locked by another transaction, such as one left open in the editor, is
+      waited for 10 seconds, then nothing is applied.
+    - The review has no `BEGIN`, which in Oracle opens a PL/SQL block.
+    - If the columns of the table changed since the load, nothing is applied until it is
+      loaded again.
+  - With SQL Server, in addition:
+    - SQL Server has no read-only transaction, so the filter is checked before anything is
+      sent. It must be one condition: no `;`, no parenthesis without its pair, no second
+      statement and no command that writes, even in a subquery. A column named like a command
+      is written in brackets. The read is then rolled back, after at most 30 seconds. A CLR
+      function with outside access that the filter calls is not undone.
+    - Identity, computed, `rowversion` and period columns are not written, nor are
+      `sql_variant`, `geometry`, `geography` and `vector` values.
+    - Binary values are shown and typed in hexadecimal (`0x0A1B`).
+    - A value the server would turn into another is refused: text in a number, an empty date,
+      or characters a `varchar` column cannot hold.
+    - A trigger that ends the transaction cannot be undone: apply stops and says so. What a
+      trigger writes is not limited to the edited row.
+    - If the columns of the table changed since the load, nothing is applied until it is
+      loaded again.
 - **Structure** (**Done**): columns with type, nullability, default and key, indexes with their columns
   and uniqueness, and **Add column**.
   - A column is marked unique only when it is unique by itself; composite keys show in Indexes.
@@ -441,6 +883,14 @@ current database. When the server does not have it, the screen says so and how t
     default is a value, not an expression. The SQL is shown before **Apply**.
   - The type must be one type name, without quotes or constraints. Read-only connections cannot
     add columns; production needs **Enable writing** to apply.
+  - With SQL Server the type must be a system type, the default of a binary column is typed
+    in hexadecimal, and a default also fills the rows already there (`WITH VALUES`). A
+    default that does not fit the type is refused. The statement gives up after 10 seconds if
+    the table is locked.
+  - With Oracle the type must be a built-in type, and a name typed in lower case is created in
+    upper case, as Oracle reads it unquoted. A default that does not fit the type is refused,
+    and fills the rows already there. The statement waits 10 seconds for a locked table, and
+    Oracle commits it at once.
 
 ### ER diagram (`Diagram`)
 
@@ -450,11 +900,17 @@ One schema at a time: a box per table with columns, types and PK/FK marks, lines
 keys, **Auto arrange** and **Export PNG**. It opens from the rail, with a schema selector, or
 as the **Diagram** view of a table, which points that table out.
 
+MySQL has no schemas below a database, so the diagram from the rail is of the current database,
+picked in the top bar, with no schema selector. A connection without a database asks for one.
+The **Diagram** view of a table comes with the MySQL table screen, which is not available yet.
+
+On SQL Server the schema selector starts at `dbo`, and on Oracle at the user's own schema.
+
 - Tables can be dragged; **Auto arrange** puts them back, referenced tables to the left.
   Positions are not remembered after leaving the screen.
 - Zoom goes from 25% to 200%; larger schemas are scrolled.
 - Partitions are shown as their parent table. Views are left out. A foreign key to another
-  schema keeps its **FK** mark but has no line.
+  schema (in MySQL, another database) keeps its **FK** mark but has no line.
 - The PNG holds the whole schema in the current theme and arrangement, at up to twice the
   size on screen. The save dialog chooses where it goes.
 
@@ -465,7 +921,8 @@ as the **Diagram** view of a table, which points that table out.
 - **Import** CSV, JSON or SQL into a table, by drag and drop or **Choose file**.
   - **Into table** lists tables, not views or materialized views.
   - Choosing or dropping a file only picks it; **Import file** starts. UTF-8, up to 100 MB.
-  - It runs in one transaction on a session of its own: an error or **Cancel** keeps nothing.
+  - It runs in one transaction on a session of its own: an error or **Cancel** keeps nothing,
+    except where MySQL cannot (below).
   - CSV: comma separated, the first line names the columns, an empty field is `NULL` and `""`
     is empty text. A `'` added by the export's formula protection is imported as it is.
   - JSON: an array of objects. A missing key takes the column's default. Nested values are
@@ -474,6 +931,38 @@ as the **Diagram** view of a table, which points that table out.
     statements are confirmed as in the editor. Transaction control (`BEGIN`, `COMMIT`,
     `ROLLBACK`, `SAVEPOINT`…), `COPY` and psql commands are refused before anything runs, so
     a plain `pg_dump` file must be made with `--inserts`, without `\` commands.
+  - MySQL: a script may use `DELIMITER`. Transaction control, `SET autocommit`,
+    `LOAD DATA LOCAL` and `mysql` client commands are refused. Statements that are not known
+    to be undone by a rollback (such as `CREATE`, `ALTER`, `DROP`, `LOCK TABLES`, `CALL`,
+    `SET GLOBAL` and executable comments, which `mysqldump` files have) and writes to tables
+    without transactions, such as MyISAM, are confirmed first. A failure after them says that
+    part of the file stayed, and up to which statement was committed. CSV and JSON are refused
+    for a table without transactions; `true` and `false` go into boolean columns as 1 and 0,
+    and binary and bit columns take hexadecimal (`0x…`).
+  - SQL Server: a script runs batch by batch, split at `GO` (`GO 5` repeats), with
+    `XACT_ABORT` on. Transaction control, `SET XACT_ABORT OFF`, `IMPLICIT_TRANSACTIONS`,
+    `NOEXEC`, `PARSEONLY`, `FMTONLY`, `SHOWPLAN` and `sqlcmd` commands are refused; the body of
+    a procedure, function or trigger being created is not checked for them. DDL is rolled back
+    with the rest. Batches that call a procedure or run text, reach another server, run `DBCC`
+    or take a sequence number are confirmed first, since a rollback may not undo them. If the
+    file ends the transaction anyway, from inside dynamic text, the import stops and says that
+    part may have been kept. Sequence and identity numbers taken are never returned. CSV and
+    JSON values are converted by the server, with dates read as year-month-day; binary columns
+    take hexadecimal (`0x…`); identity columns named by the file get its values; empty text
+    is refused for columns that are not text, and so are characters a `varchar` column cannot
+    store.
+  - Oracle: a script runs statement by statement, split as in the editor. `COMMIT`, `ROLLBACK`,
+    `SAVEPOINT`, `SET TRANSACTION`, `SET CONSTRAINT` and SQL*Plus commands (`SET DEFINE`,
+    `PROMPT`, `REM`, `@file`…) are refused. Statements a rollback may not undo are confirmed
+    first: DDL, which commits before and after it runs, PL/SQL blocks and `CALL`, anything
+    else that is not a query or a write of rows, and any use of `NEXTVAL`. When the file
+    commits, the import goes on and a later failure says up to which statement it may have
+    been kept. A commit is seen by the transaction's id; an autonomous transaction is not. CSV
+    and JSON rows are all or nothing. Dates and timestamps are read as
+    `YYYY-MM-DD[ HH:MI:SS[.F]]` (or with `T`), numbers with a `.`; `RAW` and `BLOB` take
+    hexadecimal; `true` and `false` go into `NUMBER` columns as 1 and 0. Oracle has no empty
+    text, so `""` is imported as `NULL`. A cancel on a TLS connection takes effect only between
+    statements or batches.
   - Read-only connections cannot import; production needs **Enable writing**.
   - Imports are not recorded in the history. Column mapping and preview are not designed.
 - **Export** query results or a table as CSV, JSON or SQL inserts, with optional column
@@ -487,6 +976,33 @@ as the **Diagram** view of a table, which points that table out.
   - CSV values that a spreadsheet would run as a formula get a leading `'`, unless
     **Protect spreadsheet formulas** is turned off.
   - The file replaces an existing one only when complete.
+  - MySQL's SQL inserts use backquotes. They replay the same under any `sql_mode`: text with a
+    backslash or a control character is written as `_utf8mb4 X'…'`, and binary and `BIT`
+    values as `X'…'`. The file starts with `SET NAMES utf8mb4`.
+  - A MySQL table also sets `sql_mode` (strict, and keeping a 0 in `AUTO_INCREMENT`) and, when
+    it has `TIMESTAMP` columns, the time zone to UTC, and puts both back at the end. Generated
+    columns are left out and invisible ones included, so such a table needs column names.
+    `FLOAT` values are read in full. Foreign keys stay checked: rows of a self-referencing
+    table may need reordering.
+  - A MySQL query result holds what the grid got: `FLOAT` values are rounded as shown, times
+    are in the editor session's time zone, and a binary value that was cut refuses the export.
+
+  - SQL Server's SQL inserts use brackets and `N'…'` strings. Text with a line break, another
+    control character or `$(` is written as `CAST(0x… AS nvarchar(max))` (its UTF-16 bytes), and
+    binary values as `0x…`. The file starts with `SET DATEFORMAT ymd`, which stays set in the
+    session that replays it, and has a `GO` every 1,000 rows.
+  - A SQL Server table with an identity column turns `IDENTITY_INSERT` on and off again.
+    Computed, `rowversion` and period columns are left out, so such a table, like one with an
+    identity column, needs column names. A table with a `sql_variant` column is refused.
+  - Oracle's SQL inserts replay the same whatever the session's NLS settings and time zone:
+    dates and timestamps go through `TO_DATE` and `TO_TIMESTAMP` with their format, control
+    characters and `&` are written as `CHR` or `UNISTR`, long text as joined `TO_CLOB` parts,
+    and large object, binary or `LONG` values too long for a literal through a PL/SQL block
+    ended by `/` (at most 1 MB, and 32,000 bytes for `LONG` and `LONG RAW`). Virtual columns are left out and invisible ones included,
+    so such a table needs column names. A table with a `GENERATED ALWAYS` identity, object or
+    `BFILE` column is refused. Nothing is committed by the file.
+  - An Oracle query result is written by the type of each column. Results with a time zone,
+    interval, JSON, XML, vector or object values are refused: choose the table instead.
 
 File drop uses Tauri's drag-and-drop event, not HTML5 drop.
 
@@ -531,6 +1047,73 @@ File drop uses Tauri's drag-and-drop event, not HTML5 drop.
 - After a confirmed destructive statement, the result offers **Open backups**, also when the
   statement returns rows.
 
+#### MySQL
+
+The screen, the schedule, the retention, encryption and the confirmations are those above. The
+differences:
+
+- The installed `mysqldump` and `mysql` do the work, of the server's major version or newer.
+  `TEIU_MYSQL_BIN` names another folder. MariaDB's tools are not used, and a `mysql` client that
+  cannot turn its `system` command off does not restore.
+- A backup is plain SQL (`.sql`, `.sql.gz` when compressed, `.age` added when encrypted), with
+  routines, events and triggers, and no database name. Only InnoDB tables are copied as they
+  were at one moment.
+- The password goes to the tools in an option file only the user can read, removed as soon as
+  the tool has signed in. The user's own option and login files are not read.
+- **Check:** the file is read back to the end and must have the first and last lines of a
+  `mysqldump` file. The list says **complete**, not verified: no restore was tried.
+- **Restore** reads the whole file before changing anything. It refuses a statement that names
+  another database that exists on the server (a view or a foreign key may), switches, creates
+  or drops one, sets something for the whole server, or is not of the kinds a dump holds. This
+  guards against mistakes, not against a hostile file, whose statements run with the user's
+  rights: restore only files you trust. A backup of a database whose routines or triggers name
+  their own database can only replace that database.
+- The `mysql` client runs in binary mode with its own commands off, so a file cannot run
+  programs on the computer.
+- Replacing is **not** in one transaction: MySQL cannot undo a change to a table, so a failed
+  restore may leave the database partly restored. A file of rows alone is restored in one
+  transaction.
+- Views, triggers and routines keep their definers, which the user must be allowed to set.
+- **Verify identity** trusts the system's certificates, and is refused through an SSH tunnel.
+
+#### SQL Server
+
+SQL Server writes its backups itself, on its own disk, so nothing is installed and no file
+reaches this computer. The screen says so. The design has no screen for this: it is the one
+above with these differences.
+
+- **Back up now** runs `BACKUP DATABASE` with `COPY_ONLY` (the server's own differential backups
+  are not affected) and `CHECKSUM`, into the server's default backup folder, as a `.bak` file.
+  The list shows its path there. Only schema and data together; there is no folder to choose.
+  Compression is used unless unticked, except on Express, which cannot.
+- No password encrypts the file, and Teiú Studio cannot copy, download or delete it. So a
+  schedule keeps every backup, and the files are removed on the server.
+- **Check:** `RESTORE VERIFYONLY` with `CHECKSUM`: **verified** means that the server read the
+  file back, not that it was restored. A user without `CREATE DATABASE` gets **not verified**.
+- **Restore** works from the list, or from **Restore from a server file…** by its path on the
+  server. The file must hold exactly one full database backup, and is verified first.
+  - A new database gets data and log files of its own in the server's default folders, and is
+    removed if the restore fails or is cancelled.
+  - **Replacing** replaces the whole database, also what was created after the backup. The
+    backup is restored under a temporary name, and only then are the two swapped and the old one
+    dropped, so a failed or cancelled restore leaves the database as it was. It needs disk space
+    for both, closes the open sessions, and the database is then owned by the restoring login.
+    System databases are refused. It is confirmed, in production by typing the connection name.
+- A cancelled backup is not listed; the server may keep part of its file. The database of a
+  restore cancelled part-way is dropped, but the server may keep its data files.
+- The user needs the server's permissions to back up and restore (`db_backupoperator` or more,
+  and `dbcreator` to restore). Azure SQL Database, Synapse and Managed Instance are refused:
+  they make their own backups.
+- Tested against Azure SQL Edge, not SQL Server 2022 or a Windows server.
+
+#### Oracle
+
+**Not offered**: the rail's button is disabled and says why. Data Pump (`expdp`, `impdp`) and
+RMAN run on the database server and write to its disks, which a desktop client cannot reach,
+and a script assembled by the app (DDL and rows) would not be a backup that can be trusted to
+restore. Ask the database administrator for a Data Pump or RMAN backup. **Export** saves the
+rows of a table as CSV or JSON, which is not a backup.
+
 ### Command search (`Search`)
 
 **Done.** `⌘/Ctrl K` or the field in the top bar opens one search over connections, tables,
@@ -544,13 +1127,172 @@ saved queries and commands, with up to nine results. Arrows choose, Enter opens,
 
 ## NoSQL screens
 
-All **Planned**.
+`Keys` and `Documents` are **Partial**; `Cassandra` is in part done (see [Cassandra](#cassandra));
+the others are **Planned**.
 
 | Screen | Contents |
 |---|---|
-| `Documents` (MongoDB) | JSON filter, **Find**, **Add document**, views as tree, JSON or table, **Edit** per document. |
+| `Documents` (MongoDB) | JSON filter, sort and projection, **Find**, **Add document**, views as tree, JSON, table or structure, **Edit** per document. |
 | `Keys` (Redis) | Key pattern, list of keys with type, value with expiry, **Change expiry**, **Edit value** and **Delete** with confirmation. |
-| `Cassandra` | CQL editor with **Run**, partition and clustering keys of the table, result grid. |
+| `Cassandra` | CQL editor with **Run**, partition and clustering keys of the table, result grid. The other screens are the ones above, as [Cassandra](#cassandra) describes. |
+
+### MongoDB
+
+**Partial**: not tried in the native window. The design has a placeholder for the documents screen
+only; the other screens are the ones designed for PostgreSQL, adapted as below.
+
+- **Connection:** either the fields or a connection string (`mongodb://` or `mongodb+srv://`).
+  The string is a secret: it is kept whole in the system password store, never in the profile
+  file or sent back to the interface, and only its hosts are saved, to show in the list. It
+  says the hosts, user, TLS and replica set itself. Without a replica set name, the app talks
+  to the one host given.
+- **TLS** always checks the certificate and host name, against Mozilla's list of public
+  authorities, not the system's store. A certificate of a private authority is refused.
+- **SSH tunnel:** the driver goes through a SOCKS5 port on 127.0.0.1, open for the life of the
+  session and protected by a random password, so TLS names the database server and replica set
+  members are reached through the tunnel.
+- **Tree:** Databases, each with Collections, Views and Indexes (as `collection.index`), and
+  Users. System collections are not listed. Picking a collection or view opens its documents.
+- **Documents:** filter, sort and projection are documents in MongoDB's extended JSON; 50
+  documents a page, in the server's order unless sorted, with the number that match. Views
+  **Tree**, **JSON**, **Table** and **Structure**. **Add document** and **Edit** open the
+  document as JSON text (SPEC open question 5). **Delete** is in the edit form. A write is
+  refused if the document changed since it was found. A document that its text would not give
+  back exactly, or longer than 100,000 characters, cannot be edited, nor one shown with a
+  projection, which is only part of it. A projection cannot use the operators a filter cannot.
+- **History and saved queries:** each **Find** and **Explain** is recorded, and **Save query**
+  (also `⌘/Ctrl S`) keeps the find, as text: a line `find database.collection`, then `filter`,
+  `sort` and `projection` lines. Turning pages and opening a collection are not recorded.
+  **Open**, from History or Saved queries, fills the documents screen and runs nothing until
+  **Find**. In a find that mentions a password, secret, token, key or credential, the string
+  values are stored as `<redacted>`, and such a find is not saved.
+- **Structure** (in place of the table screens): the fields of a sample of up to 1,000
+  documents, in dot notation, with their types and the share of the sample that has them (at
+  most 500 fields), and the indexes with keys, uniqueness and other options. **Create index**
+  takes the key document and **unique**; **Drop** asks first, in production with the connection
+  name. `_id_` cannot be dropped. Both need a connection that can write.
+- **Query planner:** **Explain** explains the find that is shown with
+  `explain("executionStats")`, which runs it and writes nothing. It shows the stages as steps,
+  with the time of each where the server measured any, and the keys and documents examined. A
+  scan of the whole collection suggests index keys from the filter and the sort, to be created
+  in Structure.
+- **Profiler:** of one database, chosen on the screen. The level (**Off**, **Slow operations**
+  by the server's own threshold, **All operations**) is set only on a writable connection,
+  after a confirmation, stays on the server after the app closes, and applies to every client.
+  The figures are of the newest 10,000 operations still in `system.profile`, which is capped,
+  grouped by query shape; the app's own operations are among them, except reading the
+  profile. **Explain** appears on finds. It needs the privileges to read `system.profile` and
+  to run `profile`. It does not work through `mongos`.
+- **Export:** a collection, or the find that is shown, whole, as JSON (an array of extended
+  JSON documents) or CSV. CSV has the top-level fields as columns: text as it is, unless it
+  would read as JSON, and every other value as extended JSON; an absent field is empty.
+- **Import:** JSON (an array, or one document after another as `mongoexport` writes) or CSV,
+  into an existing collection. It only adds documents, and a repeated `_id` fails. In CSV an
+  empty field leaves the field out and a value that reads as JSON is taken as such. The whole
+  file is read before anything is written. With a replica set or sharded cluster it is one
+  transaction, subject to the server's transaction limits; **without one a failure or Cancel
+  leaves the documents already added**, and the screen says so. Read-only connections cannot
+  import; production needs **Enable writing**.
+- **Backup and restore:** with the `mongodump` and `mongorestore` of the MongoDB Database
+  Tools, found in `PATH` and the usual folders, or in `TEIU_MONGO_BIN`. One database, its
+  documents and indexes (no schema-only or data-only, no users), as an archive (`.archive`,
+  `.archive.gz`, `.age` added when encrypted). The password or connection string is given in a
+  configuration file only the user can read, never in the arguments, and is removed once the
+  tool has it. Writes made during a backup may be in it only in part. **Check:** the file is
+  read to its end (**complete**). Restore reads the whole file first, takes one that holds one
+  database, restores only into the chosen database, and stops at the first error. A new
+  database is dropped again if it fails. **Replacing** drops each collection of the backup and
+  restores it, keeping the others; a failure leaves the database partly restored. `admin`,
+  `config` and `local` are not backed up or restored. TLS is checked by the tool against the
+  system's authorities. Through an SSH tunnel it works only for one host without TLS given in
+  the fields. Schedules work as for the other engines.
+- **Not there:** aggregation, collection management, the ER diagram, the formatter, and
+  cancelling a find or an explain (the query timeout ends it, 60 seconds when the timeout is
+  off).
+
+### Keys (Redis)
+
+**Done**, with the limits below. It takes the place of the SQL workspace for a Redis
+connection, with a [console](#redis-console) beside it (**Keys** and **Console** switch
+between them). Saved queries, History, Profiler and Import and export work; the other tools of
+the rail need SQL or tables and are disabled. What the keys screen does is not recorded in the
+history.
+
+- The tree lists the databases (`db0`…), in each the folders of keys that share what comes
+  before the first `:`, and the ACL users. It reads about 10,000 keys of a database to find the
+  folders and shows 500 keys of each, saying when there are more.
+- The list is read with `SCAN`, a page of about 100 keys at a time (**Load more**); `KEYS` is
+  never sent. The pattern is Redis's own `MATCH` glob, applied on Enter.
+- Strings, hashes, lists, sets and sorted sets (highest score first) are shown. Other types,
+  such as streams, show only their name and expiry and can be deleted.
+- At most 1,000 elements and 1 MiB of a value are read. A cut value, or one that is not UTF-8
+  text (shown escaped, as `\xNN`), cannot be edited.
+- **Edit value** (a form the design does not have) edits a string as text and the others as
+  rows. It writes only what changed, keeps the expiry, and is refused if the key changed since
+  it was read. An edit that drops elements asks first. It cannot create or rename a key, or
+  change its type.
+- **Change expiry** (not designed either) sets a number of seconds or removes the expiry.
+- **Delete** asks first. In production, it and an edit that drops elements also need the
+  connection name typed.
+
+### Redis console
+
+**Done.** The SQL workspace's editor and results, for Redis commands: one command per line,
+quoted as `redis-cli` quotes (`"a b"`, `"\x00"`, `'it\'s'`), with `#` comments. **Run** sends the
+selection or the whole tab. Every line is checked against the [allow-list](#safety) before the
+first is sent; a command the server refuses stops the script at its line, and what ran before
+stays. It is not a transaction. The grid shows the reply of the last command, at most the row
+limit of Settings. **Cancel** stops waiting and sends nothing more, but cannot stop a command
+already sent. There is no completion, formatter or planner, and the query timeout of Settings
+does not apply: a command has 30 seconds.
+
+Scripts are recorded in the history and can be saved, as SQL is. A line that is not understood
+or not allowed is hidden whole there, except that `AUTH`, `HELLO`, `ACL`, `CONFIG` and
+`MIGRATE` keep their name. An allowed line that mentions a password, token or secret keeps its
+command and first argument only. A secret in a line that names none of those words is not
+recognized. A script that loses anything this way cannot be saved.
+
+### Redis profiler
+
+**Done.** The Profiler screen shows the server's slow log (`SLOWLOG GET`, the 128 newest
+entries of each node), the slowest first, with the threshold the server logs from, and takes a
+command to the console. It is read on opening and on **Refresh**; there are no per-minute
+figures or recording. Arguments of commands that take or mention a password are hidden. The
+app never changes the threshold or clears the log.
+
+### Redis keys in files
+
+**Done.** Import and export works with keys instead of tables. **Export** writes every key that
+matches the pattern to a JSON file, whole values and remaining expiry included: strings,
+hashes, lists, sets and sorted sets. Streams and other types are left out and counted. It is
+not a snapshot: keys that change while it runs are written as they are when read.
+
+**Import** reads such a file, checks all of it before writing anything, and writes one key at a
+time, each in a transaction with its expiry, which counts again from the import. If keys of
+the file exist already, it asks before replacing them (with the connection name in production),
+and replaces only those that existed then. A failure or Cancel leaves the keys already
+written. It is refused on a read-only connection and on production until writing is enabled.
+
+### Redis Sentinel and Cluster
+
+**Done**, with the limits below. The same allow-list, read-only default and confirmations
+apply.
+
+- **Sentinel:** the host and port (26379) are a Sentinel's, or several separated by commas,
+  and the master is found by its name. Sentinels are asked without signing in, and with the
+  connection's user and password only if they demand it; a Sentinel with a password of its own
+  is not supported. The server it names must say it is the master. After a failover,
+  reconnect: the app does not follow it while connected.
+- **Cluster:** give any node, or several. The app keeps a connection to each master and sends
+  each command to the one that holds its first key; keys of different slots in one command are
+  refused by the server. Only database 0. The keys screen, export and slow log cover every
+  master; a console command without a key (`DBSIZE`, `SCAN`, `INFO`) asks one node only.
+  When a key has moved, the command fails and the next one reads the slots again. A slot being
+  migrated (`ASK`) is not followed. Replicas are not read.
+- With **TLS**, each certificate must name the address Sentinel or the cluster announces.
+- With an **SSH tunnel**, every connection goes through it, with no local port. All the
+  announced addresses, not only the one typed, must be reachable from the SSH server; a
+  cluster that announces addresses only clients outside it can reach does not work.
 
 ## Settings
 
@@ -649,7 +1391,7 @@ access. Passwords and connection settings are never exposed.
 **Done** for what exists.
 
 - Connections are a JSON file in the app's data folder, without passwords.
-- Passwords, SSH passwords and SSH key passphrases live only in the macOS Keychain, Windows Credential Manager or the Linux keyring.
+- Passwords, connection strings, SSH passwords and SSH key passphrases live only in the macOS Keychain, Windows Credential Manager or the Linux keyring.
   They are never written to files, logs or error messages, and never sent back to the
   interface.
 - Only the Rust side talks to databases; the interface calls it through `src/ipc`.
@@ -678,6 +1420,6 @@ To decide before building the screen concerned:
 3. **Schedule:** decided: a fixed 02:00 while Teiú Studio is open, a missed backup runs when
    it is next open, and it is off until turned on (the design shows daily).
 4. **Command search results** for engines without tables.
-5. **Missing forms:** new document, edit value and expiry, and add assistant are only
-   placeholders in the prototype.
+5. **Missing forms:** new document and add assistant are only placeholders in the prototype.
+   Edit value and expiry were too; see [Keys](#keys-redis) for what was built.
 6. **Fonts:** the design system asks to confirm the official wordmark font.

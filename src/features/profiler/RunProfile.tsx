@@ -1,4 +1,5 @@
-import { useApp, useT } from "../../app/store";
+import { engineOf, worksWith } from "../../app/engines";
+import { useActive, useApp, useT } from "../../app/store";
 import type { Run } from "../results/run";
 import { formatMs } from "./profiler";
 
@@ -6,7 +7,8 @@ import { formatMs } from "./profiler";
 export function RunProfile({ run }: { run: Run | undefined }) {
   const t = useT();
   const show = useApp((s) => s.show);
-  const openProfiler = <button className="btn" onClick={() => show({ name: "profiler" })}>{t("Open profiler")}</button>;
+  const engine = engineOf(useActive());
+  const openProfiler = worksWith(engine, "profiler") && <button className="btn" onClick={() => show({ name: "profiler" })}>{t("Open profiler")}</button>;
   if (run?.status !== "done") {
     return (
       <div className="state">

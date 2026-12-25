@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { engineOf, worksWith } from "../../app/engines";
 import { useActive, useApp, useT } from "../../app/store";
 import type { DbError } from "../../ipc";
 import { walker } from "../../theme";
@@ -32,9 +33,10 @@ export function ResultsPanel({ mode, setMode }: { mode: Mode; setMode(mode: Mode
 
   let summary = "";
   if (run?.status === "done") {
-    const count = run.columns ? t("{0} rows", run.rows.length) : t("{0} rows affected", run.affected);
+    // CQL does not say how many rows a write changed.
+    const counted = run.columns ? t("{0} rows", run.rows.length) : engineOf(active).id === "cassandra" ? "" : t("{0} rows affected", run.affected);
     const cut = run.truncated ? ` · ${t("showing the first {0}", run.rows.length)}` : "";
-    summary = `${count}${cut} · ${Math.round(run.elapsedMs)} ms`;
+    summary = [`${counted}${cut}`, `${Math.round(run.elapsedMs)} ms`].filter(Boolean).join(" · ");
   }
 
   return (
@@ -44,7 +46,7 @@ export function ResultsPanel({ mode, setMode }: { mode: Mode; setMode(mode: Mode
         <button className={`tab ${view === "history" ? "on" : ""}`} aria-pressed={view === "history"} onClick={() => show("history")}>{t("History")}</button>
         <button className={`tab ${view === "profile" ? "on" : ""}`} aria-pressed={view === "profile"} onClick={() => show("profile")}>{t("Profile")}</button>
         <span className="sp mu">{view === "results" ? summary : ""}</span>
-        <button className="btn" disabled={view !== "results" || !canExport(run)} onClick={() => useApp.getState().show({ name: "transfer" })}>{t("Export")}</button>
+        <button className="btn" disabled={view !== "results" || !canExport(run) || engineOf(active).keyValue} onClick={() => useApp.getState().show({ name: "transfer" })}>{t("Export")}</button>
         <button className="btn" aria-pressed={mode === "max"} onClick={() => toggle("max")}>{t(mode === "max" ? "Restore" : "Maximize")}</button>
         <button className="btn" aria-pressed={mode === "hidden"} onClick={() => toggle("hidden")}>{t(mode === "hidden" ? "Show" : "Hide")}</button>
       </div>
@@ -98,7 +100,7 @@ function Body({ run }: { run: Run | undefined }) {
       if (!run.columns) {
         return (
           <div className="state" role="status">
-            <b>{t("{0} rows affected", run.affected)}</b>
+            <b>{engineOf(active).id === "cassandra" ? t("Done. Cassandra does not say how many rows changed.") : t("{0} rows affected", run.affected)}</b>
             {run.destructive && <BackupOffer />}
           </div>
         );
@@ -114,7 +116,7 @@ function Body({ run }: { run: Run | undefined }) {
       }
       return (
         <>
-          {run.destructive && <div className="bar"><BackupOffer /></div>}
+          {run.destructive && worksWith(engineOf(active), "backup") && <div className="bar"><BackupOffer /></div>}
           <Grid columns={run.columns} rows={run.rows} />
         </>
       );
@@ -123,6 +125,8 @@ function Body({ run }: { run: Run | undefined }) {
 
 function BackupOffer() {
   const t = useT();
+  const active = useActive();
+  if (!worksWith(engineOf(active), "backup")) return null;
   return (
     <>
       <span className="mu">{t("Restore from a backup if this was a mistake.")}</span>

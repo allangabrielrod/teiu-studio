@@ -1,4 +1,4 @@
-# Development database for teiu studio. Local test credentials only.
+# Development databases for teiu studio. Local test credentials only.
 name: teiu-studio-dev
 services:
   postgres:
@@ -17,3 +17,199 @@ services:
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "teiu", "-d", "shop_dev"]
       interval: 2s
       retries: 30
+  mysql:
+    image: mysql:8.4
+    # Small on purpose: tests need little, and it runs beside PostgreSQL.
+    command:
+      - mysqld
+      # The profiler reads its statement digests.
+      - --performance-schema=ON
+      - --innodb-buffer-pool-size=64M
+      - --innodb-redo-log-capacity=32M
+      - --skip-log-bin
+      - --max-connections=100
+      - --table-open-cache=200
+    environment:
+      MYSQL_ROOT_PASSWORD: teiu
+      MYSQL_USER: teiu
+      MYSQL_PASSWORD: teiu
+      MYSQL_DATABASE: shop_dev
+    ports:
+      - "127.0.0.1:53306:3306"
+    volumes:
+      - ./seed-mysql.sql:/docker-entrypoint-initdb.d/seed.sql:ro
+    healthcheck:
+      # Over TCP: the server that runs the seed listens on a socket only.
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-u", "teiu", "-pteiu"]
+      interval: 2s
+      retries: 90
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    # There is no ARM image; other computers run it under emulation.
+    platform: linux/amd64
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Developer
+      MSSQL_SA_PASSWORD: Teiu-studio-1
+      # Small on purpose: it runs beside the other two.
+      MSSQL_MEMORY_LIMIT_MB: "1536"
+    # The image runs no scripts of its own, so the seed waits for the server here.
+    command:
+      - bash
+      - -c
+      - >
+        (until /opt/mssql-tools18/bin/sqlcmd -C -b -l 2 -U sa -P "$$MSSQL_SA_PASSWORD" -i /seed.sql;
+        do sleep 3; done > /tmp/seed.log 2>&1) & exec /opt/mssql/bin/sqlservr
+    ports:
+      - "127.0.0.1:51433:1433"
+    volumes:
+      - ./seed-sqlserver.sql:/seed.sql:ro
+    healthcheck:
+      # The seed creates this view last.
+      test:
+        - CMD-SHELL
+        - /opt/mssql-tools18/bin/sqlcmd -C -b -l 2 -U teiu -P teiu -d shop_dev -Q "SELECT TOP 1 * FROM dbo.seeded"
+      interval: 5s
+      retries: 90
+  mongo:
+    image: mongo:8
+    # Small on purpose: it runs beside the other databases.
+    command: ["mongod", "--wiredTigerCacheSizeGB", "0.25"]
+    environment:
+      # Turns authentication on.
+      MONGO_INITDB_ROOT_USERNAME: teiu
+      MONGO_INITDB_ROOT_PASSWORD: teiu
+    ports:
+      - "127.0.0.1:57017:27017"
+    volumes:
+      - ./seed-mongo.js:/docker-entrypoint-initdb.d/seed.js:ro
+    healthcheck:
+      # By the service's name: the server that runs the seed listens on localhost only.
+      test: ["CMD", "mongosh", "--quiet", "--host", "mongo", "--eval", "db.runCommand({ ping: 1 })"]
+      interval: 3s
+      retries: 60
+  redis:
+    image: redis:7-alpine
+    # Nothing is saved: the seed loads at every start, and the tests make the keys they need.
+    # `teiu` signs in as a user too. The image runs no scripts of its own, so the seed waits
+    # for the server here.
+    command:
+      - sh
+      - -c
+      - >
+        (until redis-cli -a teiu --no-auth-warning ping | grep -q PONG; do sleep 1; done;
+        redis-cli -a teiu --no-auth-warning < /seed.redis > /tmp/seed.log 2>&1) &
+        exec docker-entrypoint.sh redis-server --save "" --appendonly no --requirepass teiu
+        --user teiu on ">teiu" "~*" "&*" +@all
+    ports:
+      - "127.0.0.1:56379:6379"
+    volumes:
+      - ./seed-redis.txt:/seed.redis:ro
+    healthcheck:
+      # The seed sets this key last.
+      test: ["CMD-SHELL", "redis-cli -a teiu --no-auth-warning exists seeded | grep -q 1"]
+      interval: 2s
+      retries: 30
+  # A master and the Sentinel that names it, in one container: the address the Sentinel
+  # announces, 127.0.0.1, then reaches the master from inside and outside it. The password
+  # is the master's; the Sentinel asks for none.
+  redis-sentinel:
+    image: redis:7-alpine
+    command:
+      - sh
+      - -c
+      - |
+        redis-server --port 56380 --save "" --appendonly no --requirepass teiu --daemonize yes
+        until redis-cli -p 56380 -a teiu --no-auth-warning ping | grep -q PONG; do sleep 1; done
+        printf '%s\n' "port 56381" "sentinel monitor mymaster 127.0.0.1 56380 1" \
+          "sentinel auth-pass mymaster teiu" > /tmp/sentinel.conf
+        exec redis-sentinel /tmp/sentinel.conf
+    ports:
+      - "127.0.0.1:56380:56380"
+      - "127.0.0.1:56381:56381"
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -p 56381 sentinel get-master-addr-by-name mymaster | grep -q 56380"]
+      interval: 2s
+      retries: 30
+  # A cluster of three masters in one container, for the same reason. The nodes talk to each
+  # other on ports 16390-16392, which are not published.
+  redis-cluster:
+    image: redis:7-alpine
+    command:
+      - sh
+      - -c
+      - |
+        for n in 0 1 2; do
+          redis-server --port 5639$$n --requirepass teiu --masterauth teiu --save "" --appendonly no \
+            --cluster-enabled yes --cluster-config-file /tmp/nodes-$$n.conf --cluster-port 1639$$n \
+            --cluster-announce-ip 127.0.0.1 --cluster-announce-bus-port 1639$$n --daemonize yes
+        done
+        for n in 0 1 2; do
+          until redis-cli -p 5639$$n -a teiu --no-auth-warning ping | grep -q PONG; do sleep 1; done
+        done
+        redis-cli -a teiu --no-auth-warning --cluster create \
+          127.0.0.1:56390 127.0.0.1:56391 127.0.0.1:56392 --cluster-yes
+        exec tail -f /dev/null
+    ports:
+      - "127.0.0.1:56390:56390"
+      - "127.0.0.1:56391:56391"
+      - "127.0.0.1:56392:56392"
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >
+          for n in 0 1 2; do redis-cli -p 5639$$n -a teiu --no-auth-warning cluster info
+          | grep -q cluster_state:ok || exit 1; done
+      interval: 2s
+      retries: 30
+  oracle:
+    image: container-registry.oracle.com/database/free:23.26.3.0-lite
+    environment:
+      # The password of SYS and SYSTEM. The tests sign in as `teiu`, made by the seed.
+      ORACLE_PWD: Teiu-studio-1
+    # Small on purpose: it runs beside the others, and Free uses 2 GB at most.
+    mem_limit: 2560m
+    ports:
+      - "127.0.0.1:51521:1521"
+    volumes:
+      # The image runs these each time the database has started.
+      - ./seed-oracle.sql:/opt/oracle/scripts/startup/seed.sql:ro
+    healthcheck:
+      # The seed creates this view last.
+      test:
+        - CMD-SHELL
+        - echo "SELECT 'seeded' FROM seeded;" | sqlplus -L -s teiu/teiu@//127.0.0.1:1521/FREEPDB1 | grep -q '^seeded'
+      start_period: 60s
+      interval: 5s
+      retries: 90
+  cassandra:
+    image: cassandra:5.0
+    environment:
+      # Small on purpose: it runs beside the other databases.
+      MAX_HEAP_SIZE: 512M
+      HEAP_NEWSIZE: 128M
+      # The address it tells clients to use, as they reach it from outside the container.
+      CASSANDRA_BROADCAST_RPC_ADDRESS: 127.0.0.1
+    # Passwords, materialized views and functions are off by default. The image runs no
+    # scripts of its own, so the seed waits for the server here.
+    command:
+      - bash
+      - -c
+      - >
+        sed -i
+        -e 's/AllowAllAuthenticator/PasswordAuthenticator/'
+        -e 's/AllowAllAuthorizer/CassandraAuthorizer/'
+        -e 's/^materialized_views_enabled: false/materialized_views_enabled: true/'
+        -e 's/^user_defined_functions_enabled: false/user_defined_functions_enabled: true/'
+        /etc/cassandra/cassandra.yaml &&
+        { (until cqlsh -u cassandra -p cassandra -f /seed.cql; do sleep 5; done > /tmp/seed.log 2>&1) & }
+        && exec docker-entrypoint.sh cassandra -f
+    ports:
+      - "127.0.0.1:59042:9042"
+    volumes:
+      - ./seed-cassandra.cql:/seed.cql:ro
+    healthcheck:
+      # The seed creates this table last.
+      test: ["CMD", "cqlsh", "-u", "teiu", "-p", "teiu", "-e", "SELECT * FROM events.seeded"]
+      interval: 5s
+      retries: 90

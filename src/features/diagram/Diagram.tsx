@@ -6,6 +6,7 @@ import { arrange, boxes, detail, extent, routes, type Positions } from "./layout
 import { themeColors, toPng } from "./png";
 import { Art } from "../../theme/Art";
 import { errorMessage } from "../../app/errors";
+import { engineOf } from "../../app/engines";
 
 const ZOOMS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2];
 
@@ -41,6 +42,9 @@ interface Props {
 export function Diagram({ connectionId, database, schema, lead, current }: Props) {
   const t = useT();
   const theme = useApp((s) => s.theme);
+  /** MySQL and Cassandra have nothing below a database: `schema` is then the database itself. */
+  const schemaless = useApp((s) => ["mysql", "cassandra"].includes(engineOf(s.connections.find((c) => c.id === connectionId)).id));
+  const names = schemaless ? [database] : [database, schema];
   const { diagram, error } = useDiagram(connectionId, database, schema);
   /** Where boxes were dragged to; the others stay where they are arranged. */
   const [moved, setMoved] = useState<Positions>({});
@@ -61,7 +65,7 @@ export function Diagram({ connectionId, database, schema, lead, current }: Props
     const { notify } = useApp.getState();
     try {
       const png = await toPng(placed, lines, themeColors(canvas.current!));
-      const path = await api.exportDiagram(`${database}-${schema}`, png);
+      const path = await api.exportDiagram(names.join("-"), png);
       if (path) notify("Diagram saved to {0}", path);
     } catch (failure) {
       useApp.getState().notifyError(failure);
@@ -72,7 +76,7 @@ export function Diagram({ connectionId, database, schema, lead, current }: Props
 
   const description = diagram
     ? [
-        t("Entity diagram of {0}: {1} tables", `${database} · ${schema}`, diagram.tables.length),
+        t("Entity diagram of {0}: {1} tables", names.join(" · "), diagram.tables.length),
         ...diagram.relations.map((r) => t("{0} references {1}", `${r.table} (${r.columns.join(", ")})`, `${r.target} (${r.targetColumns.join(", ")})`)),
       ].join(". ")
     : "";
@@ -102,7 +106,7 @@ export function Diagram({ connectionId, database, schema, lead, current }: Props
           {!error && <Art className="wait" svg={walker(theme)} height={56} />}
         </div>
       ) : !placed.length ? (
-        <div className="state"><span className="mu">{t("No tables in this schema")}</span></div>
+        <div className="state"><span className="mu">{t(schemaless ? "No tables in this database" : "No tables in this schema")}</span></div>
       ) : (
         <div className="er" ref={canvas}>
           {/* The picture is described as a whole; the list below holds the columns. */}
