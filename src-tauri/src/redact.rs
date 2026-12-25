@@ -8,7 +8,9 @@ use sqlparser::tokenizer::{Token, Tokenizer, Whitespace};
 
 use crate::cql;
 use crate::drivers::Engine;
+use crate::drivers::redis_gate;
 use crate::oraclesql;
+use crate::redis_script;
 
 /// Left unquoted on purpose: a masked statement is a syntax error if run again,
 /// so it can never set a password to the placeholder.
@@ -87,6 +89,75 @@ fn masked_json(text: &str) -> String {
     out
 }
 
+/// A line of a Redis script as it may be stored. A command that is not allowed
+/// keeps at most its name, and one that mentions a secret its name and key.
+fn redis_line(line: &str) -> String {
+    let secret = |text: &str| mentions_secret(Engine::Redis, text);
+    if line.trim_start().starts_with('#') {
+        let lower = line.to_ascii_lowercase();
+        let hidden = secret(line) || lower.contains("auth");
+        return if hidden { "#".into() } else { line.into() };
+    }
+    let words = redis_script::lines(line).pop().and_then(|l| l.words);
+    let Some(words) = words else {
+        return if line.trim().is_empty() {
+            line.into()
+        } else {
+            MASK.into()
+        };
+    };
+    let name = String::from_utf8_lossy(&words[0]).to_ascii_uppercase();
+    if redis_gate::classify(&words).is_err() {
+        // These are the commands that take a password.
+        return match name.as_str() {
+            "AUTH" | "HELLO" | "ACL" | "CONFIG" | "MIGRATE" => format!("{name} {MASK}"),
+            _ => MASK.into(),
+        };
+    }
+    let kept = if matches!(name.as_str(), "PING" | "ECHO") {
+        1
+    } else {
+        2
+    };
+    if !secret(line) || words.len() <= kept {
+        return line.into();
+    }
+    let mut shown: Vec<_> = words[..kept]
+        .iter()
+        .map(|w| redis_script::quoted(w))
+        .collect();
+    shown.push(MASK.into());
+    shown.join(" ")
+}
+
+/// A command the server reports, such as one of its slow log, as it is shown:
+/// without the arguments of those that take a password or mention a secret.
+pub fn redis_shown(words: &[Vec<u8>]) -> String {
+    let name = words
+        .first()
+        .map(|w| String::from_utf8_lossy(w).to_ascii_uppercase())
+        .unwrap_or_default();
+    let text: Vec<_> = words.iter().map(|w| redis_script::quoted(w)).collect();
+    let sets = name == "CONFIG" && words.get(1).is_some_and(|w| w.eq_ignore_ascii_case(b"set"));
+    let kept = if sets || matches!(name.as_str(), "AUTH" | "HELLO" | "ACL" | "MIGRATE") {
+        1
+    } else if mentions_secret(Engine::Redis, &text.join(" ")) {
+        2
+    } else {
+        text.len()
+    };
+    let mut shown: Vec<_> = text.iter().take(kept).cloned().collect();
+    if text.len() > kept {
+        shown.push(MASK.into());
+    }
+    shown.join(" ")
+}
+
+fn redis(script: &str) -> String {
+    let lines: Vec<_> = script.split('\n').map(redis_line).collect();
+    lines.join("\n")
+}
+
 /// As [`redact_for`], for a PostgreSQL script.
 pub fn redact(sql: &str) -> String {
     redact_for(Engine::Postgres, sql)
@@ -95,6 +166,10 @@ pub fn redact(sql: &str) -> String {
 /// `sql` as it may be stored: in each statement that mentions a password, every
 /// string literal is masked and comments are dropped.
 pub fn redact_for(engine: Engine, sql: &str) -> String {
+    // A Redis password is a bare word, so what is not understood is hidden too.
+    if engine == Engine::Redis {
+        return redis(sql);
+    }
     if !mentions_secret(engine, sql) {
         return sql.to_owned();
     }
@@ -329,5 +404,44 @@ mod tests {
             text,
             "find app.users\nfilter {\"password\": <redacted>, \"name\": {\"$in\": [<redacted>]}}"
         );
+    }
+
+    #[test]
+    fn hides_the_password_of_a_redis_auth() {
+        // Act
+        let stored = redact_for(Engine::Redis, "auth ana hunter2");
+
+        // Assert
+        assert_eq!(stored, "AUTH <redacted>");
+    }
+
+    #[test]
+    fn hides_a_redis_line_it_does_not_understand() {
+        // Act
+        let stored = redact_for(Engine::Redis, "AUHT hunter2\nPING");
+
+        // Assert
+        assert_eq!(stored, "<redacted>\nPING");
+    }
+
+    #[test]
+    fn keeps_the_key_of_a_redis_line_that_mentions_a_secret() {
+        // Act
+        let stored = redact_for(Engine::Redis, "SET user:password hunter2");
+
+        // Assert
+        assert_eq!(stored, "SET user:password <redacted>");
+    }
+
+    #[test]
+    fn keeps_a_redis_script_without_secrets_as_typed() {
+        // Arrange
+        let script = "# carts\nHSET cart:1 \"a b\" 2\n\nGET user:token";
+
+        // Act
+        let stored = redact_for(Engine::Redis, script);
+
+        // Assert
+        assert_eq!(stored, script);
     }
 }

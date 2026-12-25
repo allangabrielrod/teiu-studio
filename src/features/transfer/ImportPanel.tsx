@@ -9,6 +9,9 @@ import { Waiting } from "./Waiting";
 import { errorDetail, errorMessage } from "../../app/errors";
 
 const sqlServerIrreversible = "Some of these batches may not be undone: they call procedures, run text, reach another server or take sequence numbers. If the import stops, what they did may stay.";
+const oracleIrreversible = "Some of these statements cannot be undone: DDL commits, a PL/SQL block or a procedure may commit, and sequence numbers are not returned. If the import stops, what they did stays.";
+const mysqlIrreversible = "Some of these statements cannot be undone: MySQL commits them right away, or their tables cannot roll back. If the import stops, what they did stays.";
+const irreversibleNotes: Partial<Record<string, string>> = { sqlserver: sqlServerIrreversible, oracle: oracleIrreversible };
 
 export function ImportPanel() {
   const t = useT();
@@ -62,6 +65,9 @@ export function ImportPanel() {
         {script && engine.id === "sqlserver" && (
           <span className="mu">{t("The script runs batch by batch, at each GO, in one transaction. Sequence and identity numbers it takes are not returned if it fails.")}</span>
         )}
+        {script && engine.id === "oracle" && (
+          <span className="mu">{t("Oracle commits before and after CREATE, ALTER, DROP and TRUNCATE: a script that fails keeps what ran up to them.")}</span>
+        )}
         <button className="btn" style={{ justifyContent: "center" }} disabled={!connected || running || !works} onClick={() => void choose()}>
           {t("Choose file")}
         </button>
@@ -91,7 +97,7 @@ export function ImportPanel() {
           sql={pending.sql}
           risks={pending.risks}
           more={pending.more}
-          note={pending.irreversible ? t(engine.id === "sqlserver" ? sqlServerIrreversible : "Some of these statements cannot be undone: MySQL commits them right away, or their tables cannot roll back. If the import stops, what they did stays.") : undefined}
+          note={pending.irreversible ? t(irreversibleNotes[engine.id] ?? mysqlIrreversible) : undefined}
           onConfirm={() => void start(pending.connectionId, pending.target, true)}
           onCancel={decline}
         />

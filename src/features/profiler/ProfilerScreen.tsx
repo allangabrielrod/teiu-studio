@@ -9,6 +9,7 @@ import { DocumentProfiler } from "./DocumentProfiler";
 import { Failure, Waiting } from "../results/ResultsPanel";
 import { CHART_MINUTES, SLOW_MS, explainable, formatMs, lastMinute, meanMs, minuteMeans, runnable, since, slowCount, slowMinutes, slowest } from "./profiler";
 import { POLL_MS, useProfiler } from "./store";
+import { SlowLogScreen } from "./SlowLog";
 import { errorMessage } from "../../app/errors";
 
 const PRELOAD = "shared_preload_libraries = 'pg_stat_statements'";
@@ -23,6 +24,12 @@ const grant = (user: string) =>
 const serverState = (user: string) => {
   const login = `[${user.replace(/]/g, "]]")}]`;
   return `-- SQL Server 2022 and later\nGRANT VIEW SERVER PERFORMANCE STATE TO ${login};\n-- SQL Server 2019 and earlier\nGRANT VIEW SERVER STATE TO ${login};`;
+};
+
+/** The grants a user needs, with the name written as Oracle reads it. */
+const oracleGrants = (user: string) => {
+  const login = /^[A-Za-z][A-Za-z0-9_$#]*$/.test(user) ? user : `"${user.replace(/"/g, "")}"`;
+  return ["v_$sqlarea", "v_$session", "v_$parameter"].map((view) => `GRANT SELECT ON sys.${view} TO ${login};`).join("\n");
 };
 
 export function ProfilerScreen() {
@@ -49,6 +56,8 @@ export function ProfilerScreen() {
     );
   }
   if (engineOf(active).documents) return <DocumentProfiler id={active.id} />;
+  // Redis keeps no statement statistics: its profiler is the slow log.
+  if (engineOf(active).keyValue) return <SlowLogScreen key={active.id} id={active.id} />;
   return <Profile id={active.id} target={`${active.id}/${active.host}:${active.port}/${database}`} />;
 }
 
@@ -87,6 +96,7 @@ function Profile({ id, target }: { id: string; target: string }) {
     return <Unavailable installed={snapshot.status === "notLoaded"} id={id} />;
   }
   if (snapshot.status === "noPrivilege" && engine === "sqlserver") return <NoServerState id={id} />;
+  if (snapshot.status === "noPrivilege" && engine === "oracle") return <NoViews id={id} />;
   if (snapshot.status !== "ready" && snapshot.status !== "profilerOff") return <NoDigests reason={snapshot.status} id={id} />;
 
   return (
@@ -182,6 +192,31 @@ function NoServerState({ id }: { id: string }) {
   );
 }
 
+/** What to do when an Oracle user may not read the dynamic views. */
+function NoViews({ id }: { id: string }) {
+  const t = useT();
+  const { copyToEditor } = useApp();
+  const user = useActive()?.user ?? "";
+  const poll = useProfiler((s) => s.poll);
+  const code = oracleGrants(user);
+  return (
+    <main className="main">
+      <section className="panel" style={{ flex: 1 }}>
+        <div className="state">
+          <b>{t("The profiler needs permission to read the server's statistics")}</b>
+          <span>{t("Your user is not allowed to read the server's dynamic performance views.")}</span>
+          <span className="mu">{t("Ask an administrator to run this, signed in as SYS:")}</span>
+          <pre className="mono" style={{ margin: 0 }}>{code}</pre>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button className="btn" onClick={() => copyToEditor(code)}>{t("Copy to editor")}</button>
+            <button className="btn pri" onClick={() => void poll(id)}>{t("Check again")}</button>
+          </div>
+        </div>
+      </section>
+    </main>
+  );
+}
+
 function Card({ label, value, note, bad }: { label: string; value: string | number; note: string; bad?: boolean }) {
   return (
     <div className="stat">
@@ -196,7 +231,7 @@ export function Cards() {
   const t = useT();
   const { snapshot, samples, paused } = useProfiler();
   const engine = engineOf(useActive()).id;
-  const sinceNote = engine === "sqlserver" ? "by mean, of cached plans" : engine === "mongodb" ? "by mean, of profiled operations" : "by mean, since reset";
+  const cached = engine === "sqlserver" ? "by mean, of cached plans" : engine === "oracle" ? "by mean, of cached statements" : engine === "mongodb" ? "by mean, of profiled operations" : "by mean, since reset";
   if (snapshot?.status !== "ready") return null;
   const recent = lastMinute(samples, Date.now());
   const window = t(paused ? "paused" : recent ? "last minute" : "measuring…");
@@ -205,7 +240,7 @@ export function Cards() {
     <div style={{ display: "flex", gap: 10 }}>
       <Card label={t("Queries / min")} value={recent?.perMinute ?? "—"} note={window} />
       <Card label={t("Mean latency")} value={recent?.meanMs != null ? formatMs(recent.meanMs) : "—"} note={window} />
-      <Card label={t("Slow queries (> 40 ms)")} value={slow} bad={slow > 0} note={t(sinceNote)} />
+      <Card label={t("Slow queries (> 40 ms)")} value={slow} bad={slow > 0} note={t(cached)} />
       <Card label={t("Connections")} value={`${snapshot.connections} / ${snapshot.maxConnections}`} note={t("whole server")} />
     </div>
   );
@@ -277,7 +312,7 @@ export function Slowest() {
     : snapshot.statements;
   const time = (at: number) => clockTime(at, language);
   const note = !recording
-    ? t(engine === "sqlserver" ? "of the plans still in the server's cache" : engine === "mongodb" ? "of the operations still in system.profile" : "since the server's statistics were reset")
+    ? t(engine === "sqlserver" ? "of the plans still in the server's cache" : engine === "oracle" ? "of the statements still in the shared pool" : engine === "mongodb" ? "of the operations still in system.profile" : "since the server's statistics were reset")
     : recording.end
       ? t("recorded from {0} to {1}", time(recording.start.at), time(recording.end.at))
       : t("recording since {0}", time(recording.start.at));
@@ -297,7 +332,7 @@ export function Slowest() {
         <div className="state"><span className="mu">{t("No queries yet")}</span></div>
       ) : (
         // The highest time of one run cannot be told for a period, only since the reset.
-        <StatementTable statements={slowest(statements)} withMax={!recording} />
+        <StatementTable statements={slowest(statements)} withMax={!recording && engine !== "oracle"} />
       )}
     </section>
   );
@@ -338,6 +373,7 @@ function StatementTable({ statements, withMax }: { statements: StatementStats[];
 const placeholders: Partial<Record<string, string>> = {
   mysql: "Replace ? and ... with values, then explain.",
   sqlserver: "Replace the @ parameters with values, then explain.",
+  oracle: "Replace the bind variables with values, then explain.",
 };
 
 /** Opens the planner on a new tab holding the statement. Nothing runs. */

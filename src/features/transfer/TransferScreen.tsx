@@ -6,10 +6,13 @@ import { useDocuments } from "../documents/store";
 import type { ExportFormat, ExportSource } from "../../ipc";
 import { canExport, resultWarnings, useExport } from "./export";
 import { ImportPanel } from "./ImportPanel";
+import { KeyTransfer } from "./KeyTransfer";
 import { useTableList } from "./tables";
 import { Waiting } from "./Waiting";
 
 export function TransferScreen() {
+  const keys = engineOf(useActive()).keyValue;
+  if (keys) return <KeyTransfer />;
   return (
     <main className="main">
       <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>

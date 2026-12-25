@@ -160,7 +160,7 @@ or reads a password.
 
 ### New and edit connection
 
-**Partial**: PostgreSQL, MySQL, SQL Server, Oracle, [MongoDB](#mongodb), Redis (Standalone only) and
+**Partial**: PostgreSQL, MySQL, SQL Server, Oracle, [MongoDB](#mongodb), Redis and
 Cassandra.
 
 The SSH tunnel signs in with a private key (typed or picked with **Choose a key file**), with
@@ -197,7 +197,7 @@ the system password store.
 | SQL Server | 1433 | server, instance name, database (`master`), user, password | Authentication: SQL Server (Windows and Microsoft Entra ID are planned). Encryption: Mandatory, Optional, Strict; Trust server certificate |
 | Oracle | 1521 | host, service name or SID (`ORCL`), wallet folder, user, password | Connect by: Service name, SID, TNS. Role: Default, SYSDBA, SYSOPER |
 | MongoDB | 27017 | connection string (optional), host, auth database (`admin`), replica set, user, password | TLS: Off, On |
-| Redis | 6379 | host, database number (`0`), user (optional), password | Mode: Standalone, Sentinel, Cluster. TLS: Off, On |
+| Redis | 6379 | host, database number (`0`), user (optional), password, Sentinel master name (`mymaster`) | Mode: Standalone, Sentinel, Cluster. TLS: Off, On |
 | Cassandra | 9042 | contact points, local datacenter (`datacenter1`), keyspace, user, password | TLS: Off, On |
 
 Actions: **Test connection** (success, or the address that did not answer and what to check),
@@ -211,8 +211,8 @@ system's trusted authorities. Through an SSH tunnel, a MySQL connection goes thr
 
 For Redis, **TLS** On encrypts and checks the certificate and the host name against the
 system's trusted authorities; there is no way to skip the check or to name an authority of your
-own. The user is optional (an ACL user), and so is the password. Sentinel and Cluster are
-shown disabled, and connecting to a node of either is refused.
+own. The user is optional (an ACL user), and so is the password. See [Keys](#keys-redis) for
+**Sentinel** and **Cluster**.
 
 Editing keeps the engine fixed. An empty password keeps the stored one. A stored password is
 only reused for the host, port, user and SSH tunnel (host, port, user, way of signing in) it
@@ -399,8 +399,8 @@ statement, and is enforced by asking the server to stop it.
 history, saved queries, export (CSV, JSON and SQL inserts),
 [table editor and structure](#table-editor-and-structure-table-structure), the ER diagram, the
 formatter, safety, [import](#import-and-export-transfer), the
-[query planner](#query-planner-plan) and the [profiler](#profiler-profiler) are done. Backup is
-planned, and disabled.
+[query planner](#query-planner-plan), the [profiler](#profiler-profiler) and
+[backup and restore](#sql-server-1) are done.
 
 The tree shows the server's databases (system ones only when connected to) and logins; a
 database has its schemas and users; a schema has tables, views, stored procedures, functions,
@@ -416,9 +416,10 @@ same batch may still run. Cancel and the query timeout stop the running batch.
 ## Oracle
 
 **Partial.** Connections by service name, SID or TNS name, with a role and an SSH tunnel, the
-object browser, the editor, history, saved queries, CSV and JSON export and safety are done.
-The table editor and structure, the ER diagram, import, SQL inserts, the formatter, the
-planner, the profiler and backup are planned, and disabled. It needs no Oracle client
+object browser, the editor, history, saved queries, CSV and JSON export, [import](#import-and-export-transfer),
+the [planner](#query-planner-plan), the [profiler](#profiler-profiler) and safety are done.
+The table editor and structure, the ER diagram, SQL inserts and the formatter are planned, and
+disabled; [backup and restore](#oracle-1) are not offered. It needs no Oracle client
 libraries. The driver, Oracle's own `oracledb`, is a beta. Tested against Oracle Database 23ai
 Free; the driver supports 12 and later, which has not been tried.
 
@@ -548,12 +549,19 @@ It guards against mistakes, not against intent.
   are not database writes are not stopped. The real guarantee is a database user with only read
   privileges.
 
-- Redis has no read-only session. The interface sends no command text: it asks for the
-  operations of the Keys screen, and every command they send goes through an allow-list. A
-  command that is not on it is never sent, whatever the connection allows, among them `KEYS`,
-  `FLUSHDB`, `FLUSHALL`, scripts and functions, `CONFIG SET`, `MODULE` and `DEBUG`; a
-  read-only connection also sends none that writes. The real guarantee is again an ACL user
+- Redis has no read-only session. Every command, from the keys screen or typed in the
+  [console](#redis-console), goes through an allow-list. A command that is not on it is never
+  sent, whatever the connection allows, among them `KEYS`, `FLUSHDB`, `FLUSHALL`, `AUTH`,
+  `SELECT`, scripts and functions, `CONFIG SET`, `ACL LIST` and `ACL SETUSER`, `MODULE`,
+  `DEBUG`, `SORT`, `RESTORE`, `MIGRATE`, blocking commands, subscriptions and `MONITOR`.
+  `CONFIG GET` reads only a few settings that hold no password or path. A read-only or
+  production connection also sends none that writes. The real guarantee is again an ACL user
   without write permission.
+- In the console these are confirmed, with the connection name in production: commands that
+  remove data (`DEL`, `UNLINK`, `HDEL`, `SREM`, `ZREM`, the pops, `LREM`, `LTRIM`, `XDEL`,
+  `XTRIM`, `XADD` with `MAXLEN` or `MINID`, an expiry of zero or less, or at a fixed time),
+  and those that replace another key (`RENAME`, `COPY … REPLACE`, `BITOP` and the `…STORE`
+  commands). `SET` and `HSET` over an existing key are not confirmed.
 
 For Oracle, `DROP`, `TRUNCATE`, `PURGE`, a `DELETE` or `UPDATE` without `WHERE`, a `MERGE`
 that deletes, dropping or truncating part of a table, and a PL/SQL block or `CALL` that names
@@ -669,6 +677,25 @@ on the database, and the screen says so.
 - The index suggestion is the one SQL Server itself reports as missing, on measured and
   estimated plans alike.
 
+With Oracle the button also reads **Show execution plan**. The plan comes from `EXPLAIN PLAN`,
+written to the server's temporary `SYS.PLAN_TABLE$` and rolled back, on a connection of its own.
+For a query the server keeps that connection read-only (Oracle 23 and later). It does not see the editor's
+uncommitted changes or session settings.
+
+- `EXPLAIN PLAN` runs nothing. A script of several statements, PL/SQL and DDL are refused.
+- A query (`SELECT`, `WITH`) that a read-only connection could send is then run to the end,
+  with `statistics_level = ALL`, and the measured figures are read from `V$SESSION` and
+  `V$SQL_PLAN_STATISTICS_ALL`. A user who may not read them gets the estimated plan, and the
+  screen says so.
+- `INSERT`, `UPDATE`, `DELETE`, `MERGE` and queries that may run code that writes (a user's
+  function, a sequence, `FOR UPDATE`) are never run: the estimated plan is shown.
+  Destructive statements are still confirmed. The server only explains a write on a session
+  that can write, so a read-only connection gets an error for one.
+- Bind variables cannot be given values, so a statement with them is not explained.
+- The index suggestion is for a measured full scan that keeps less than a tenth of the rows the
+  table's statistics report, discarding at least 1,000, filtered by equalities joined by `AND`
+  or by one range.
+
 ### Profiler (`Profiler`)
 
 **Done**, not yet tried in the native window. Numbers come from `pg_stat_statements`, for the
@@ -714,6 +741,16 @@ current database. When the server does not have it, the screen says so and how t
     the most total time, are read.
   - **Explain** strips the parameter declarations; a statement with `@` parameters stays in the
     editor to be completed.
+
+- **Oracle** numbers come from `V$SQLAREA`, for statements run by schemas that are not Oracle's
+  own (and the connection's current schema). The user needs `SELECT` on `V$SQLAREA`,
+  `V$SESSION` and `V$PARAMETER`; without it the screen shows the grants to ask for. These views
+  need no licensed pack.
+  - The counters are those of the statements still in the shared pool. A statement that ages
+    out, or a restart, takes its figures with it. The server keeps no longest time, so there is
+    no **max**. At most 2,000 statements, those with the most total time, are read.
+  - **Connections** are user sessions against the `sessions` parameter.
+  - **Explain** takes a statement with bind variables to the editor to be completed.
 
 ### Table editor and structure (`Table`, `Structure`)
 
@@ -825,6 +862,18 @@ On SQL Server the schema selector starts at `dbo`.
     take hexadecimal (`0x…`); identity columns named by the file get its values; empty text
     is refused for columns that are not text, and so are characters a `varchar` column cannot
     store.
+  - Oracle: a script runs statement by statement, split as in the editor. `COMMIT`, `ROLLBACK`,
+    `SAVEPOINT`, `SET TRANSACTION`, `SET CONSTRAINT` and SQL*Plus commands (`SET DEFINE`,
+    `PROMPT`, `REM`, `@file`…) are refused. Statements a rollback may not undo are confirmed
+    first: DDL, which commits before and after it runs, PL/SQL blocks and `CALL`, anything
+    else that is not a query or a write of rows, and any use of `NEXTVAL`. When the file
+    commits, the import goes on and a later failure says up to which statement it may have
+    been kept. A commit is seen by the transaction's id; an autonomous transaction is not. CSV
+    and JSON rows are all or nothing. Dates and timestamps are read as
+    `YYYY-MM-DD[ HH:MI:SS[.F]]` (or with `T`), numbers with a `.`; `RAW` and `BLOB` take
+    hexadecimal; `true` and `false` go into `NUMBER` columns as 1 and 0. Oracle has no empty
+    text, so `""` is imported as `NULL`. A cancel on a TLS connection takes effect only between
+    statements or batches.
   - Read-only connections cannot import; production needs **Enable writing**.
   - Imports are not recorded in the history. Column mapping and preview are not designed.
 - **Export** query results or a table as CSV, JSON or SQL inserts, with optional column
@@ -929,6 +978,44 @@ differences:
 - Views, triggers and routines keep their definers, which the user must be allowed to set.
 - **Verify identity** trusts the system's certificates, and is refused through an SSH tunnel.
 
+#### SQL Server
+
+SQL Server writes its backups itself, on its own disk, so nothing is installed and no file
+reaches this computer. The screen says so. The design has no screen for this: it is the one
+above with these differences.
+
+- **Back up now** runs `BACKUP DATABASE` with `COPY_ONLY` (the server's own differential backups
+  are not affected) and `CHECKSUM`, into the server's default backup folder, as a `.bak` file.
+  The list shows its path there. Only schema and data together; there is no folder to choose.
+  Compression is used unless unticked, except on Express, which cannot.
+- No password encrypts the file, and Teiú Studio cannot copy, download or delete it. So a
+  schedule keeps every backup, and the files are removed on the server.
+- **Check:** `RESTORE VERIFYONLY` with `CHECKSUM`: **verified** means that the server read the
+  file back, not that it was restored. A user without `CREATE DATABASE` gets **not verified**.
+- **Restore** works from the list, or from **Restore from a server file…** by its path on the
+  server. The file must hold exactly one full database backup, and is verified first.
+  - A new database gets data and log files of its own in the server's default folders, and is
+    removed if the restore fails or is cancelled.
+  - **Replacing** replaces the whole database, also what was created after the backup. The
+    backup is restored under a temporary name, and only then are the two swapped and the old one
+    dropped, so a failed or cancelled restore leaves the database as it was. It needs disk space
+    for both, closes the open sessions, and the database is then owned by the restoring login.
+    System databases are refused. It is confirmed, in production by typing the connection name.
+- A cancelled backup is not listed; the server may keep part of its file. The database of a
+  restore cancelled part-way is dropped, but the server may keep its data files.
+- The user needs the server's permissions to back up and restore (`db_backupoperator` or more,
+  and `dbcreator` to restore). Azure SQL Database, Synapse and Managed Instance are refused:
+  they make their own backups.
+- Tested against Azure SQL Edge, not SQL Server 2022 or a Windows server.
+
+#### Oracle
+
+**Not offered**: the rail's button is disabled and says why. Data Pump (`expdp`, `impdp`) and
+RMAN run on the database server and write to its disks, which a desktop client cannot reach,
+and a script assembled by the app (DDL and rows) would not be a backup that can be trusted to
+restore. Ask the database administrator for a Data Pump or RMAN backup. **Export** saves the
+rows of a table as CSV or JSON, which is not a backup.
+
 ### Command search (`Search`)
 
 **Done.** `⌘/Ctrl K` or the field in the top bar opens one search over connections, tables,
@@ -1027,9 +1114,11 @@ only; the other screens are the ones designed for PostgreSQL, adapted as below.
 
 ### Keys (Redis)
 
-**Partial**: Standalone servers only. It takes the place of the SQL workspace for a Redis
-connection; the other tools of the rail that need SQL or tables, and Import and export, are
-disabled. Nothing is recorded in the history.
+**Done**, with the limits below. It takes the place of the SQL workspace for a Redis
+connection, with a [console](#redis-console) beside it (**Keys** and **Console** switch
+between them). Saved queries, History, Profiler and Import and export work; the other tools of
+the rail need SQL or tables and are disabled. What the keys screen does is not recorded in the
+history.
 
 - The tree lists the databases (`db0`…), in each the folders of keys that share what comes
   before the first `:`, and the ACL users. It reads about 10,000 keys of a database to find the
@@ -1047,6 +1136,65 @@ disabled. Nothing is recorded in the history.
 - **Change expiry** (not designed either) sets a number of seconds or removes the expiry.
 - **Delete** asks first. In production, it and an edit that drops elements also need the
   connection name typed.
+
+### Redis console
+
+**Done.** The SQL workspace's editor and results, for Redis commands: one command per line,
+quoted as `redis-cli` quotes (`"a b"`, `"\x00"`, `'it\'s'`), with `#` comments. **Run** sends the
+selection or the whole tab. Every line is checked against the [allow-list](#safety) before the
+first is sent; a command the server refuses stops the script at its line, and what ran before
+stays. It is not a transaction. The grid shows the reply of the last command, at most the row
+limit of Settings. **Cancel** stops waiting and sends nothing more, but cannot stop a command
+already sent. There is no completion, formatter or planner, and the query timeout of Settings
+does not apply: a command has 30 seconds.
+
+Scripts are recorded in the history and can be saved, as SQL is. A line that is not understood
+or not allowed is hidden whole there, except that `AUTH`, `HELLO`, `ACL`, `CONFIG` and
+`MIGRATE` keep their name. An allowed line that mentions a password, token or secret keeps its
+command and first argument only. A secret in a line that names none of those words is not
+recognized. A script that loses anything this way cannot be saved.
+
+### Redis profiler
+
+**Done.** The Profiler screen shows the server's slow log (`SLOWLOG GET`, the 128 newest
+entries of each node), the slowest first, with the threshold the server logs from, and takes a
+command to the console. It is read on opening and on **Refresh**; there are no per-minute
+figures or recording. Arguments of commands that take or mention a password are hidden. The
+app never changes the threshold or clears the log.
+
+### Redis keys in files
+
+**Done.** Import and export works with keys instead of tables. **Export** writes every key that
+matches the pattern to a JSON file, whole values and remaining expiry included: strings,
+hashes, lists, sets and sorted sets. Streams and other types are left out and counted. It is
+not a snapshot: keys that change while it runs are written as they are when read.
+
+**Import** reads such a file, checks all of it before writing anything, and writes one key at a
+time, each in a transaction with its expiry, which counts again from the import. If keys of
+the file exist already, it asks before replacing them (with the connection name in production),
+and replaces only those that existed then. A failure or Cancel leaves the keys already
+written. It is refused on a read-only connection and on production until writing is enabled.
+
+### Redis Sentinel and Cluster
+
+**Done**, with the limits below. The same allow-list, read-only default and confirmations
+apply.
+
+- **Sentinel:** the host and port (26379) are a Sentinel's, or several separated by commas,
+  and the master is found by its name. Sentinels are asked without signing in, and with the
+  connection's user and password only if they demand it; a Sentinel with a password of its own
+  is not supported. The server it names must say it is the master. After a failover,
+  reconnect: the app does not follow it while connected.
+- **Cluster:** give any node, or several. The app keeps a connection to each master and sends
+  each command to the one that holds its first key; keys of different slots in one command are
+  refused by the server. Only database 0. The keys screen, export and slow log cover every
+  master; a console command without a key (`DBSIZE`, `SCAN`, `INFO`) asks one node only.
+  When a key has moved, the command fails and the next one reads the slots again. A slot being
+  migrated (`ASK`) is not followed. Replicas are not read.
+- With **TLS**, each certificate must name the address Sentinel or the cluster announces.
+- With an **SSH tunnel**, every connection goes through it, with no local port. All the
+  announced addresses, not only the one typed, must be reachable from the SSH server; a
+  cluster that announces addresses only clients outside it can reach does not work.
 
 ## Settings
 

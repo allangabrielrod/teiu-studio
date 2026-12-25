@@ -154,6 +154,7 @@ fn connecting(
         ssh,
         mongo,
         oracle: _,
+        redis: _,
     } = profile;
     if *engine != Engine::MongoDb {
         return Err(DbError::other("This is not available for {0} yet").arg(engine.name()));

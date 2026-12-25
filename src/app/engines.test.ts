@@ -142,12 +142,12 @@ describe("worksWith", () => {
     expect(works).toBe(true);
   });
 
-  it("keeps backup closed for SQL Server", () => {
+  it("opens backup for SQL Server", () => {
     // Act
     const works = worksWith(sqlServer, "backup");
 
     // Assert
-    expect(works).toBe(false);
+    expect(works).toBe(true);
   });
 });
 
@@ -168,19 +168,6 @@ describe("switchEngine to and from Cassandra", () => {
 
     // Assert
     expect(next.profile.host).toBe("db1");
-  });
-});
-
-describe("worksWith", () => {
-  it("offers no import and export to an engine that stores keys", () => {
-    // Arrange
-    const redis = engines.find((e) => e.id === "redis")!;
-
-    // Act
-    const works = worksWith(redis, "transfer");
-
-    // Assert
-    expect(works).toBe(false);
   });
 });
 

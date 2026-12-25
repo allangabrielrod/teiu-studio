@@ -21,7 +21,7 @@ import { TitleBar } from "./TitleBar";
 export function App() {
   const t = useT();
   const engine = engineOf(useActive());
-  const { loaded, load, theme, screen, connections, toast, language } = useApp();
+  const { loaded, load, theme, screen, connections, toast, language, keyConsole } = useApp();
 
   useEffect(() => void load(), [load]);
   useIdleDisconnect();
@@ -89,9 +89,10 @@ export function App() {
       if (!savesQuery(e)) return;
       // The webview would otherwise offer to save the page.
       e.preventDefault();
-      const { connections, activeId, screen, deleting, askSave } = useApp.getState();
+      const { connections, activeId, screen, deleting, askSave, keyConsole } = useApp.getState();
       const { documents, keyValue } = engineOf(connections.find((c) => c.id === activeId));
-      if (connections.length === 0 || screen.name !== "workspace" || deleting || keyValue) return;
+      // Only the SQL editor, the Redis console and the documents screen have something to save.
+      if (connections.length === 0 || screen.name !== "workspace" || deleting || (keyValue && !keyConsole)) return;
       if (!documents) askSave(true);
       else if (useDocuments.getState().selected?.connectionId === activeId) useDocuments.getState().setSaving(true);
     };
@@ -108,7 +109,7 @@ export function App() {
   const home = !welcome && screen.name === "home";
   // A table is opened from the tree and lives in the SQL workspace.
   const entry = screen.name === "form" || screen.name === "home" ? undefined : screens[screen.name === "table" ? "workspace" : screen.name];
-  const workspaceTitle = engine.documents ? "MongoDB documents" : engine.keyValue ? "Redis keys" : null;
+  const workspaceTitle = engine.documents ? "MongoDB documents" : engine.keyValue ? (keyConsole ? "Redis console" : "Redis keys") : null;
   const heading = screen.name === "form" ? (screen.id ? "Edit connection" : "New connection") : screen.name === "table" ? tableTitle : screen.name === "workspace" && workspaceTitle ? workspaceTitle : entry?.title;
   const title = welcome || !heading ? "Teiú Studio" : `${t(heading)} — Teiú Studio`;
 

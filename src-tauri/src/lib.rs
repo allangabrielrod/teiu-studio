@@ -10,9 +10,12 @@ pub mod guard;
 mod history;
 pub mod import;
 mod json_file;
+mod key_commands;
+pub mod key_transfer;
 mod mysql_script;
 mod oraclesql;
 mod redact;
+mod redis_script;
 mod saved;
 mod socks;
 pub mod ssh;
@@ -84,6 +87,9 @@ pub fn run() {
             commands::set_key_expiry,
             commands::save_key,
             commands::delete_key,
+            key_commands::slow_log,
+            key_commands::export_keys,
+            key_commands::import_keys,
             commands::list_history,
             commands::clear_history,
             commands::list_saved,

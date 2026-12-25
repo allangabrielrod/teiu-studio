@@ -45,6 +45,9 @@ interface State {
   databases: Record<string, string>;
   /** Bumped to make the tree forget what it loaded for a connection. */
   treeVersion: Record<string, number>;
+  /** A key-value connection shows the command console instead of its keys. */
+  keyConsole: boolean;
+  showKeyConsole(open: boolean): void;
   tabs: Tab[];
   tabId: number;
   runs: Record<number, Run>;
@@ -192,6 +195,8 @@ export const useApp = create<State>()((set, get) => {
     completion: {},
     databases: readDatabases(),
     treeVersion: {},
+    keyConsole: false,
+    showKeyConsole: (keyConsole) => set({ keyConsole }),
     tabs: [{ id: 1, label: "query_1.sql", sql: "" }],
     tabId: 1,
     runs: {},
@@ -372,7 +377,7 @@ export const useApp = create<State>()((set, get) => {
 
     newTab() {
       const id = ++tabSeq;
-      set((s) => ({ tabs: [...s.tabs, { id, label: `query_${id}.sql`, sql: "" }], tabId: id, selection: "" }));
+      set((s) => ({ tabs: [...s.tabs, { id, label: `query_${id}.sql`, sql: "" }], tabId: id, selection: "", keyConsole: true }));
     },
     async openQuery(sql, connectionId) {
       if (await openFind(sql, connectionId)) return;
@@ -413,6 +418,7 @@ export const useApp = create<State>()((set, get) => {
     },
     async openSaved(query) {
       if (await openFind(query.sql, query.connectionId, query.id)) return;
+      set({ keyConsole: true });
       const tab = get().tabs.find((t) => t.savedId === query.id);
       if (tab) get().pickTab(tab.id);
       else {

@@ -35,6 +35,14 @@ export interface Profile {
   /** Only Oracle connections have it; `database` then holds the service name, SID or TNS name. */
   oracle?: OracleOptions | null;
   mongo?: Mongo | null;
+  redis?: RedisOptions | null;
+}
+
+/** What only a Redis connection has. */
+export interface RedisOptions {
+  mode: "standalone" | "sentinel" | "cluster";
+  /** The name Sentinel knows the master by. */
+  master: string;
 }
 
 /** What only a MongoDB connection has. */
@@ -170,7 +178,7 @@ export type ImportOutcome =
   | { status: "needsConfirmation"; risks: Risk[]; more: number; sql: string; irreversible: boolean };
 
 export interface Risk {
-  kind: "delete" | "deleteAll" | "updateAll" | "drop" | "truncate" | "mergeDelete" | "rewrite" | "replace" | "unknown";
+  kind: "delete" | "deleteAll" | "updateAll" | "drop" | "truncate" | "mergeDelete" | "rewrite" | "overwrite" | "replace" | "unknown";
   object: string | null;
   rows: number | null;
 }
@@ -390,6 +398,35 @@ export interface KeyDetails {
 
 export type SaveKeyOutcome = { status: "done" } | { status: "needsConfirmation"; removed: number };
 
+export interface SlowCommand {
+  /** Seconds since the Unix epoch. */
+  at: number;
+  micros: number;
+  command: string;
+  client: string;
+  /** The node that ran it, in a cluster. */
+  node: string | null;
+}
+
+export interface SlowLog {
+  /** Commands slower than this are logged; `null` when the server does not say. */
+  thresholdMicros: number | null;
+  /** The slowest first. */
+  commands: SlowCommand[];
+}
+
+export interface ExportedKeys {
+  path: string;
+  keys: number;
+  /** Keys left out, since their type is not exported. */
+  skipped: number;
+}
+
+export type KeyImportOutcome =
+  | { status: "done"; keys: number }
+  /** Keys of the file exist already, and nothing was written. `names` are the first. */
+  | { status: "needsConfirmation"; existing: number; names: string[] };
+
 export type BackupContents = "full" | "schema" | "data";
 
 export interface Backup {
@@ -438,7 +475,8 @@ export interface RestoreFile {
   encrypted: boolean;
 }
 
-export type RestoreSource = { kind: "backup"; id: string } | { kind: "file"; token: string };
+/** `server` is a path on the disk of a SQL Server, which only that server reads. */
+export type RestoreSource = { kind: "backup"; id: string } | { kind: "file"; token: string } | { kind: "server"; path: string };
 
 export type RestoreTarget =
   | { kind: "new"; database: string }
@@ -536,6 +574,16 @@ export const api = {
   saveKey: (id: string, key: string, old: KeyValue, value: KeyValue, confirmed: boolean) =>
     invoke<SaveKeyOutcome>("save_key", { id, key, old, new: value, confirmed }),
   deleteKey: (id: string, key: string, confirmed: boolean) => invoke<void>("delete_key", { id, key, confirmed }),
+  slowLog: (id: string) => invoke<SlowLog>("slow_log", { id }),
+  /** Resolves with `null` when the save dialog is dismissed. `cancelExport` stops it. */
+  exportKeys(id: string, pattern: string, onStart: () => void) {
+    const started = new Channel<boolean>();
+    started.onmessage = onStart;
+    return invoke<ExportedKeys | null>("export_keys", { id, pattern, started });
+  },
+  /** Replaces existing keys only once confirmed. `cancelImport` stops it. */
+  importKeys: (id: string, token: string, confirmed: boolean) =>
+    invoke<KeyImportOutcome>("import_keys", { id, token, confirmed }),
   /** Newest first. */
   listHistory: () => invoke<HistoryEntry[]>("list_history"),
   clearHistory: () => invoke<void>("clear_history"),

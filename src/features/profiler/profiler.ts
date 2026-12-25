@@ -87,6 +87,8 @@ export function explainable(query: string, engine: Engine = "postgres"): "ready"
   if (!/^(select|with|insert|update|delete|merge)\b/i.test(text) || text.endsWith("…") || (mysql && text.endsWith("..."))) return null;
   // SQL Server names them, and variables too, `@name`.
   if (engine === "sqlserver") return /(^|[^@\w])@\w/.test(text) ? "needsValues" : "ready";
+  // Bind variables, `:name` or `:1`, outside strings.
+  if (engine === "oracle") return /:["\w]/.test(text.replace(/'[^']*'/g, "''")) ? "needsValues" : "ready";
   // The statistics replace constants with $1, $2… (MySQL: ? and ...), which have no value to run with.
   return (mysql ? /\?|\(\.\.\.\)/ : /\$\d/).test(text) ? "needsValues" : "ready";
 }
