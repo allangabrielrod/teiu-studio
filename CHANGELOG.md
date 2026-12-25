@@ -6,6 +6,10 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-25
+
+AI access: assistants can work with your databases over MCP, under permissions you set.
+
 ### Added
 
 - AI access, first part: `teiu-studio mcp` lets an assistant describe the schema and read from
@@ -28,8 +32,15 @@ All notable changes are listed here. The format follows
 ### Fixed
 
 - At the smallest window size, buttons of the table editor, ER diagram and Redis key bars are no
-  longer cut off, messages in the results no longer lose their top and bottom, the AI access
-  permissions can be scrolled, and long dialogs fit the window.
+  longer cut off, messages in the results no longer lose their top and bottom, and long dialogs
+  fit the window.
+
+### Known limitations
+
+- AI access is off by default. Its screens and the approval dialog were checked by automated
+  tests, not by hand in the app; only reading was tried with a real assistant.
+- Hidden columns can still be reached through a view or function that exposes them under
+  another name, and another program running as your user can edit the permissions file.
 
 ## [0.3.0] - 2026-12-25
 

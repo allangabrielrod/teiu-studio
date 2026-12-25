@@ -30,9 +30,10 @@ Teiú Studio supports **PostgreSQL** and, in part, **MySQL**, **SQL Server**, **
 - Table editor and table structure; import of CSV, JSON and SQL files
 - Backup and restore, also scheduled, with `pg_dump` and `pg_restore`
 - Confirmation before destructive statements, and production read-only until you enable writing
+- AI access over MCP: each assistant gets only the databases and tools you allow, with approval on request and an activity log ([details](SPEC.md#ai-access-mcp))
 - Fifteen themes, in English, Português, Español or 简体中文
 
-Other databases and AI access are planned: see [TASKS.md](TASKS.md).
+See [TASKS.md](TASKS.md) for what is next.
 
 ## Install
 
