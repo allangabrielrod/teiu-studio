@@ -37,6 +37,7 @@ fn profile() -> Profile {
         user: "teiu".into(),
         ssl: SslMode::Off,
         oracle: None,
+        redis: None,
         mongo: None,
         environment: Environment::Development,
         read_only: false,

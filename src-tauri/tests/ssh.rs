@@ -250,6 +250,7 @@ impl Bastion {
             }),
             mongo: None,
             oracle: None,
+            redis: None,
         }
     }
 

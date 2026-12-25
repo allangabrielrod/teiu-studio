@@ -135,7 +135,10 @@ export function SqlEditor({ tables, viewRef }: { tables: TableColumns[]; viewRef
 
   useEffect(() => {
     viewRef.current?.dispatch({ effects: language.reconfigure([
-      sqlSupport(tables, locale, engine, database),
+      // Redis commands are not SQL.
+      engine === "redis"
+        ? EditorView.contentAttributes.of({ "aria-label": translate(locale, "Redis commands") })
+        : sqlSupport(tables, locale, engine, database),
       // CodeMirror's own label for the list of suggestions.
       EditorState.phrases.of({ Completions: translate(locale, "Completions") }),
     ]) });

@@ -10,6 +10,9 @@ import { errorDetail, errorMessage } from "../../app/errors";
 
 const cassandraIrreversible = "Cassandra has no transaction: the statements run one at a time, and if the import stops, what ran before stays. An INSERT or UPDATE replaces the values of a row that has the same key.";
 const sqlServerIrreversible = "Some of these batches may not be undone: they call procedures, run text, reach another server or take sequence numbers. If the import stops, what they did may stay.";
+const oracleIrreversible = "Some of these statements cannot be undone: DDL commits, a PL/SQL block or a procedure may commit, and sequence numbers are not returned. If the import stops, what they did stays.";
+const mysqlIrreversible = "Some of these statements cannot be undone: MySQL commits them right away, or their tables cannot roll back. If the import stops, what they did stays.";
+const irreversibleNotes: Partial<Record<string, string>> = { sqlserver: sqlServerIrreversible, oracle: oracleIrreversible, cassandra: cassandraIrreversible };
 
 export function ImportPanel() {
   const t = useT();
@@ -59,6 +62,9 @@ export function ImportPanel() {
         {script && engine.id === "sqlserver" && (
           <span className="mu">{t("The script runs batch by batch, at each GO, in one transaction. Sequence and identity numbers it takes are not returned if it fails.")}</span>
         )}
+        {script && engine.id === "oracle" && (
+          <span className="mu">{t("Oracle commits before and after CREATE, ALTER, DROP and TRUNCATE: a script that fails keeps what ran up to them.")}</span>
+        )}
         {engine.id === "cassandra" && (
           <span className="mu">{t(script ? cassandraIrreversible : "Cassandra has no transaction: rows are inserted one at a time, and if the import stops, those before stay. A row whose key exists is refused, not replaced.")}</span>
         )}
@@ -91,7 +97,7 @@ export function ImportPanel() {
           sql={pending.sql}
           risks={pending.risks}
           more={pending.more}
-          note={pending.irreversible ? t(engine.id === "cassandra" ? cassandraIrreversible : engine.id === "sqlserver" ? sqlServerIrreversible : "Some of these statements cannot be undone: MySQL commits them right away, or their tables cannot roll back. If the import stops, what they did stays.") : undefined}
+          note={pending.irreversible ? t(irreversibleNotes[engine.id] ?? mysqlIrreversible) : undefined}
           onConfirm={() => void start(pending.connectionId, pending.target, true)}
           onCancel={decline}
         />

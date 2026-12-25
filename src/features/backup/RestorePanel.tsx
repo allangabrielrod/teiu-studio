@@ -25,6 +25,12 @@ const effects = {
   },
 };
 
+/** SQL Server restores all of a backup under another name, then swaps them. */
+const swapped = {
+  note: "All of {0} is replaced with the backup, also what was created after it. It is restored under another name first, so {0} stays as it is if that fails. The server needs disk space for both.",
+  warning: "All of {0} is replaced with the backup, and its open sessions are closed. This cannot be undone.",
+};
+
 export function RestorePanel({ picked, databases }: { picked: Picked; databases: string[] }) {
   const t = useT();
   const active = useActive()!;
@@ -40,9 +46,10 @@ export function RestorePanel({ picked, databases }: { picked: Picked; databases:
   const blocked = active.readOnly || locked;
   const copy = newDatabaseName(picked.database, databases);
   const encryption = picked.encrypted ? password : null;
-  const mysql = engineOf(active).id === "mysql";
+  const engine = engineOf(active).id;
+  const mysql = engine === "mysql";
   const contents = picked.contents ?? "full";
-  const note = mysql && contents !== "data" ? tables : effects[contents].note;
+  const { note, warning } = engine === "sqlserver" ? swapped : { ...effects[contents], note: mysql && contents !== "data" ? tables : effects[contents].note };
 
   const restore = () => {
     if (replace) setConfirming(true);
@@ -84,7 +91,7 @@ export function RestorePanel({ picked, databases }: { picked: Picked; databases:
       {confirming && (
         <ReplaceDialog
           database={picked.database}
-          warning={effects[picked.contents ?? "full"].warning}
+          warning={warning}
           onCancel={() => setConfirming(false)}
           onConfirm={(typed) => {
             setConfirming(false);
