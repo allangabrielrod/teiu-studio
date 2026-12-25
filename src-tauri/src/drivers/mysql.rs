@@ -1185,6 +1185,14 @@ impl Session for MySqlSession {
                 "This connection is read-only",
             ));
         }
+        if column
+            .data_type
+            .trim()
+            .to_ascii_lowercase()
+            .starts_with("vector")
+        {
+            self.require(Feature::VectorColumn).await?;
+        }
         let sql = mysql_structure::add_column(table, column)?;
         let mut link = self.server.open(&self.server.profile.database).await?;
         mysql_structure::run(&mut link.conn, &sql, sent).await

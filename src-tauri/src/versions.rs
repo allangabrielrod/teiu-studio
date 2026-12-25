@@ -58,15 +58,17 @@ pub enum Feature {
     Structure,
     Backup,
     Profiler,
+    VectorColumn,
     /// A session the server itself keeps read-only. Without it reads still run, in
     /// read-only transactions.
     ReadOnlySession,
 }
 
 /// What needs a newer server than the oldest one the app talks to.
-const NEEDS: [(Engine, Feature, Version); 3] = [
+const NEEDS: [(Engine, Feature, Version); 4] = [
     (Engine::Mysql, Feature::Structure, Version(8, 0, 13)),
     (Engine::Mysql, Feature::Plan, Version(8, 3, 0)),
+    (Engine::Mysql, Feature::VectorColumn, Version(9, 0, 0)),
     (Engine::Oracle, Feature::ReadOnlySession, Version(23, 0, 0)),
 ];
 
@@ -118,6 +120,8 @@ fn server_name(engine: Engine, release: Release) -> String {
             let Version(major, minor, patch) = release.version;
             format!("MariaDB {major}.{minor}.{patch}")
         }
+        // PostgreSQL has had two numbers since 10.
+        Product::Own if engine == Engine::Postgres => named(engine, release.version, 2),
         Product::Own => named(engine, release.version, 3),
     }
 }
@@ -201,6 +205,7 @@ pub fn server_info(engine: Engine, release: Release) -> ServerInfo {
         Feature::Structure,
         Feature::Backup,
         Feature::Profiler,
+        Feature::VectorColumn,
         Feature::ReadOnlySession,
     ]
     .into_iter()
@@ -301,10 +306,16 @@ mod tests {
         // Assert
         assert_eq!(
             info.missing,
-            [Missing {
-                feature: Feature::Plan,
-                needs: Some("MySQL 8.3".into()),
-            }]
+            [
+                Missing {
+                    feature: Feature::Plan,
+                    needs: Some("MySQL 8.3".into()),
+                },
+                Missing {
+                    feature: Feature::VectorColumn,
+                    needs: Some("MySQL 9".into()),
+                },
+            ]
         );
     }
 
@@ -324,6 +335,15 @@ mod tests {
 
         // Assert
         assert!(allowed.is_ok());
+    }
+
+    #[test]
+    fn writes_a_postgresql_version_with_two_numbers() {
+        // Act
+        let info = server_info(Engine::Postgres, release(17, 10, 0));
+
+        // Assert
+        assert_eq!(info.name, "PostgreSQL 17.10");
     }
 
     #[test]

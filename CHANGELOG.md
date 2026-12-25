@@ -8,6 +8,9 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- The server's version is read on connect and shown in the status bar. A version older than the
+  oldest supported one, or MariaDB, gets a warning, and what the server cannot do is disabled,
+  saying which version it needs (#194).
 - PostgreSQL: an **SQL dump** tab in Backup and restore writes tables to a `.sql` script, with a
   preview and options for data format, `DROP`, `CREATE DATABASE`, owners and gzip. **Export
   SQL** of a table opens it (#105).
@@ -45,6 +48,8 @@ All notable changes are listed here. The format follows
 
 ### Fixed
 
+- The query planner works with MySQL 9, whose plans it could not read (#194).
+- The object tree opens on MariaDB and MySQL 5.7, which refused one of its settings (#194).
 - Code is highlighted wherever it is read: object definitions, query plans, confirmations, AI
   access requests, the profiler's setup code, **Add column**, the review's **SQL** tab, MongoDB
   documents and Redis JSON values (#188).

@@ -20,7 +20,7 @@ Status marks used below:
 
 Contents: [Product](#product) · [Platforms and window](#platforms-and-window) ·
 [Layout](#layout) · [Appearance](#appearance) · [Languages](#languages) ·
-[Connections](#connections) · [Object browser](#object-browser) · [SQL workspace](#sql-workspace) ·
+[Connections](#connections) · [Server versions](#server-versions) · [Object browser](#object-browser) · [SQL workspace](#sql-workspace) ·
 [Safety](#safety) · [Other screens](#other-screens) · [NoSQL screens](#nosql-screens) ·
 [Settings](#settings) · [AI access](#ai-access-mcp) · [Shortcuts](#shortcuts) ·
 [Storage and security](#storage-and-security) · [Delivery phases](#delivery-phases) ·
@@ -496,6 +496,52 @@ not yet tried in the native window.
 - The design resizes every table of the workspace. The other tables (the table editor's
   structure, an object's columns and indexes, documents, history, saved queries, the profiler
   and backups) keep their automatic widths.
+
+## Server versions
+
+**Partial**: not tried in the native window. The oldest versions are a proposal to be
+confirmed.
+
+The server's version is read on connect. Below the oldest supported one the app still connects,
+says so in a message and keeps an **Unsupported server** mark in the top bar. The status bar
+shows the server's product and version. What the server cannot do is disabled, saying which
+version it needs, and the app refuses it too. This only ever refuses: read-only sessions and
+confirmations work the same on every version. A server that does not say its version is
+connected to, and nothing is disabled.
+
+| Engine | Oldest supported | Why that one (vendor policy read on 2026-12-25) | Tried | Not tried |
+|---|---|---|---|---|
+| PostgreSQL | 15 | [14 had its last release on 2026-11-12](https://www.postgresql.org/support/versioning/) | 14, 15, 17, 19 | 16, 18 |
+| MySQL | 8.4 | [8.0 is in Sustaining Support since April 2026](https://www.mysql.com/support/eol-notice.html) | 8.0, 8.4, 9.7 | |
+| SQL Server | 2017 | [2016 ended its extended support in 2026](https://learn.microsoft.com/en-us/sql/sql-server/end-of-support/sql-server-end-of-support-overview); 2017 has until 2027 | Azure SQL Edge (15.0) only | SQL Server itself: 2017 to 2025 |
+| Oracle | 19c | The oldest long-term release still in [Lifetime Support](https://www.oracle.com/assets/lifetime-support-technology-069183.pdf) | 23.26 | 19c, 21c |
+| MongoDB | 7.0 | [6.0 ended in July 2025](https://www.mongodb.com/legal/support-policy/lifecycles); 7.0 has until August 2027 | 7.0, 8.3, 9.0 | 8.0 |
+| Redis | 6.2 | [The oldest version still maintained](https://redis.io/docs/latest/operate/oss_and_stack/install/version-mgmt/), until April 2027 | 6.2, 7 (the sample server), 8.12 | |
+| Cassandra | 4.0 | [The oldest series still maintained](https://cassandra.apache.org/_/download.html) | 4.0, 5.0 | 4.1 |
+
+"Tried" means the automated tests of the engine's drivers ran against that version: tree,
+editor, table editor, structure, plan and the rest they cover. The screens were not tried by
+hand on each. Azure SQL Database and Managed Instance have no version and are never called old.
+
+Features that need more than the oldest server the app connects to:
+
+| Engine | Feature | Needs | Without it |
+|---|---|---|---|
+| MySQL | Table structure | 8.0.13 | Disabled |
+| MySQL | Query planner | 8.3 | Disabled |
+| MySQL | A `vector` column in **Add column** | 9.0 | Refused |
+| Oracle | Read-only session kept by the server | 23 | Reads run in read-only transactions ([Safety](#safety)) |
+
+**MariaDB is not supported.** It connects with the unsupported mark. On MariaDB 11.8 the planner,
+profiler, table structure and backup are disabled, since each failed or was not tried. The
+editor, the table editor, import and the ER diagram passed their tests, except for: MariaDB
+has no `TABLE` or `VALUES ROW` statements or `CAST(… AS JSON)`, some lists of the object tree
+(columns, stored routines) differ from MySQL's, a diagram column type reads differently, and
+JSON, `enum`, `set` and geometry values did not all survive an SQL insert export. MariaDB is
+told apart by its version string.
+
+Backups use client tools of the server's major version or newer
+([Downloading the tools](#downloading-the-tools)).
 
 ## MySQL
 
