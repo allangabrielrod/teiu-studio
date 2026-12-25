@@ -91,6 +91,14 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 /* Table editor */
 .data table { user-select: text; -webkit-user-select: text; }
 .data td[tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* Cell selection, as in the design. Cells are selected as a block, not as text. */
+[data-cell] { cursor: cell; user-select: none; -webkit-user-select: none; scroll-margin-top: 32px; }
+[role="columnheader"][tabindex], .data th[tabindex] { cursor: pointer; user-select: none; -webkit-user-select: none; }
+.data.grid:focus, .grid[role="grid"]:focus { outline: none; }
+.data.grid:focus-visible, .grid[role="grid"]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.grid-cell.sel:not([role="columnheader"]), .data td.sel { background: color-mix(in srgb, var(--accent) 20%, transparent); }
+.grid-cell.sel-cur, .data td.sel-cur { outline: 2px solid var(--accent); outline-offset: -2px; }
+.grid-cell.sel[role="columnheader"], .data th.sel { color: var(--accent); }
 .cell-input { height: 24px; min-width: 120px; padding: 0 6px; }
 .row-act { margin-left: 6px; padding: 0 6px; border: 0; border-radius: 4px; background: transparent; color: var(--muted); font: 12px Arimo, Arial, sans-serif; }
 .row-act:hover, .row-act:focus-visible { color: var(--text); background: var(--surface-2); }

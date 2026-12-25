@@ -6,6 +6,11 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Cells of query results and of the table editor can be selected with the mouse or the
+  keyboard and copied as tab-separated text, with column names, as CSV or as JSON (#178).
+
 ### Changed
 
 - **Review changes** shows a diff by row, unified or side by side, with long lines wrapped and

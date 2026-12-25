@@ -45,3 +45,115 @@ describe("DataView", () => {
     expect(host.querySelector("tbody")!.textContent).toContain("fresh");
   });
 });
+
+describe("DataView cell selection", () => {
+  const writeText = vi.fn();
+  const data = {
+    columns: ["id", "note"].map((name) => ({ name, dataType: "text", nullable: true, generated: false })),
+    primaryKey: ["id"],
+    rows: [["1", "fresh"]],
+    clipped: [] as [number, number][],
+    truncated: false,
+  };
+  const key = [{ column: "id", value: "1" }];
+  const pending = { key, original: { id: "1", note: "fresh" }, clipped: [], values: {}, deleted: false };
+
+  async function render(changes: Partial<typeof emptyTable>, loaded = data) {
+    writeText.mockReset().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    api.tableRows.mockResolvedValue(loaded);
+    useTables.setState({ tables: { [tableKey(table)]: { ...emptyTable, ...changes } } });
+    const host = document.body.appendChild(document.createElement("div"));
+    await act(async () => mount(host).render(<DataView table={table} tabs={null} />));
+    return host;
+  }
+  const fire = (target: Element, event: Event) => act(async () => void target.dispatchEvent(event));
+  const down = (target: Element) => fire(target, new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+  const press = (target: Element, name: string) => fire(target, new KeyboardEvent("keydown", { key: name, ctrlKey: true, bubbles: true, cancelable: true }));
+  const grid = (host: Element) => host.querySelector(".data")!;
+
+  it("never copies the change column", async () => {
+    // Arrange
+    const host = await render({});
+    await press(grid(host), "a");
+
+    // Act
+    await press(grid(host), "c");
+
+    // Assert
+    expect(writeText).toHaveBeenCalledWith("1\tfresh");
+  });
+
+  it("selects the row from its change cell", async () => {
+    // Arrange
+    const host = await render({});
+    await down(host.querySelector("tbody td")!);
+
+    // Act
+    await press(grid(host), "c");
+
+    // Assert
+    expect(writeText).toHaveBeenCalledWith("1\tfresh");
+  });
+
+  it("copies the pending value of an edited cell", async () => {
+    // Arrange
+    const host = await render({ changed: { '["1"]': { ...pending, values: { note: "stale" } } } });
+    await down(host.querySelector('[data-cell="0:1"]')!);
+
+    // Act
+    await press(grid(host), "c");
+
+    // Assert
+    expect(writeText).toHaveBeenCalledWith("stale");
+  });
+
+  it("copies the values of a row pending deletion", async () => {
+    // Arrange
+    const host = await render({ changed: { '["1"]': { ...pending, deleted: true } } });
+    await down(host.querySelector('[data-cell="0:1"]')!);
+
+    // Act
+    await press(grid(host), "c");
+
+    // Assert
+    expect(writeText).toHaveBeenCalledWith("fresh");
+  });
+
+  it("copies what was typed in a new row", async () => {
+    // Arrange
+    const host = await render({ added: [{ id: 1, values: { note: "typed" } }] });
+    await down(host.querySelector('[data-cell="1:1"]')!);
+
+    // Act
+    await press(grid(host), "c");
+
+    // Assert
+    expect(writeText).toHaveBeenCalledWith("typed");
+  });
+
+  it("says that a clipped value was copied only in part", async () => {
+    // Arrange
+    const host = await render({}, { ...data, clipped: [[0, 1]] });
+    await down(host.querySelector('[data-cell="0:1"]')!);
+
+    // Act
+    await press(grid(host), "c");
+
+    // Assert
+    expect(document.querySelector(".selbar span")!.textContent).toBe("Copied 1 cell · 1 value was cut at 10,000 characters");
+  });
+
+  it("still edits a selected cell with Enter", async () => {
+    // Arrange
+    const host = await render({});
+    const cell = host.querySelector<HTMLElement>('[data-cell="0:1"]')!;
+    await down(cell);
+
+    // Act
+    await fire(document.activeElement!, new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+
+    // Assert
+    expect(host.querySelector<HTMLInputElement>("input.cell-input")!.value).toBe("fresh");
+  });
+});

@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type TdHTMLAttributes } from "react";
 import { useT } from "../../app/store";
 import type { Cell } from "../../ipc";
 
@@ -11,12 +11,14 @@ interface Props {
   deleted?: boolean;
   /** Missing when the cell cannot be edited. */
   onChange?(value: Cell): void;
+  /** What selecting the cell needs on it. */
+  select?: TdHTMLAttributes<HTMLTableCellElement>;
 }
 
 const Value = ({ value }: { value: Cell | undefined }) =>
   value === undefined ? <span className="mu">—</span> : value === null ? <span className="mu">NULL</span> : <>{value}</>;
 
-export function CellView({ label, value, old, deleted, onChange }: Props) {
+export function CellView({ label, value, old, deleted, onChange, select }: Props) {
   const t = useT();
   const [draft, setDraft] = useState<string | null>(null);
   // Leaving without typing must not turn NULL into an empty text.
@@ -35,7 +37,7 @@ export function CellView({ label, value, old, deleted, onChange }: Props) {
 
   if (draft !== null) {
     return (
-      <td>
+      <td {...select}>
         <input
           className="cell-input mono"
           aria-label={label}
@@ -64,6 +66,7 @@ export function CellView({ label, value, old, deleted, onChange }: Props) {
   const shown = <Value value={value} />;
   return (
     <td
+      {...select}
       tabIndex={onChange ? 0 : undefined}
       onDoubleClick={start}
       onKeyDown={(e) => {

@@ -124,6 +124,9 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
   configuration with a real assistant
 - [x] Review the interface's padding, margins and gaps (#170)
 - [ ] Check the spacing in the native window on each system (#170)
+- [x] Select cells in the results grid and the table editor, and copy them (#178)
+- [ ] Try cell selection and copy in the native window on each system, with the system's Copy
+  menu and a paste into a spreadsheet (#178)
 - [x] The other tools: `sample_rows`, `er_diagram`, `run_write`, `saved_queries`, `save_query`,
   `history`, `explain`, `profile`, `export`, `import`, `list_backups`, `backup`, `restore` (#32)
 - [ ] Try `mcp` on Windows and Linux, and keychain access from it on each system
