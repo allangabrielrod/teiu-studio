@@ -31,6 +31,7 @@ mod oracle_value;
 pub mod postgres;
 mod postgres_diagram;
 mod postgres_edit;
+mod postgres_objects;
 mod postgres_profile;
 mod postgres_structure;
 pub(crate) mod redis_gate;
@@ -634,6 +635,10 @@ pub type ScriptSink<'a> = &'a mut (dyn FnMut(&str) + Send);
 /// Fails to stop the read, for example when the rows cannot be written.
 pub type RowSink<'a> = &'a mut (dyn FnMut(ReadItem) -> Result<()> + Send);
 
+fn no_objects(engine: Engine) -> DbError {
+    DbError::new(ErrorKind::Other, "This is not available for {0} yet").arg(engine.name())
+}
+
 #[async_trait]
 pub trait Session: Send + Sync {
     /// The engine it talks to, which decides how scripts are read.
@@ -651,6 +656,23 @@ pub trait Session: Send + Sync {
         None
     }
     async fn children(&self, node: &NodeRef) -> Result<Vec<Node>>;
+    /// The statements that would create an object of the tree again.
+    async fn object_definition(&self, _object: &NodeRef) -> Result<String> {
+        Err(no_objects(self.engine()))
+    }
+    /// The statement `drop_object` runs for the same object, every name quoted.
+    async fn drop_statement(&self, _object: &NodeRef) -> Result<String> {
+        Err(no_objects(self.engine()))
+    }
+    /// Runs that statement in a transaction of a session of its own.
+    async fn drop_object(
+        &self,
+        _object: &NodeRef,
+        _statement: &str,
+        _sent: ScriptSink<'_>,
+    ) -> Result<()> {
+        Err(no_objects(self.engine()))
+    }
     /// Runs a script, sending at most `limit` rows of each result set.
     async fn execute(&self, sql: &str, limit: usize, sink: EventSink<'_>) -> Result<()>;
     /// Runs one statement under `EXPLAIN ANALYZE` and returns the plan as JSON.
