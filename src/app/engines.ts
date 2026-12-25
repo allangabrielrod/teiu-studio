@@ -20,6 +20,8 @@ export interface EngineInfo {
   allTools: boolean;
   /** The screens not every engine has that work with this one. */
   screens?: string[];
+  /** It stores documents: its workspace is the documents screen, not the SQL editor. */
+  documents?: boolean;
   /** It stores keys, not tables: the keys screen takes the place of the SQL editor. */
   keyValue?: boolean;
 }
@@ -37,7 +39,7 @@ export const engines: EngineInfo[] = [
   { id: "mysql", name: "MySQL", badge: "MY", port: 3306, database: "", sslModes: sslModes("Verify identity"), supported: true, allTools: false, screens: ["table", "structure", "diagram", "format", "import", "profiler", "plan", "backup"] },
   { id: "sqlserver", name: "SQL Server", badge: "MS", port: 1433, database: "master", sslModes: encryption, ssl: "require", supported: true, allTools: false, screens: ["table", "structure", "diagram", "format", "import", "plan", "profiler"] },
   { id: "oracle", name: "Oracle", badge: "OR", port: 1521, database: "ORCL", sslModes: verified, ssl: "off", supported: true, allTools: false },
-  { id: "mongodb", name: "MongoDB", badge: "MG", port: 27017, database: "admin", sslModes: onOff, supported: false, allTools: false },
+  { id: "mongodb", name: "MongoDB", badge: "MG", port: 27017, database: "admin", sslModes: onOff, supported: true, allTools: false, documents: true },
   { id: "redis", name: "Redis", badge: "RD", port: 6379, database: "0", sslModes: onOff, supported: true, allTools: false, keyValue: true },
   { id: "cassandra", name: "Cassandra", badge: "CS", port: 9042, database: "", sslModes: onOff, ssl: "off", supported: true, allTools: false },
 ];
@@ -50,8 +52,8 @@ const limitedScreens = ["plan", "profiler", "diagram", "backup", "table", "struc
 
 /** Whether a screen can be used on a connection of this engine. */
 export const worksWith = (engine: EngineInfo, screen: string) =>
-  // Nothing of a key-value engine can be imported or exported.
-  !(engine.keyValue && screen === "transfer") &&
+  // Nothing of an engine without tables can be imported or exported.
+  !((engine.documents || engine.keyValue) && screen === "transfer") &&
   (engine.allTools || !limitedScreens.includes(screen) || !!engine.screens?.includes(screen));
 
 /**

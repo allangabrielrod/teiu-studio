@@ -36,7 +36,7 @@ A desktop tool to connect, query and manage SQL and NoSQL databases.
 - **Voice:** short and plain. Buttons name the action: "Run", "Save and connect".
 - **Databases:** PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Redis and Cassandra.
   PostgreSQL exists today, and [MySQL](#mysql), [SQL Server](#sql-server), [Oracle](#oracle),
-  [Redis](#keys-redis) and [Cassandra](#cassandra) in part.
+  [MongoDB](#mongodb), [Redis](#keys-redis) and [Cassandra](#cassandra) in part.
 - **Account:** none. Everything stays on the user's computer.
 
 ## Platforms and window
@@ -160,7 +160,8 @@ or reads a password.
 
 ### New and edit connection
 
-**Partial**: PostgreSQL, MySQL, SQL Server, Oracle, Redis (Standalone only) and Cassandra.
+**Partial**: PostgreSQL, MySQL, SQL Server, Oracle, [MongoDB](#mongodb), Redis (Standalone only) and
+Cassandra.
 
 The SSH tunnel signs in with a private key (typed or picked with **Choose a key file**), with
 the keys in `ssh-agent`, or with a password; the design has none of these choices. The key's
@@ -563,6 +564,14 @@ deletes, `RESTORE`, and dynamic SQL whose text names a destructive command are c
 statement ends at `;` or where the next one begins. Text built at run time, such as
 `'DR' + 'OP'`, is not seen.
 
+For MongoDB there is no read-only session on the server. The app can only list, find and
+count, and write one document at a time (insert, replace, delete): it has no way to run a
+command, an aggregation or a script. While read-only, the three writes are refused. A filter
+with `$where`, `$function`, `$accumulator`, `$out` or `$merge` is always refused. Deleting a
+document asks for confirmation, and in production the connection name. System collections are
+never written. A view may run JavaScript that its own definition holds. The real guarantee is
+a database user with only the `read` role.
+
 ## Other screens
 
 All **Planned**, except saved queries, History, the query planner, the profiler, the table editor and structure, the ER
@@ -933,14 +942,40 @@ saved queries and commands, with up to nine results. Arrows choose, Enter opens,
 
 ## NoSQL screens
 
-`Keys` is **Partial**; `Cassandra` is in part done (see [Cassandra](#cassandra)); the others are
-**Planned**.
+`Keys` and `Documents` are **Partial**; `Cassandra` is in part done (see [Cassandra](#cassandra));
+the others are **Planned**.
 
 | Screen | Contents |
 |---|---|
 | `Documents` (MongoDB) | JSON filter, **Find**, **Add document**, views as tree, JSON or table, **Edit** per document. |
 | `Keys` (Redis) | Key pattern, list of keys with type, value with expiry, **Change expiry**, **Edit value** and **Delete** with confirmation. |
 | `Cassandra` | CQL editor with **Run**, partition and clustering keys of the table, result grid. |
+
+### MongoDB
+
+**Partial**: the connection, the tree and the documents screen; not tried in the native window.
+
+- **Connection:** either the fields or a connection string (`mongodb://` or `mongodb+srv://`).
+  The string is a secret: it is kept whole in the system password store, never in the profile
+  file or sent back to the interface, and only its hosts are saved, to show in the list. It
+  says the hosts, user, TLS and replica set itself. Without a replica set name, the app talks
+  to the one host given.
+- **TLS** always checks the certificate and host name, against Mozilla's list of public
+  authorities, not the system's store. A certificate of a private authority is refused.
+- **SSH tunnel:** the driver goes through a SOCKS5 port on 127.0.0.1, open for the life of the
+  session and protected by a random password, so TLS names the database server and replica set
+  members are reached through the tunnel.
+- **Tree:** Databases, each with Collections, Views and Indexes (as `collection.index`), and
+  Users. System collections are not listed. Picking a collection or view opens its documents.
+- **Documents:** the filter is a document in MongoDB's extended JSON; 50 documents a page, in
+  the server's order, with the number that match. Views **Tree**, **JSON** and **Table**.
+  **Add document** and **Edit** open the document as JSON text (the design has placeholders
+  only; SPEC open question 5). **Delete** is in the edit form. A write is refused if the
+  document changed since it was found. A document that its text would not give back exactly,
+  or longer than 100,000 characters, cannot be edited.
+- **Not there:** sorting, projection, aggregation, index and collection management, import,
+  export, history, saved queries, and cancelling a find (the query timeout ends it, 60 seconds
+  when the timeout is off).
 
 ### Keys (Redis)
 
@@ -1062,7 +1097,7 @@ access. Passwords and connection settings are never exposed.
 **Done** for what exists.
 
 - Connections are a JSON file in the app's data folder, without passwords.
-- Passwords, SSH passwords and SSH key passphrases live only in the macOS Keychain, Windows Credential Manager or the Linux keyring.
+- Passwords, connection strings, SSH passwords and SSH key passphrases live only in the macOS Keychain, Windows Credential Manager or the Linux keyring.
   They are never written to files, logs or error messages, and never sent back to the
   interface.
 - Only the Rust side talks to databases; the interface calls it through `src/ipc`.

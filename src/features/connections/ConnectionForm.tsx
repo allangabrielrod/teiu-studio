@@ -28,12 +28,19 @@ export function ConnectionForm({ id }: { id: string | null }) {
   const [passphrase, setPassphrase] = useState("");
   const [sshPassword, setSshPassword] = useState("");
   const [result, setResult] = useState<Result>(null);
+  const [connectionString, setConnectionString] = useState("");
+  /** Whether the saved secret is a connection string that is kept. */
+  const [savedString, setSavedString] = useState(() => !!profile.mongo?.connectionString);
   const [busy, setBusy] = useState("");
   /** Raised by Cancel, so a late answer is ignored. */
   const attempt = useRef(0);
 
   const engine = engineOf(profile);
   const sqlServer = engine.id === "sqlserver";
+  /** The secret that is stored is a connection string, not a password. */
+  const hadString = !!connections.find((c) => c.id === id)?.mongo?.connectionString;
+  const mongo = engine.id === "mongodb";
+  const byString = mongo && (savedString || connectionString !== "");
   const oracle = engine.id === "oracle";
   const options = profile.oracle ?? oracleDefaults;
   const tns = oracle && options.connectBy === "tns";
@@ -50,6 +57,13 @@ export function ConnectionForm({ id }: { id: string | null }) {
     const moved = switchEngine(profile, port, next);
     setProfile(moved.profile);
     setPort(moved.port);
+    setResult(null);
+  };
+
+  const separateFields = () => {
+    setConnectionString("");
+    setSavedString(false);
+    setProfile((p) => ({ ...p, host: blank.host }));
     setResult(null);
   };
 
@@ -77,8 +91,13 @@ export function ConnectionForm({ id }: { id: string | null }) {
 
   const submit = async (save: boolean) => {
     const current = ++attempt.current;
-    const value = { ...profile, name: profile.name.trim() || (redis ? profile.host : profile.database || cassandraHost(profile.host)[0]), port: Number(port), ssh: tunnelSettings(sshOn, ssh), oracle: oracle ? options : null };
-    const secret = typedSecret(id, password);
+    const value: Profile = { ...profile, name: profile.name.trim() || (redis ? profile.host : profile.database || cassandraHost(profile.host)[0]), port: Number(port), ssh: tunnelSettings(sshOn, ssh), oracle: oracle ? options : null };
+    if (mongo) value.mongo = { replicaSet: byString ? "" : profile.mongo?.replicaSet ?? "", connectionString: byString };
+    else delete value.mongo;
+    // The string says these itself.
+    if (byString) Object.assign(value, { user: "", ssl: "off" });
+    // A connection string takes the place of the password.
+    const secret = typedSecret(id, byString ? connectionString : password);
     const keySecret = sshOn && ssh.method === "key" ? typedSecret(id, passphrase) : null;
     const loginSecret = sshOn && ssh.method === "password" ? typedSecret(id, sshPassword) : null;
     setResult(null);
@@ -150,6 +169,14 @@ export function ConnectionForm({ id }: { id: string | null }) {
           <div className="bar"><b>{engine.name}</b></div>
           <form className="form-grid" onSubmit={(e) => { e.preventDefault(); void submit(true); }}>
             {text("Connection name", profile.name, (v) => set("name", v), { placeholder: redis ? profile.host : profile.database || contacts, autoFocus: true })}
+            {mongo && (
+              <div className="wide">
+                {text("Connection string (optional)", connectionString, (v) => { setConnectionString(v); setResult(null); }, { type: "password", placeholder: savedString ? t("Saved. Leave blank to keep it") : "mongodb://" })}
+              </div>
+            )}
+            {byString && <div className="mu wide">{t("The connection string is saved like a password, in your system's password store. It is used instead of the host, user and TLS fields.")}</div>}
+            {savedString && <div className="wide"><button type="button" className="btn" onClick={separateFields}>{t("Use separate fields instead")}</button></div>}
+            {!byString && (<>
             {oracle && pills("Connect by", connectBy.map(([value, label]) => [value, label]), options.connectBy, (v) => setOracle("connectBy", v))}
             {sqlServer && text("Server", server, (v) => setServer(v, instance), { required: true })}
             {cassandra && text("Contact points", contacts, (v) => set("host", joinCassandraHost(v, datacenter)), { required: true, placeholder: "db1.example.com, db2.example.com" })}
@@ -161,10 +188,13 @@ export function ConnectionForm({ id }: { id: string | null }) {
               ? text("Database number", profile.database, (v) => set("database", v), { required: true, type: "number", min: 0 })
               : cassandra
                 ? text("Keyspace", profile.database, (v) => set("database", v))
-                : text(oracle ? connectBy.find(([value]) => value === options.connectBy)![2] : "Database", profile.database, (v) => set("database", v), { required: true })}
+                : mongo
+                  ? text("Auth database", profile.database, (v) => set("database", v))
+                  : text(oracle ? connectBy.find(([value]) => value === options.connectBy)![2] : "Database", profile.database, (v) => set("database", v), { required: true })}
             {oracle && text("Wallet folder", options.wallet, (v) => setOracle("wallet", v))}
-            {text(redis ? "User (optional)" : "User", profile.user, (v) => set("user", v), { required: !redis && !cassandra })}
-            {text("Password", password, setPassword, { type: "password", placeholder: id ? t("Saved. Leave blank to keep it") : "" })}
+            {mongo && text("Replica set", profile.mongo?.replicaSet ?? "", (v) => set("mongo", { replicaSet: v, connectionString: false }))}
+            {text(redis ? "User (optional)" : "User", profile.user, (v) => set("user", v), { required: !redis && !mongo && !cassandra })}
+            {text("Password", password, setPassword, { type: "password", placeholder: id && !hadString ? t("Saved. Leave blank to keep it") : "" })}
             {instance && <div className="mu wide">{t("The server is asked for the port of a named instance, so Port is not used.")}</div>}
             {sqlServer && (
               <div className="field wide">
@@ -190,7 +220,7 @@ export function ConnectionForm({ id }: { id: string | null }) {
             )}
             {sqlServer
               ? pills("Encryption", engine.sslModes, profile.ssl === "prefer" ? "require" : profile.ssl, (v) => set("ssl", v))
-              : !tns && pills(redis || cassandra ? "TLS" : "SSL mode", engine.sslModes, profile.ssl, (v) => set("ssl", v))}
+              : !tns && pills(mongo || redis || cassandra ? "TLS" : "SSL mode", engine.sslModes, profile.ssl, (v) => set("ssl", v))}
             {tns && <div className="mu wide">{t("The TNS name or descriptor gives the address and whether TLS is used. Names are looked up in tnsnames.ora, in the wallet folder or else in TNS_ADMIN.")}</div>}
             {oracle && profile.ssl !== "off" && !tns && <div className="mu wide">{t("The server's certificate is checked. A query cannot be cancelled over TLS, and an SSH tunnel cannot be used with it.")}</div>}
             {oracle && pills("Role", roles, options.role, (v) => setOracle("role", v))}
@@ -202,9 +232,11 @@ export function ConnectionForm({ id }: { id: string | null }) {
             )}
             {sqlServer && profile.ssl === "prefer" && <div className="mu wide">{t("The server's certificate is not checked. Use it only with a server you reach safely.")}</div>}
             {sqlServer && profile.ssl === "off" && <div className="mu wide">{t("Optional encrypts the sign-in only, unless the server requires more, and does not check the certificate.")}</div>}
+            {mongo && profile.ssl !== "off" && <div className="mu wide">{t("The server's certificate is checked against public certificate authorities only.")}</div>}
             {cassandra && profile.ssl === "require" && <div className="mu wide">{t("The certificate is checked against the system's trusted authorities. It must name the address of its node or a contact point.")}</div>}
-            {!sqlServer && !redis && !cassandra && profile.ssl === "require" && <div className="mu wide">{t("Require does not check the server certificate. Use {0} to check it.", t(engine.sslModes.find(([mode]) => mode === "verify-full")?.[1] ?? "Verify full"))}</div>}
+            {!sqlServer && !mongo && !redis && !cassandra && profile.ssl === "require" && <div className="mu wide">{t("Require does not check the server certificate. Use {0} to check it.", t(engine.sslModes.find(([mode]) => mode === "verify-full")?.[1] ?? "Verify full"))}</div>}
             {redis && profile.ssl === "require" && <div className="mu wide">{t("TLS checks the server certificate against the system's trusted authorities.")}</div>}
+            </>)}
             {pills("Environment", environments, profile.environment, (v) => set("environment", v))}
             <label className="check wide">
               <input type="checkbox" checked={profile.readOnly} onChange={(e) => set("readOnly", e.target.checked)} />

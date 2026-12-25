@@ -12,7 +12,7 @@
 
 A desktop tool to connect, query and manage databases, built with Tauri 2, Rust and React. The *teiu* (tegu lizard) keeps you company while queries run.
 
-Teiú Studio supports **PostgreSQL** and, in part, **MySQL**, **SQL Server**, **Oracle**, **Redis** and **Cassandra** (see the specification on [MySQL](SPEC.md#mysql), [SQL Server](SPEC.md#sql-server), [Oracle](SPEC.md#oracle), [Redis](SPEC.md#keys-redis) and [Cassandra](SPEC.md#cassandra)). Connections stay on your computer and passwords go to the system password store. No account is needed.
+Teiú Studio supports **PostgreSQL** and, in part, **MySQL**, **SQL Server**, **Oracle**, **MongoDB**, **Redis** and **Cassandra** (see the specification on [MySQL](SPEC.md#mysql), [SQL Server](SPEC.md#sql-server), [Oracle](SPEC.md#oracle), [MongoDB](SPEC.md#mongodb), [Redis](SPEC.md#keys-redis) and [Cassandra](SPEC.md#cassandra)). Connections stay on your computer and passwords go to the system password store. No account is needed.
 
 > **This is an early version, tested by hand and automated tests on macOS only.** Read-only mode is enforced with read-only transactions, but it is not a permission system: for a real guarantee, connect with a database user that cannot write.
 
@@ -21,6 +21,7 @@ Teiú Studio supports **PostgreSQL** and, in part, **MySQL**, **SQL Server**, **
 ## Features
 
 - Saved connections for development, staging and production, optionally through an SSH tunnel
+- MongoDB documents: filter, view as tree, JSON or table, add, edit and delete
 - Object browser and database selector
 - SQL editor with tabs, completion, formatting, run and cancel
 - Result grid with up to 1,000 rows per result, with export to CSV, JSON or SQL
@@ -53,7 +54,7 @@ The installers are not signed with a developer certificate, so the first opening
 
 ## Requirements
 
-A PostgreSQL, MySQL, SQL Server, Oracle, Redis or Cassandra server to connect to. To build the app from source: [Node.js](https://nodejs.org/) 24, [Rust](https://rustup.rs/) (stable) and the Tauri system libraries. [Docker](https://www.docker.com/) is only needed for the sample database and the tests.
+A PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Redis or Cassandra server to connect to. To build the app from source: [Node.js](https://nodejs.org/) 24, [Rust](https://rustup.rs/) (stable) and the Tauri system libraries. [Docker](https://www.docker.com/) is only needed for the sample database and the tests.
 
 ## Install the tools
 

@@ -26,8 +26,13 @@ export function TopBar() {
         <>
           <span className="mu">/</span>
           <span>{engineOf(active).name} · {active.name}</span>
-          <span className="mu">/</span>
-          <DatabaseSelect key={active.id} connectionId={active.id} />
+          {/* A document database's collections are all in the tree; its profile names the one that signs in. */}
+          {!engineOf(active).documents && (
+            <>
+              <span className="mu">/</span>
+              <DatabaseSelect key={active.id} connectionId={active.id} />
+            </>
+          )}
           <span className={`chip ${active.environment === "production" ? "bad" : ""}`}>{t(environments[active.environment])}</span>
           {active.readOnly && <span className="chip">{t("Read-only connection")}</span>}
         </>

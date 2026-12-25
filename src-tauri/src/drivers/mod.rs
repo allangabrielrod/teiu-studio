@@ -3,7 +3,9 @@
 pub mod cassandra;
 mod cassandra_tls;
 mod cassandra_value;
+pub mod documents;
 pub mod keys;
+pub mod mongo;
 pub mod mysql;
 mod mysql_diagram;
 mod mysql_edit;
@@ -88,13 +90,15 @@ pub async fn connect(
         Engine::Cassandra => Ok(Arc::new(
             cassandra::CassandraSession::connect_with(profile, password, ssh).await?,
         )),
+        Engine::MongoDb => Ok(Arc::new(
+            mongo::MongoSession::connect_with(profile, password, ssh).await?,
+        )),
         Engine::Redis => Ok(Arc::new(
             redis_store::RedisSession::connect_with(profile, password, ssh).await?,
         )),
         Engine::Oracle => Ok(Arc::new(
             oracle::OracleSession::connect_with(profile, password, ssh).await?,
         )),
-        engine => Err(DbError::other("{0} is not supported yet").arg(engine.name())),
     }
 }
 
@@ -141,6 +145,17 @@ pub struct Ssh {
     /// is never part of the profile.
     #[serde(default)]
     pub key_file: String,
+}
+
+/// What only a MongoDB connection has.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Mongo {
+    /// Empty to connect to the one host alone.
+    pub replica_set: String,
+    /// The secret in the password store is a whole connection string, which
+    /// then says where and how to connect instead of the other fields.
+    pub connection_string: bool,
 }
 
 /// How an Oracle connection names what it connects to.
@@ -193,6 +208,8 @@ pub struct Profile {
     pub read_only: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ssh: Option<Ssh>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mongo: Option<Mongo>,
     /// `None` for other engines, and then Oracle's defaults apply.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub oracle: Option<OracleOptions>,
@@ -202,6 +219,11 @@ impl Profile {
     /// Production and read-only connections open without write access.
     pub fn opens_read_only(&self) -> bool {
         self.read_only || self.environment == Environment::Production
+    }
+
+    /// Whether the stored password is a whole connection string.
+    pub fn uses_connection_string(&self) -> bool {
+        self.mongo.as_ref().is_some_and(|m| m.connection_string)
     }
 }
 
@@ -562,6 +584,10 @@ pub type RowSink<'a> = &'a mut (dyn FnMut(ReadItem) -> Result<()> + Send);
 pub trait Session: Send + Sync {
     /// The engine it talks to, which decides how scripts are read.
     fn engine(&self) -> Engine;
+    /// The document operations of an engine that stores documents, not tables.
+    fn documents(&self) -> Option<&dyn documents::DocumentStore> {
+        None
+    }
     /// The key operations of an engine that stores keys rather than tables.
     fn keys(&self) -> Option<&dyn keys::KeyStore> {
         None
@@ -658,14 +684,6 @@ pub trait Session: Send + Sync {
 mod tests {
     use super::*;
 
-    fn profile(engine: &str) -> Profile {
-        serde_json::from_value(serde_json::json!({
-            "name": "shop", "engine": engine, "host": "localhost", "port": 1, "database": "shop",
-            "user": "teiu", "ssl": "off", "environment": "development", "readOnly": false
-        }))
-        .unwrap()
-    }
-
     #[test]
     fn reads_a_profile_saved_without_an_engine_as_postgres() {
         // Arrange
@@ -677,15 +695,5 @@ mod tests {
 
         // Assert
         assert_eq!(profile.engine, Engine::Postgres);
-    }
-
-    #[tokio::test]
-    async fn refuses_to_connect_an_engine_without_a_driver() {
-        // Act
-        let result = connect(profile("mongodb"), String::new(), &SshAccess::default()).await;
-
-        // Assert
-        let error = result.err().unwrap();
-        assert_eq!(error.values.args, ["MongoDB"]);
     }
 }

@@ -3,6 +3,7 @@ pub mod backup;
 mod backup_commands;
 mod commands;
 mod cql;
+mod document_commands;
 pub mod drivers;
 pub mod export;
 pub mod guard;
@@ -13,6 +14,7 @@ mod mysql_script;
 mod oraclesql;
 mod redact;
 mod saved;
+mod socks;
 pub mod ssh;
 mod store;
 mod tsql;
@@ -59,6 +61,10 @@ pub fn run() {
             commands::disconnect,
             commands::disconnect_if_idle,
             commands::tree_children,
+            document_commands::find_documents,
+            document_commands::insert_document,
+            document_commands::replace_document,
+            document_commands::delete_document,
             commands::completion,
             commands::table_keys,
             commands::run_query,

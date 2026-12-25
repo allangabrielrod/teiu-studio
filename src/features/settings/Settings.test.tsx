@@ -100,11 +100,11 @@ describe("Settings", () => {
     expect(html).not.toContain("Not available yet");
   });
 
-  it("claims only the databases that are supported", () => {
+  it("names every supported database", () => {
     // Act
     const html = render("about");
 
     // Assert
-    expect(html).not.toMatch(/MongoDB/);
+    expect(html).toContain("PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Redis, Cassandra");
   });
 });

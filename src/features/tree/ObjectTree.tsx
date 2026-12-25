@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useApp, useT } from "../../app/store";
 import { api, toDbError, type Profile, type DbError, type TreeNode } from "../../ipc";
 import { tableKey } from "../table/store";
+import { useDocuments } from "../documents/store";
 import { openKeys } from "../keys/request";
 import { nodeKey, useTreeMemory } from "./memory";
 import { errorMessage } from "../../app/errors";
@@ -117,9 +118,20 @@ function Item({ connectionId, item, depth }: { connectionId: string; item: TreeN
   const table = editable && !item.dir && kind === "table" ? { connectionId, database: database!, schema: schema!, name: name! } : null;
   // A key, or the keys that share a prefix, open in the keys screen.
   const keys = (kind === "key" || kind === "prefix") && !!database && !!name;
+  const collection = !item.dir && (kind === "collection" || kind === "docview")
+    ? { connectionId, database: database!, name: name!, view: kind === "docview" }
+    : null;
+  const selected = useDocuments(
+    (s) => !!collection && s.selected?.connectionId === connectionId && s.selected.database === database && s.selected.name === name,
+  );
+  const openCollection = () => {
+    useDocuments.getState().select(collection!);
+    void useApp.getState().open(connectionId);
+  };
   const pick = () => {
     if (table) void openTable(table);
     else if (keys) void openKeys(connectionId, database, kind === "key" ? { key: name } : { prefix: name });
+    else if (collection) openCollection();
     else toggle();
   };
   const shown = useApp(
@@ -128,7 +140,7 @@ function Item({ connectionId, item, depth }: { connectionId: string; item: TreeN
   const label = item.dir ? t(item.label) : item.label;
   return (
     <>
-      <div className={`node ${shown ? "on" : ""}`} style={{ paddingLeft: depth * 12 }}>
+      <div className={`node ${shown || selected ? "on" : ""}`} style={{ paddingLeft: depth * 12 }}>
         <button className="tw" tabIndex={item.expandable ? 0 : -1} aria-expanded={item.expandable ? expanded : undefined} aria-label={label} onClick={toggle}>
           {item.expandable ? (expanded ? "▾" : "▸") : ""}
         </button>

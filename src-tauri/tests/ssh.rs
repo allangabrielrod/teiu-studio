@@ -16,7 +16,9 @@ use teiu_studio_lib::backup::{
     self, Backup, Backups, Check, Contents, Job, Restore, ScheduleSettings, Target,
 };
 use teiu_studio_lib::drivers::cassandra::CassandraSession;
+use teiu_studio_lib::drivers::documents::{CollectionRef, DocumentStore};
 use teiu_studio_lib::drivers::keys::KeyStore;
+use teiu_studio_lib::drivers::mongo::MongoSession;
 use teiu_studio_lib::drivers::mysql::MySqlSession;
 use teiu_studio_lib::drivers::oracle::OracleSession;
 use teiu_studio_lib::drivers::postgres::PgSession;
@@ -246,6 +248,7 @@ impl Bastion {
                 method: SshMethod::Key,
                 key_file: self.dir.join("id").display().to_string(),
             }),
+            mongo: None,
             oracle: None,
         }
     }
@@ -1832,6 +1835,41 @@ async fn reads_cassandra_through_the_tunnel() {
 
     // Assert
     assert_eq!(cell, Some("1".into()));
+}
+
+#[tokio::test]
+async fn reads_mongodb_documents_through_the_tunnel() {
+    let answers = TcpStream::connect(("127.0.0.1", 57017)).await.is_ok();
+    assert!(
+        answers || std::env::var_os("CI").is_none(),
+        "the MongoDB of dev/docker-compose.yml does not answer"
+    );
+    if !answers {
+        return;
+    }
+    // Arrange
+    let bastion = bastion_to(57017).await;
+    bastion.record("", &bastion.host_key);
+    let profile = Profile {
+        engine: Engine::MongoDb,
+        port: 27017,
+        database: "admin".into(),
+        ssl: SslMode::Off,
+        ..bastion.profile()
+    };
+    let session = MongoSession::connect_with(profile, "teiu".into(), &bastion.access(""))
+        .await
+        .unwrap();
+    let users = CollectionRef {
+        database: "admin".into(),
+        name: "system.users".into(),
+    };
+
+    // Act
+    let page = session.find(&users, "", 0, 1).await.unwrap();
+
+    // Assert
+    assert_eq!(page.documents.len(), 1);
 }
 
 #[tokio::test]

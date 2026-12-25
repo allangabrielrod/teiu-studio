@@ -297,6 +297,7 @@ pub(super) fn connecting(
         environment: _,
         read_only: _,
         ssh,
+        mongo: _,
         oracle: _,
     } = profile;
     if *engine != Engine::Mysql {

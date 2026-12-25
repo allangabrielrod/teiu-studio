@@ -34,6 +34,33 @@ export interface Profile {
   ssh?: Ssh | null;
   /** Only Oracle connections have it; `database` then holds the service name, SID or TNS name. */
   oracle?: OracleOptions | null;
+  mongo?: Mongo | null;
+}
+
+/** What only a MongoDB connection has. */
+export interface Mongo {
+  /** Empty to connect to the one host alone. */
+  replicaSet: string;
+  /** The stored secret is a whole connection string, used instead of the other fields. */
+  connectionString: boolean;
+}
+
+export interface CollectionRef {
+  database: string;
+  name: string;
+}
+
+export interface ShownDocument {
+  /** MongoDB's extended JSON; cut short, and not parsable, when too long. */
+  text: string;
+  /** Whether the text gives back exactly the stored document. */
+  editable: boolean;
+}
+
+export interface DocumentPage {
+  documents: ShownDocument[];
+  /** Documents that match the filter; `null` when counting took too long. */
+  total: number | null;
 }
 
 export interface OracleOptions {
@@ -409,6 +436,15 @@ export const api = {
   /** Closes only if no work would be lost. Resolves with whether it closed. */
   disconnectIfIdle: (id: string) => invoke<boolean>("disconnect_if_idle", { id }),
   treeChildren: (id: string, node: NodeRef) => invoke<TreeNode[]>("tree_children", { id, node }),
+  findDocuments: (id: string, collection: CollectionRef, filter: string, skip: number, limit: number, timeout: number | null) =>
+    invoke<DocumentPage>("find_documents", { id, collection, filter, skip, limit, timeout }),
+  insertDocument: (id: string, collection: CollectionRef, text: string) =>
+    invoke<void>("insert_document", { id, collection, text }),
+  /** `original` is the text as found: the write is refused if the document changed since. */
+  replaceDocument: (id: string, collection: CollectionRef, original: string, text: string) =>
+    invoke<void>("replace_document", { id, collection, original, text }),
+  deleteDocument: (id: string, collection: CollectionRef, original: string, confirmed: boolean) =>
+    invoke<void>("delete_document", { id, collection, original, confirmed }),
   completion: (id: string) => invoke<TableColumns[]>("completion", { id }),
   /** `null` when the script names no table, or the engine has no such keys. */
   tableKeys: (id: string, sql: string) => invoke<TableKeys | null>("table_keys", { id, sql }),

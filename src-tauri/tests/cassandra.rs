@@ -33,6 +33,7 @@ fn profile() -> Profile {
         user: "teiu".into(),
         ssl: SslMode::Off,
         oracle: None,
+        mongo: None,
         environment: Environment::Development,
         read_only: false,
         ssh: None,
