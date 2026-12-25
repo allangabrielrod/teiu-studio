@@ -140,7 +140,21 @@ async fn read(
         .first()
         .map(|row| field(row, 0))
         .unwrap_or_default();
-    serde_json::from_str(&text).map_err(|_| DbError::other("The server returned no plan"))
+    serde_json::from_str(&text)
+        .map(root_step)
+        .map_err(|_| DbError::other("The server returned no plan"))
+}
+
+/// The plan's first step. MySQL 9 nests it in `query_plan`, beside what it says
+/// of the whole statement, where MySQL 8 writes both in one object.
+fn root_step(mut explained: Value) -> Value {
+    let Some(mut root) = explained.get_mut("query_plan").map(Value::take) else {
+        return explained;
+    };
+    if let (Some(root), Some(kind)) = (root.as_object_mut(), explained.get("query_type")) {
+        root.insert("query_type".to_owned(), kind.clone());
+    }
+    root
 }
 
 async fn rolled_back(
@@ -206,4 +220,30 @@ fn table_step(row: &Row) -> Value {
         "table_name": table,
         "estimated_rows": field(row, 9).parse::<f64>().ok(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn takes_the_first_step_out_of_the_plan_mysql_9_nests() {
+        // Arrange
+        let explained = json!({ "query_plan": { "operation": "scan" }, "query_type": "delete" });
+
+        // Act
+        let root = root_step(explained);
+
+        // Assert
+        assert_eq!(root, json!({ "operation": "scan", "query_type": "delete" }));
+    }
+
+    #[test]
+    fn keeps_the_plan_mysql_8_writes_flat() {
+        // Act
+        let root = root_step(json!({ "operation": "scan" }));
+
+        // Assert
+        assert_eq!(root, json!({ "operation": "scan" }));
+    }
 }

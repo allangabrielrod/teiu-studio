@@ -64,7 +64,7 @@ export function Rail() {
   const server = useApp((s) => (active ? s.servers[active.id] : undefined));
   const unavailable = (name: ToolName) => {
     if (!screens[name]) return t("Not available yet");
-    if (worksWith(engine, name)) return (name === "plan" || name === "backup" ? missingFeature(t, server, name) : null) ?? null;
+    if (worksWith(engine, name)) return (name === "plan" || name === "backup" || name === "profiler" ? missingFeature(t, server, name) : null) ?? null;
     // Data Pump and RMAN write on the server's disk, out of the app's reach.
     if (engine.id === "oracle" && name === "backup") return t("Oracle backups are made on the server, with Data Pump or RMAN");
     return t("Not available for {0} yet", engine.name);

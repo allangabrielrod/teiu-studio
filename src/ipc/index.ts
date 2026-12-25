@@ -543,7 +543,7 @@ export interface RecentFile {
 }
 
 /** A part of the app that needs a newer server than the oldest one it talks to. */
-export type ServerFeature = "plan" | "structure" | "backup" | "readOnlySession";
+export type ServerFeature = "plan" | "structure" | "backup" | "profiler" | "readOnlySession";
 
 /** The server a session is on, read when it connected. */
 export interface ServerInfo {

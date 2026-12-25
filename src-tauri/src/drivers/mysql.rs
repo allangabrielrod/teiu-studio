@@ -565,6 +565,8 @@ pub struct MySqlSession {
     catalog: Mutex<Option<Link>>,
     /// The columns of the tables opened in the table editor.
     shapes: mysql_edit::Shapes,
+    /// Read on connect. `None` if the server's answer held no version.
+    release: Option<Release>,
 }
 
 impl MySqlSession {
@@ -645,7 +647,13 @@ impl MySqlSession {
         if server.profile.opens_read_only() {
             set_read_only(&mut link.conn, true).await?;
         }
+        let version: Option<String> = link
+            .conn
+            .query_first("SELECT VERSION()")
+            .await
+            .map_err(db_error)?;
         Ok(Self {
+            release: version.as_deref().and_then(release_of),
             query_id: link.conn.id(),
             query: Mutex::new(link),
             writable: AtomicBool::new(!server.profile.opens_read_only()),
@@ -664,11 +672,14 @@ impl MySqlSession {
         if slot.as_ref().is_none_or(|l| l.conn.is_disconnected()) {
             let mut link = self.server.open(&self.server.profile.database).await?;
             set_read_only(&mut link.conn, true).await?;
-            // Row estimates are otherwise cached for a day.
-            link.conn
-                .query_drop("SET SESSION information_schema_stats_expiry = 0")
-                .await
-                .map_err(db_error)?;
+            // Row estimates are otherwise cached for a day. MariaDB and MySQL before 8 cache
+            // none, and do not know the setting.
+            if self.release.is_none_or(caches_statistics) {
+                link.conn
+                    .query_drop("SET SESSION information_schema_stats_expiry = 0")
+                    .await
+                    .map_err(db_error)?;
+            }
             *slot = Some(link);
         }
         let conn = &mut slot.as_mut().expect("opened above").conn;
@@ -757,6 +768,10 @@ impl MySqlSession {
 
 fn unknown_version() -> DbError {
     DbError::other("The server did not say its version")
+}
+
+fn caches_statistics(release: Release) -> bool {
+    release.product == Product::Own && release.version >= Version(8, 0, 0)
 }
 
 /// What `VERSION()` answers, which MariaDB signs with its name.
@@ -1022,6 +1037,7 @@ impl Session for MySqlSession {
     }
 
     async fn statement_stats(&self) -> Result<StatsSnapshot> {
+        self.require(Feature::Profiler).await?;
         mysql_profile::snapshot(self).await
     }
 
@@ -1257,13 +1273,7 @@ impl Session for MySqlSession {
     }
 
     async fn release(&self) -> Result<Release> {
-        let rows = self.catalog("SELECT VERSION()", &[]).await?;
-        let text: String = rows
-            .first()
-            .and_then(|row| row.get_opt(0))
-            .and_then(|value| value.ok())
-            .ok_or_else(unknown_version)?;
-        release_of(&text).ok_or_else(unknown_version)
+        self.release.ok_or_else(unknown_version)
     }
 
     fn writable(&self) -> bool {

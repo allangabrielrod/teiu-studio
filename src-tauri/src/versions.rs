@@ -57,6 +57,7 @@ pub enum Feature {
     Plan,
     Structure,
     Backup,
+    Profiler,
     /// A session the server itself keeps read-only. Without it reads still run, in
     /// read-only transactions.
     ReadOnlySession,
@@ -70,7 +71,12 @@ const NEEDS: [(Engine, Feature, Version); 3] = [
 ];
 
 /// What MariaDB lacks, whatever its version.
-const NOT_IN_MARIADB: [Feature; 3] = [Feature::Structure, Feature::Plan, Feature::Backup];
+const NOT_IN_MARIADB: [Feature; 4] = [
+    Feature::Structure,
+    Feature::Plan,
+    Feature::Backup,
+    Feature::Profiler,
+];
 
 /// The oldest supported version of each engine. `SPEC.md` says why.
 pub fn oldest_supported(engine: Engine) -> Version {
@@ -194,6 +200,7 @@ pub fn server_info(engine: Engine, release: Release) -> ServerInfo {
         Feature::Plan,
         Feature::Structure,
         Feature::Backup,
+        Feature::Profiler,
         Feature::ReadOnlySession,
     ]
     .into_iter()
