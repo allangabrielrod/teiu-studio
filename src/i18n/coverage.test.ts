@@ -11,8 +11,8 @@ const backendFiles = import.meta.glob<string>([
   "/src-tauri/src/**/*.rs",
   "!/src-tauri/src/**/tests.rs",
   // What these say goes to AI assistants, in English, not to the interface.
-  "!/src-tauri/src/mcp/{server,service,sql,hidden}.rs",
-  "!/src-tauri/src/mcp/engines/*.rs",
+  "!/src-tauri/src/mcp/{server,service,sql,hidden,files,library,backups}.rs",
+  "!/src-tauri/src/mcp/{engines,sql}/*.rs",
 ], { query: "?raw", import: "default", eager: true });
 
 /** Reads as words for a person: capitalized or starting with a placeholder or a tool's name. */

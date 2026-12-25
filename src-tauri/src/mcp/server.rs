@@ -30,11 +30,51 @@ fn tool(name: &'static str, description: &'static str, schema: Value) -> Tool {
         .with_annotations(ToolAnnotations::new().read_only(true))
 }
 
-/// Only what is implemented: a tool that is listed works.
+/// A tool that changes data, or writes something of its own.
+fn writing(permission: Permission, description: &'static str, schema: Value) -> Tool {
+    tool(permission.name(), description, schema).with_annotations(
+        ToolAnnotations::new()
+            .read_only(false)
+            .destructive(permission.changes_data()),
+    )
+}
+
+/// An object of these arguments besides `connection`.
+fn arguments(properties: Value, required: &[&str]) -> Value {
+    let mut properties = properties;
+    properties["connection"] = json!({ "type": "string", "description": "From list_connections" });
+    let required: Vec<&str> = std::iter::once("connection")
+        .chain(required.iter().copied())
+        .collect();
+    json!({
+        "type": "object",
+        "properties": properties,
+        "required": required,
+        "additionalProperties": false,
+    })
+}
+
+/// Which tools a connection has is what `list_connections` says.
 fn tools() -> Vec<Tool> {
     let connection = json!({ "type": "string", "description": "From list_connections" });
     let text = |description: &str| json!({ "type": "string", "description": description });
-    vec![
+    let find = || {
+        json!({
+            "type": "object",
+            "description": "MongoDB only",
+            "properties": {
+                "database": text("Database"),
+                "collection": text("Collection"),
+                "filter": text("Extended JSON, such as {\"stock\": {\"$gt\": 0}}"),
+                "sort": text("Extended JSON, such as {\"name\": 1}"),
+                "projection": text("Extended JSON, such as {\"name\": 1}"),
+                "skip": { "type": "integer", "minimum": 0 },
+            },
+            "required": ["database", "collection"],
+            "additionalProperties": false,
+        })
+    };
+    let mut tools = vec![
         tool(
             LIST_CONNECTIONS,
             "The connections you were given, their engine and the tools you may use on each.",
@@ -68,26 +108,156 @@ fn tools() -> Vec<Tool> {
                 "properties": {
                     "connection": connection,
                     "query": text("A SELECT, or a Redis command"),
-                    "find": {
-                        "type": "object",
-                        "description": "MongoDB only",
-                        "properties": {
-                            "database": text("Database"),
-                            "collection": text("Collection"),
-                            "filter": text("Extended JSON, such as {\"stock\": {\"$gt\": 0}}"),
-                            "sort": text("Extended JSON, such as {\"name\": 1}"),
-                            "projection": text("Extended JSON, such as {\"name\": 1}"),
-                            "skip": { "type": "integer", "minimum": 0 },
-                        },
-                        "required": ["database", "collection"],
-                        "additionalProperties": false,
-                    },
+                    "find": find(),
                 },
                 "required": ["connection"],
                 "additionalProperties": false,
             }),
         ),
-    ]
+    ];
+    let schema = || text("Schema or keyspace");
+    let table = || text("Table");
+    let database = || text("MongoDB: the database");
+    let collection = || text("MongoDB: the collection");
+    let pattern = || text("Redis: only keys that match, such as user:*");
+    let file = || text("A bare file name, in the folder of this connection");
+    let search = || arguments(json!({ "search": text("Only what holds this text") }), &[]);
+    tools.extend([
+        tool(
+            Permission::SampleRows.name(),
+            "A few rows of a table (`table`), documents of a collection (`database`, \
+             `collection`) or Redis keys with their values (`pattern`).",
+            arguments(
+                json!({
+                    "schema": schema(), "table": table(), "database": database(),
+                    "collection": collection(), "pattern": pattern(),
+                }),
+                &[],
+            ),
+        ),
+        tool(
+            Permission::ErDiagram.name(),
+            "The tables of a schema and the foreign keys between them.",
+            arguments(json!({ "schema": schema() }), &[]),
+        ),
+        tool(
+            Permission::History.name(),
+            "Queries run on this connection, newest first.",
+            search(),
+        ),
+        tool(
+            Permission::SavedQueries.name(),
+            "The queries saved for this connection.",
+            search(),
+        ),
+        writing(
+            Permission::SaveQuery,
+            "Saves a query for this connection. It is not run.",
+            arguments(
+                json!({
+                    "name": text("Name"), "folder": text("Folder, optional"),
+                    "query": text("The query"), "find": find(),
+                }),
+                &["name"],
+            ),
+        ),
+        writing(
+            Permission::RunWrite,
+            "Changes data, after the user approves exactly this. One SQL or CQL statement or \
+             Redis command in `query`; for MongoDB `change`. What can delete, drop or truncate \
+             may be blocked: a plain INSERT, or UPDATE with a WHERE, is not.",
+            arguments(
+                json!({
+                    "query": text("One statement or command"),
+                    "change": {
+                        "type": "object",
+                        "description": "MongoDB only: one document",
+                        "properties": {
+                            "database": database(),
+                            "collection": collection(),
+                            "operation": { "type": "string", "enum": ["insert", "replace", "delete"] },
+                            "document": text("insert, replace: the new document, extended JSON"),
+                            "original": text("replace, delete: the document exactly as read"),
+                        },
+                        "required": ["database", "collection", "operation"],
+                        "additionalProperties": false,
+                    },
+                }),
+                &[],
+            ),
+        ),
+        tool(
+            Permission::Explain.name(),
+            "The plan of a read, given as for run_read. Measuring it may run it.",
+            arguments(
+                json!({ "query": text("A SELECT"), "find": find() }),
+                &[],
+            ),
+        ),
+        tool(
+            Permission::Profile.name(),
+            "What statements have cost, costliest first. For Redis, the slow log.",
+            arguments(json!({ "database": database() }), &[]),
+        ),
+        writing(
+            Permission::Export,
+            "Writes rows to a new file in a folder the app owns, at most the row limit. Choose \
+             with `table` or `query` (SQL), `find` (MongoDB, csv or json) or `pattern` (Redis, \
+             json).",
+            arguments(
+                json!({
+                    "file": file(),
+                    "format": { "type": "string", "enum": ["csv", "json", "sql"] },
+                    "schema": schema(), "table": table(), "query": text("A SELECT"),
+                    "find": find(), "pattern": pattern(),
+                }),
+                &["file", "format"],
+            ),
+        ),
+        writing(
+            Permission::Import,
+            "Imports a file of the connection's folder, after the user approves it. CSV or JSON \
+             rows into `table`, a SQL or CQL script, documents into `database` and `collection`, \
+             or a JSON file of Redis keys.",
+            arguments(
+                json!({
+                    "file": file(), "schema": schema(), "table": table(),
+                    "database": database(), "collection": collection(),
+                }),
+                &["file"],
+            ),
+        ),
+        tool(
+            Permission::ListBackups.name(),
+            "The backups of this connection.",
+            arguments(json!({}), &[]),
+        ),
+        writing(
+            Permission::Backup,
+            "Backs up the connection's database into the app's backup folder.",
+            arguments(
+                json!({
+                    "database": database(),
+                    "contents": { "type": "string", "enum": ["full", "schema", "data"] },
+                }),
+                &[],
+            ),
+        ),
+        writing(
+            Permission::Restore,
+            "Restores a backup of list_backups, after the user approves it: into a new database, \
+             or with `replace` over the one it was made of.",
+            arguments(
+                json!({
+                    "backup": text("The id of the backup"),
+                    "database": text("The database to restore into"),
+                    "replace": { "type": "boolean" },
+                }),
+                &["backup", "database"],
+            ),
+        ),
+    ]);
+    tools
 }
 
 impl ServerHandler for Handler {

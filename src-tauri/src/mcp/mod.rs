@@ -4,13 +4,17 @@
 //! app only for the user's approval, through [`bridge`].
 
 pub mod activity;
+mod backups;
 pub mod bridge;
 pub mod config;
 mod engines;
+mod files;
 mod hidden;
+mod library;
 mod server;
 pub mod service;
 mod sql;
+mod text;
 
 use service::{Keyring, Service};
 

@@ -385,7 +385,8 @@ it, removes what assistants were given on it.
 
 A call goes through `mcp::service`: server on, token known, connection given, tool allowed,
 checks of the request, approval when the tool is Ask (after which the permissions are read
-again), then a session opened as read-only with the row and time limits, and the activity log.
+again), then a session with the row and time limits, and the activity log. The session is
+opened as read-only, except for `run_write`, `import` and `restore` after their approval.
 
 | File in `src-tauri/src/mcp/` | |
 |---|---|
@@ -394,6 +395,11 @@ again), then a session opened as read-only with the row and time limits, and the
 | `server.rs` | the protocol, and the list of tools |
 | `engines/` | `EngineTools`, what each tool does per engine |
 | `sql.rs` | what an SQL or CQL read may be, with and without hidden columns |
+| `sql/write.rs` | which writes are known to remove nothing, and writes with hidden columns |
+| `files.rs` | the folder of an assistant's files, and private copies to restore from |
+| `library.rs` | history and saved queries of one connection |
+| `backups.rs` | listing, making and restoring backups |
+| `text.rs` | taking connection details out of text |
 | `hidden.rs` | hidden names, and their removal from values |
 | `bridge.rs` | asking the running app, over a socket or named pipe |
 | `activity.rs` | the log |
@@ -411,13 +417,14 @@ the request's nonce. Any failure is a refusal.
 
 1. Add its method to `EngineTools` and write it for SQL and Cassandra, MongoDB and Redis; an
    engine it does not apply to is excluded in `Tool::applies_to`.
-2. Parse its arguments in `Service::answer`, check what can be checked before anyone is asked,
-   and give the statement exactly as it will run: that is what the user approves.
-3. Add it to `server::tools` with its schema, and to `Tool::implemented`. Until both, it is
-   not listed and cannot be called.
-4. Apply the hidden columns to everything it returns, and the limits of the grant. A tool that
-   writes needs its own session without `read_only`, only after approval, `Limits::destructive`
-   for `DELETE`, `DROP` and `TRUNCATE`, and must stay unavailable on production.
+2. Parse its arguments in `Service::prepare`, check what can be checked before anyone is asked,
+   and give the statement exactly as it will run: that is what the user approves. A file is
+   read, or copied, here, and only what was taken is used afterwards.
+3. Add it to `config::Tool` and to `server::tools` with its schema.
+4. Apply the hidden columns to everything it returns, or name it in
+   `Tool::refuses_hidden_columns`, and apply the limits of the grant. A tool that writes data is
+   named in `Tool::changes_data`: it is always asked about, unavailable on production and
+   read-only connections, and says what is destructive for `Limits::destructive`.
 5. Add tests in `tests/mcp.rs` that try to get past each rule, on every engine.
 
 ## Adding an engine

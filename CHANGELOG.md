@@ -15,6 +15,10 @@ All notable changes are listed here. The format follows
   presets, tools, limits and hidden columns per database, revoking, and the activity log.
 - AI access: a dialog asks you to **Deny** or **Allow once** what an assistant wants to do when
   its permission is Ask. It shows the whole request, and denies it after 60 seconds.
+- AI access, the other tools: sample rows, ER diagram, query plans and profile, history and
+  saved queries, writes, export, import, and backup and restore, on the engines where the app
+  has them. Writes, imports and restores are asked about every time and never happen on
+  production or read-only connections.
 - Oracle tables: the structure with **Add column**, the table editor, which reviews the SQL
   before applying it in one transaction, the ER diagram, SQL inserts in export and **Format**.
 - MongoDB: sort and projection, history and saved queries, a structure view with the fields of

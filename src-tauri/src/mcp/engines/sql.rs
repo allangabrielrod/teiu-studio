@@ -3,17 +3,38 @@
 //! checks of [`crate::mcp::sql`].
 
 use std::collections::HashSet;
+use std::path::Path;
 
 use async_trait::async_trait;
 use serde_json::{Value, json};
+use tokio::sync::watch;
 
-use super::{EngineTools, Failure, MAX_ANSWER, ReadArgs, Reading, SchemaArgs, Target};
-use crate::drivers::{Engine, NodeRef, QueryEvent, Session, TableColumns};
+use super::{
+    EngineTools, ExportArgs, Exported, Failure, ImportArgs, Load, MAX_ANSWER, Plan, ReadArgs,
+    Reading, SampleArgs, SchemaArgs, Target, Write, WriteArgs, export_format, export_options,
+    file_text, profiled,
+};
+use crate::drivers::{
+    Engine, NodeRef, QueryEvent, Session, TableColumns, mysql_import, oracle_import,
+    sqlserver_import,
+};
+use crate::export::{self, ExportSource, Format};
+use crate::import::{self, ImportData, Statement};
+use crate::mcp::files::Source;
 use crate::mcp::hidden::Hidden;
-use crate::mcp::sql::{CatalogColumn, CatalogTable, Kind, check_hidden, check_query, lex};
+use crate::mcp::sql::{
+    CatalogColumn, CatalogTable, Kind, check_hidden, check_hidden_write, check_query, lex,
+    plain_write,
+};
+use crate::mcp::text::{readable, scrub_plan};
+use crate::{cql, drivers::cassandra, guard, mysql_script, oraclesql, tsql};
 
 /// Tables described in one answer.
 const MAX_TABLES: usize = 500;
+/// A longer statement could not be read whole by the user who approves it.
+const MAX_STATEMENT: usize = 20_000;
+/// Characters of a script shown with the file that holds it.
+const SHOWN_SCRIPT: usize = 20_000;
 
 pub struct Sql(pub Engine);
 
@@ -178,7 +199,13 @@ async fn catalog(target: &Target<'_>, engine: Engine) -> Result<Vec<CatalogTable
 struct Answer {
     columns: Vec<String>,
     rows: Vec<Vec<Option<String>>>,
+    /// Positions of the columns that hold binary data.
+    binary: Vec<usize>,
+    /// Oracle's type of each column.
+    types: Vec<String>,
     truncated: bool,
+    /// A value was cut.
+    clipped: bool,
 }
 
 /// Runs a query and keeps its last result.
@@ -192,18 +219,22 @@ async fn run(session: &dyn Session, sql: &str, limit: usize) -> Result<Answer, F
                     ..Answer::default()
                 };
             }
+            QueryEvent::ColumnTypes { types } => answer.types = types,
+            QueryEvent::BinaryColumns { columns } => answer.binary = columns,
             QueryEvent::Rows { rows } => answer.rows.extend(rows),
             QueryEvent::StatementEnd {
                 truncated, clipped, ..
-            } => answer.truncated |= truncated || clipped,
-            _ => {}
+            } => {
+                answer.truncated |= truncated;
+                answer.clipped |= clipped;
+            }
         })
         .await?;
     Ok(answer)
 }
 
 /// Takes out the hidden columns and cuts the answer to size.
-fn filtered(answer: Answer, drop: &HashSet<String>, hidden: &Hidden) -> Reading {
+fn filtered(answer: Answer, drop: &HashSet<String>, hidden: &Hidden) -> Answer {
     let keep: Vec<usize> = answer
         .columns
         .iter()
@@ -211,7 +242,14 @@ fn filtered(answer: Answer, drop: &HashSet<String>, hidden: &Hidden) -> Reading 
         .filter(|(_, name)| !drop.contains(&name.to_lowercase()))
         .map(|(at, _)| at)
         .collect();
-    let columns: Vec<&String> = keep.iter().map(|&at| &answer.columns[at]).collect();
+    let columns = keep.iter().map(|&at| answer.columns[at].clone()).collect();
+    let binary = (0..keep.len())
+        .filter(|&at| answer.binary.contains(&keep[at]))
+        .collect();
+    let types = keep
+        .iter()
+        .filter_map(|&at| answer.types.get(at).cloned())
+        .collect();
     let mut size = 0;
     let mut truncated = answer.truncated;
     let mut rows = Vec::new();
@@ -228,10 +266,167 @@ fn filtered(answer: Answer, drop: &HashSet<String>, hidden: &Hidden) -> Reading 
         }
         rows.push(row);
     }
-    Reading {
-        rows: rows.len() as u64,
-        content: json!({ "columns": columns, "rows": rows, "truncated": truncated }),
+    Answer {
+        columns,
+        rows,
+        binary,
+        types,
+        truncated,
+        clipped: answer.clipped,
     }
+}
+
+fn reading(answer: Answer) -> Reading {
+    Reading {
+        rows: answer.rows.len() as u64,
+        content: json!({
+            "columns": answer.columns,
+            "rows": answer.rows,
+            "truncated": answer.truncated || answer.clipped,
+        }),
+    }
+}
+
+/// Where the server looks for a bare name.
+fn current_schema<'a>(engine: Engine, target: &Target<'a>) -> &'a str {
+    match engine {
+        Engine::Oracle => &target.profile.user,
+        Engine::SqlServer => "dbo",
+        _ => &target.profile.database,
+    }
+}
+
+/// The one table, among those the connection reaches, that a request names.
+fn find_table<'a>(
+    tables: &'a [TableColumns],
+    schema: Option<&str>,
+    name: &str,
+) -> Result<&'a TableColumns, Failure> {
+    let matching: Vec<&TableColumns> = tables
+        .iter()
+        .filter(|t| t.table.eq_ignore_ascii_case(name))
+        .filter(|t| schema.is_none_or(|s| t.schema.eq_ignore_ascii_case(s)))
+        .collect();
+    let exact: Vec<&&TableColumns> = matching
+        .iter()
+        .filter(|t| t.table == name && schema.is_none_or(|s| t.schema == s))
+        .collect();
+    match (exact.as_slice(), matching.as_slice()) {
+        ([table], _) => Ok(table),
+        (_, [table]) => Ok(table),
+        (_, []) => Err(format!("There is no table {name}").into()),
+        _ => Err(format!("Name the schema of {name} in `schema`").into()),
+    }
+}
+
+fn quoted(engine: Engine, name: &str) -> String {
+    match engine {
+        Engine::Mysql => format!("`{}`", name.replace('`', "``")),
+        Engine::SqlServer => format!("[{}]", name.replace(']', "]]")),
+        _ => format!("\"{}\"", name.replace('"', "\"\"")),
+    }
+}
+
+/// The first `rows` rows of a table, without its hidden columns. The names come
+/// from the catalog, never from the request.
+async fn sample(
+    engine: Engine,
+    target: &Target<'_>,
+    schema: Option<&str>,
+    table: &str,
+    rows: usize,
+) -> Result<Answer, Failure> {
+    let tables = tables(target).await?;
+    let found = find_table(&tables, schema, table)?;
+    let columns = if target.hidden.is_empty() {
+        "*".to_owned()
+    } else {
+        let catalog = catalog(target, engine).await?;
+        let rules = catalog
+            .iter()
+            .find(|t| t.schema == found.schema && t.name == found.table)
+            .ok_or_else(|| "The table could not be read".to_owned())?;
+        let visible: Vec<String> = found
+            .columns
+            .iter()
+            .filter(|c| !rules.hides(target.hidden, &c.name))
+            .map(|c| quoted(engine, &c.name))
+            .collect();
+        if visible.is_empty() {
+            return Err("Every column of this table is hidden".to_owned().into());
+        }
+        visible.join(", ")
+    };
+    let name = match found.schema.as_str() {
+        "" => quoted(engine, &found.table),
+        schema => format!(
+            "{}.{}",
+            quoted(engine, schema),
+            quoted(engine, &found.table)
+        ),
+    };
+    // One more, to know whether there are more.
+    let limit = rows + 1;
+    let sql = match engine {
+        Engine::SqlServer => format!("SELECT TOP ({limit}) {columns} FROM {name}"),
+        Engine::Oracle => {
+            format!("SELECT {columns} FROM {name} FETCH FIRST {limit} ROWS ONLY")
+        }
+        _ => format!("SELECT {columns} FROM {name} LIMIT {limit}"),
+    };
+    let answer = run(target.session, &sql, rows).await?;
+    Ok(filtered(answer, &HashSet::new(), target.hidden))
+}
+
+/// What `run_read` answers.
+async fn read(
+    engine: Engine,
+    target: &Target<'_>,
+    sql: &str,
+    rows: usize,
+) -> Result<Answer, Failure> {
+    let databases = other_databases(engine, target.session, &target.profile.database).await?;
+    let tokens = check_query(sql, engine, &databases)?;
+    let drop = if target.hidden.is_empty() {
+        HashSet::new()
+    } else {
+        let catalog = catalog(target, engine).await?;
+        let current = current_schema(engine, target);
+        check_hidden(&tokens, engine, &catalog, current, target.hidden)?
+    };
+    let answer = run(target.session, sql, rows).await?;
+    Ok(filtered(answer, &drop, target.hidden))
+}
+
+/// The statements in a script, split as its driver splits them.
+fn statement_count(engine: Engine, sql: &str) -> usize {
+    match engine {
+        Engine::Mysql => mysql_script::split(sql).len(),
+        Engine::SqlServer => tsql::batches(sql).len(),
+        Engine::Oracle => oraclesql::split(sql).len(),
+        Engine::Cassandra => cql::split(sql).len(),
+        _ => import::split(sql).len(),
+    }
+}
+
+/// Whether a statement may remove something. When in doubt, it may.
+fn destructive(engine: Engine, sql: &str) -> bool {
+    plain_write(sql, engine).is_none() || !guard::analyze(engine, sql).is_empty()
+}
+
+/// The statements of a script file, checked as the import screen checks them.
+fn script(engine: Engine, text: &str) -> Result<Vec<Statement>, Failure> {
+    Ok(match engine {
+        Engine::Mysql => mysql_import::statements(text)?,
+        Engine::SqlServer => sqlserver_import::statements(text)?,
+        Engine::Cassandra => cassandra::import::statements(text)?,
+        Engine::Oracle => oracle_import::statements(text)?,
+        _ => {
+            let statements = import::split(text);
+            import::refuse(&statements)?;
+            statements
+        }
+    })
 }
 
 #[async_trait]
@@ -260,24 +455,8 @@ impl EngineTools for Sql {
         args: &ReadArgs,
         rows: usize,
     ) -> Result<Reading, Failure> {
-        let sql = query(args)?;
-        let profile = target.profile;
-        let databases = other_databases(self.0, target.session, &profile.database).await?;
-        let tokens = check_query(sql, self.0, &databases)?;
-        let drop = if target.hidden.is_empty() {
-            HashSet::new()
-        } else {
-            // Where the server looks for a bare name.
-            let current = match self.0 {
-                Engine::Oracle => profile.user.as_str(),
-                Engine::SqlServer => "dbo",
-                _ => profile.database.as_str(),
-            };
-            let catalog = catalog(&target, self.0).await?;
-            check_hidden(&tokens, self.0, &catalog, current, target.hidden)?
-        };
-        let answer = run(target.session, sql, rows).await?;
-        Ok(filtered(answer, &drop, target.hidden))
+        let answer = read(self.0, &target, query(args)?, rows).await?;
+        Ok(reading(answer))
     }
 
     async fn describe_schema(
@@ -324,6 +503,330 @@ impl EngineTools for Sql {
         }
         Ok(json!({ "tables": described, "truncated": truncated }))
     }
+
+    async fn sample_rows(
+        &self,
+        target: Target<'_>,
+        args: &SampleArgs,
+        rows: usize,
+    ) -> Result<Reading, Failure> {
+        let table = args
+            .table
+            .as_deref()
+            .ok_or_else(|| "Name the table in `table`".to_owned())?;
+        let answer = sample(self.0, &target, args.schema.as_deref(), table, rows).await?;
+        Ok(reading(answer))
+    }
+
+    async fn er_diagram(&self, target: Target<'_>, args: &SchemaArgs) -> Result<Value, Failure> {
+        let tables = tables(&target).await?;
+        let wanted = args.schema.clone().unwrap_or_else(|| match self.0 {
+            Engine::Postgres => "public".into(),
+            _ => current_schema(self.0, &target).to_owned(),
+        });
+        // Only a schema whose tables the connection shows, under its own name.
+        let schema = tables
+            .iter()
+            .map(|t| t.schema.as_str())
+            .find(|s| *s == wanted)
+            .or_else(|| {
+                tables
+                    .iter()
+                    .map(|t| t.schema.as_str())
+                    .find(|s| s.eq_ignore_ascii_case(&wanted))
+            })
+            .ok_or_else(|| format!("There are no tables in the schema {wanted}"))?;
+        let diagram = target
+            .session
+            .schema_diagram(&target.profile.database, schema)
+            .await?;
+        let catalog = if target.hidden.is_empty() {
+            Vec::new()
+        } else {
+            catalog(&target, self.0).await?
+        };
+        let hides = |table: &str, column: &str| {
+            !target.hidden.is_empty()
+                && catalog
+                    .iter()
+                    .find(|t| t.schema == schema && t.name == table)
+                    .is_none_or(|t| t.hides(target.hidden, column))
+        };
+        let truncated = diagram.tables.len() > MAX_TABLES;
+        let described: Vec<Value> = diagram
+            .tables
+            .iter()
+            .take(MAX_TABLES)
+            .map(|table| {
+                let columns: Vec<Value> = table
+                    .columns
+                    .iter()
+                    .filter(|c| !hides(&table.name, &c.name))
+                    .map(|c| {
+                        json!({
+                            "name": c.name,
+                            "type": target.hidden.cell(c.data_type.clone()),
+                            "primary": c.primary,
+                            "foreign": c.foreign,
+                        })
+                    })
+                    .collect();
+                json!({ "name": table.name, "columns": columns })
+            })
+            .collect();
+        let relations: Vec<_> = diagram
+            .relations
+            .iter()
+            .filter(|r| {
+                !r.columns.iter().any(|c| hides(&r.table, c))
+                    && !r.target_columns.iter().any(|c| hides(&r.target, c))
+            })
+            .collect();
+        Ok(json!({
+            "schema": schema,
+            "tables": described,
+            "relations": relations,
+            "truncated": truncated,
+        }))
+    }
+
+    async fn explain(&self, target: Target<'_>, args: &ReadArgs) -> Result<Value, Failure> {
+        let sql = query(args)?;
+        let databases = other_databases(self.0, target.session, &target.profile.database).await?;
+        check_query(sql, self.0, &databases)?;
+        let mut plan = target.session.explain(sql, &mut |_| {}).await?;
+        scrub_plan(&mut plan, target.profile);
+        if plan.to_string().len() > MAX_ANSWER {
+            return Err("The plan is too long to return".to_owned().into());
+        }
+        Ok(json!({ "plan": plan }))
+    }
+
+    async fn profile(
+        &self,
+        target: Target<'_>,
+        _database: Option<&str>,
+        rows: usize,
+    ) -> Result<Value, Failure> {
+        let snapshot = target.session.statement_stats().await?;
+        profiled(snapshot, &target, rows)
+    }
+
+    fn check_write(&self, args: &WriteArgs, hidden: &Hidden) -> Result<Write, String> {
+        let (Some(sql), None) = (&args.query, &args.change) else {
+            return Err("Give the statement to run in `query`".into());
+        };
+        if sql.len() > MAX_STATEMENT || !readable(sql) {
+            return Err("Send a shorter statement, without control or invisible characters".into());
+        }
+        if statement_count(self.0, sql) != 1 {
+            return Err("Send one statement at a time".into());
+        }
+        if !hidden.is_empty() {
+            let named = lex(sql, self.0)?.iter().any(|token| match token.kind {
+                Kind::Word | Kind::Quoted => hidden.names(&token.text),
+                Kind::Text => hidden.mentioned(&token.text),
+                _ => false,
+            });
+            if named {
+                return Err("The statement names a hidden column".into());
+            }
+        }
+        Ok(Write {
+            statement: sql.clone(),
+            destructive: destructive(self.0, sql),
+            rows: plain_write(sql, self.0).flatten(),
+        })
+    }
+
+    async fn run_write(&self, target: Target<'_>, args: &WriteArgs) -> Result<Value, Failure> {
+        let sql = self.check_write(args, target.hidden)?.statement;
+        // A statement that cannot be read is left to the user who approved it.
+        if let Ok(tokens) = lex(&sql, self.0) {
+            let databases =
+                other_databases(self.0, target.session, &target.profile.database).await?;
+            let reaches = tokens.windows(2).any(|pair| {
+                pair[1].text == "."
+                    && databases
+                        .iter()
+                        .any(|d| d.eq_ignore_ascii_case(&pair[0].text))
+            });
+            if reaches {
+                return Err("Only the database of this connection can be written"
+                    .to_owned()
+                    .into());
+            }
+        }
+        if !target.hidden.is_empty() {
+            let catalog = catalog(&target, self.0).await?;
+            let current = current_schema(self.0, &target);
+            check_hidden_write(&sql, self.0, &catalog, current, target.hidden)?;
+        }
+        let mut affected = 0;
+        target
+            .session
+            .execute(&sql, 1, &mut |event| {
+                if let QueryEvent::StatementEnd { affected: n, .. } = event {
+                    affected += n;
+                }
+            })
+            .await?;
+        // Oracle keeps the change until it is committed.
+        if self.0 == Engine::Oracle {
+            target.session.execute("COMMIT", 1, &mut |_| {}).await?;
+        }
+        // Never the rows a statement may return: they could hold anything.
+        Ok(json!({ "done": true, "affected": affected }))
+    }
+
+    fn check_export(&self, args: &ExportArgs, hidden: &Hidden) -> Result<(), String> {
+        export_format(args, true)?;
+        match (&args.table, &args.query, &args.find, &args.pattern) {
+            (Some(_), None, None, None) => Ok(()),
+            (None, Some(query), None, None) if args.schema.is_none() => {
+                let args = ReadArgs {
+                    query: Some(query.clone()),
+                    find: None,
+                };
+                self.check_read(&args, hidden).map(|_| ())
+            }
+            _ => Err("Give either `table` or `query`".into()),
+        }
+    }
+
+    async fn export(
+        &self,
+        target: Target<'_>,
+        args: &ExportArgs,
+        rows: usize,
+        path: &Path,
+        cancel: watch::Receiver<bool>,
+    ) -> Result<Exported, Failure> {
+        let format = export_format(args, true)?;
+        let answer = match (&args.table, &args.query) {
+            (Some(table), None) => {
+                sample(self.0, &target, args.schema.as_deref(), table, rows).await?
+            }
+            (None, Some(query)) => read(self.0, &target, query, rows).await?,
+            _ => return Err("Give either `table` or `query`".to_owned().into()),
+        };
+        if answer.clipped && format == Format::Sql {
+            return Err("A value is too long to be written as SQL".to_owned().into());
+        }
+        let truncated = answer.truncated || answer.clipped;
+        let source = ExportSource::Results {
+            name: String::new(),
+            columns: answer.columns,
+            rows: answer.rows,
+            binary: answer.binary,
+            types: answer.types,
+        };
+        let rows =
+            export::export(path, source, export_options(format, self.0), None, cancel).await?;
+        Ok(Exported { rows, truncated })
+    }
+
+    async fn plan_import(
+        &self,
+        target: Target<'_>,
+        args: &ImportArgs,
+        file: &Source,
+    ) -> Result<Plan, Failure> {
+        let text = file_text(file)?;
+        let format = import::Format::of(&file.path)
+            .ok_or_else(|| "Only CSV, JSON, SQL and CQL files can be imported".to_owned())?;
+        if args.database.is_some() || args.collection.is_some() {
+            return Err("Name a table, not a collection".to_owned().into());
+        }
+        if format == import::Format::Sql {
+            if !target.hidden.is_empty() {
+                return Err(
+                    "This connection has hidden columns, so no script is imported: only CSV or \
+                     JSON rows"
+                        .to_owned()
+                        .into(),
+                );
+            }
+            let statements = script(self.0, text)?;
+            let removing = statements
+                .iter()
+                .filter(|s| destructive(self.0, &s.sql))
+                .count();
+            let mut shown = format!(
+                "run {} statements, {removing} of which may remove data. Where the server cannot \
+                 undo a statement, it stays done if a later one fails.\n\n{text}",
+                statements.len()
+            );
+            if let Some((end, _)) = shown.char_indices().nth(SHOWN_SCRIPT) {
+                shown.truncate(end);
+                shown.push_str("\n… (the rest of the file is not shown)");
+            }
+            return Ok(Plan {
+                load: Load::Sql(ImportData::Script(statements)),
+                summary: shown,
+                destructive: removing > 0,
+                rows: None,
+            });
+        }
+        let table = args
+            .table
+            .as_deref()
+            .ok_or_else(|| "Name the table in `table`".to_owned())?;
+        let tables = tables(&target).await?;
+        let found = find_table(&tables, args.schema.as_deref(), table)?;
+        let rows = if format == import::Format::Csv {
+            import::parse_csv(text)?
+        } else {
+            import::parse_json(text)?
+        };
+        if !target.hidden.is_empty() {
+            let catalog = catalog(&target, self.0).await?;
+            let rules = catalog
+                .iter()
+                .find(|t| t.schema == found.schema && t.name == found.table);
+            let hidden = rows.columns.iter().any(|column| {
+                target.hidden.names(column)
+                    && rules.is_none_or(|t| {
+                        t.columns
+                            .iter()
+                            .filter(|c| c.name.eq_ignore_ascii_case(column))
+                            .any(|c| t.hides(target.hidden, &c.name))
+                    })
+            });
+            if hidden {
+                return Err("The file writes a hidden column".to_owned().into());
+            }
+        }
+        let count = rows.rows.len() as u64;
+        Ok(Plan {
+            summary: format!(
+                "add {count} rows to {}.{} (columns: {})",
+                found.schema,
+                found.table,
+                rows.columns.join(", ")
+            ),
+            load: Load::Sql(ImportData::Rows {
+                schema: found.schema.clone(),
+                table: found.table.clone(),
+                rows,
+            }),
+            destructive: false,
+            rows: Some(count),
+        })
+    }
+
+    async fn import(
+        &self,
+        target: Target<'_>,
+        load: Load,
+        cancel: watch::Receiver<bool>,
+    ) -> Result<Value, Failure> {
+        let Load::Sql(data) = load else {
+            return Err("This file is not for an SQL engine".to_owned().into());
+        };
+        let done = target.session.import(&data, cancel).await?;
+        Ok(json!({ "rows": done.rows, "statements": done.statements }))
+    }
 }
 
 #[cfg(test)]
@@ -336,15 +839,15 @@ mod tests {
         let answer = Answer {
             columns: vec!["ID".into(), "PASSWORD_HASH".into()],
             rows: vec![vec![Some("1".into()), Some("s3cret".into())]],
-            truncated: false,
+            ..Answer::default()
         };
         let drop = HashSet::from(["password_hash".to_owned()]);
 
         // Act
-        let reading = filtered(answer, &drop, &Hidden::default());
+        let kept = filtered(answer, &drop, &Hidden::default());
 
         // Assert
-        assert_eq!(reading.content["rows"], json!([["1"]]));
+        assert_eq!(kept.rows, [[Some("1".into())]]);
     }
 
     #[test]

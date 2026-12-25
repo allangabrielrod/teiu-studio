@@ -123,8 +123,8 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [ ] Try the AI access screen in the native window: the server switch, **Copy config** and the
   configuration with a real assistant
 - [ ] Review the interface's padding, margins and gaps (#170)
-- [ ] The other tools: `sample_rows`, `er_diagram`, `run_write`, `saved_queries`, `save_query`,
-  `history`, `explain`, `profile`, `export`, `import`, `list_backups`, `backup`, `restore`
+- [x] The other tools: `sample_rows`, `er_diagram`, `run_write`, `saved_queries`, `save_query`,
+  `history`, `explain`, `profile`, `export`, `import`, `list_backups`, `backup`, `restore` (#32)
 - [ ] Try `mcp` on Windows and Linux, and keychain access from it on each system
 
 ## Tests

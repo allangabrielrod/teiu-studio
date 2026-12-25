@@ -742,6 +742,8 @@ async fn redis_describes_keys_without_hidden_names() {
     );
 }
 
+mod mcp_tools;
+
 // Permissions
 
 #[tokio::test]
@@ -1010,7 +1012,7 @@ fn names(listing: &Value) -> Vec<&str> {
 }
 
 #[tokio::test]
-async fn lists_only_the_tools_that_work() {
+async fn lists_every_tool() {
     // Arrange
     let fixture = Fixture::new(&profile(Engine::Postgres), grant(&[]));
     let (client, server) = tokio::io::duplex(1 << 16);
@@ -1026,10 +1028,13 @@ async fn lists_only_the_tools_that_work() {
     let answers = talk(input, output, &handshake()).await;
 
     // Assert
-    assert_eq!(
-        names(&answers[1]),
-        ["list_connections", "describe_schema", "run_read"]
-    );
+    let listed: Vec<&str> = config::TOOLS.into_iter().map(Tool::name).collect();
+    let mut named = names(&answers[1]);
+    named.retain(|name| *name != "list_connections");
+    named.sort_unstable();
+    let mut expected = listed;
+    expected.sort_unstable();
+    assert_eq!(named, expected);
 }
 
 /// The real program, with a home of its own so that it finds no connection.
@@ -1059,5 +1064,5 @@ async fn the_program_speaks_the_protocol_without_a_window() {
     // Assert
     let _ = std::fs::remove_dir_all(&home);
     let listed = names(&answers[1]).len();
-    assert_eq!((listed, status.unwrap().unwrap().success()), (3, true));
+    assert_eq!((listed, status.unwrap().unwrap().success()), (16, true));
 }

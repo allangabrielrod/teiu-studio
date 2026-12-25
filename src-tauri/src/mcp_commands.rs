@@ -156,7 +156,7 @@ impl McpState {
                 .map(|tool| ToolInfo {
                     tool,
                     changes_data: tool.changes_data(),
-                    available: tool.implemented(),
+                    available: true,
                     engines: ENGINES
                         .into_iter()
                         .filter(|&e| tool.applies_to(e))
