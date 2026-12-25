@@ -28,6 +28,7 @@ mod postgres_structure;
 mod redis_gate;
 pub mod redis_store;
 pub mod sqlserver;
+pub mod sqlserver_backup;
 mod sqlserver_diagram;
 mod sqlserver_edit;
 mod sqlserver_export;
@@ -594,6 +595,10 @@ pub trait Session: Send + Sync {
     }
     /// The key operations of an engine that stores keys rather than tables.
     fn keys(&self) -> Option<&dyn keys::KeyStore> {
+        None
+    }
+    /// The backups of an engine whose server writes and reads them itself.
+    fn server_backups(&self) -> Option<&dyn sqlserver_backup::ServerBackups> {
         None
     }
     async fn children(&self, node: &NodeRef) -> Result<Vec<Node>>;

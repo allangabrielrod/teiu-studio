@@ -399,8 +399,8 @@ statement, and is enforced by asking the server to stop it.
 history, saved queries, export (CSV, JSON and SQL inserts),
 [table editor and structure](#table-editor-and-structure-table-structure), the ER diagram, the
 formatter, safety, [import](#import-and-export-transfer), the
-[query planner](#query-planner-plan) and the [profiler](#profiler-profiler) are done. Backup is
-planned, and disabled.
+[query planner](#query-planner-plan), the [profiler](#profiler-profiler) and
+[backup and restore](#sql-server-1) are done.
 
 The tree shows the server's databases (system ones only when connected to) and logins; a
 database has its schemas and users; a schema has tables, views, stored procedures, functions,
@@ -970,6 +970,36 @@ differences:
   transaction.
 - Views, triggers and routines keep their definers, which the user must be allowed to set.
 - **Verify identity** trusts the system's certificates, and is refused through an SSH tunnel.
+
+#### SQL Server
+
+SQL Server writes its backups itself, on its own disk, so nothing is installed and no file
+reaches this computer. The screen says so. The design has no screen for this: it is the one
+above with these differences.
+
+- **Back up now** runs `BACKUP DATABASE` with `COPY_ONLY` (the server's own differential backups
+  are not affected) and `CHECKSUM`, into the server's default backup folder, as a `.bak` file.
+  The list shows its path there. Only schema and data together; there is no folder to choose.
+  Compression is used unless unticked, except on Express, which cannot.
+- No password encrypts the file, and Teiú Studio cannot copy, download or delete it. So a
+  schedule keeps every backup, and the files are removed on the server.
+- **Check:** `RESTORE VERIFYONLY` with `CHECKSUM`: **verified** means that the server read the
+  file back, not that it was restored. A user without `CREATE DATABASE` gets **not verified**.
+- **Restore** works from the list, or from **Restore from a server file…** by its path on the
+  server. The file must hold exactly one full database backup, and is verified first.
+  - A new database gets data and log files of its own in the server's default folders, and is
+    removed if the restore fails or is cancelled.
+  - **Replacing** replaces the whole database, also what was created after the backup. The
+    backup is restored under a temporary name, and only then are the two swapped and the old one
+    dropped, so a failed or cancelled restore leaves the database as it was. It needs disk space
+    for both, closes the open sessions, and the database is then owned by the restoring login.
+    System databases are refused. It is confirmed, in production by typing the connection name.
+- A cancelled backup is not listed; the server may keep part of its file. The database of a
+  restore cancelled part-way is dropped, but the server may keep its data files.
+- The user needs the server's permissions to back up and restore (`db_backupoperator` or more,
+  and `dbcreator` to restore). Azure SQL Database, Synapse and Managed Instance are refused:
+  they make their own backups.
+- Tested against Azure SQL Edge, not SQL Server 2022 or a Windows server.
 
 #### Oracle
 

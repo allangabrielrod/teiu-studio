@@ -20,6 +20,7 @@ use mssql_tds::error::Error;
 use tokio::sync::{Mutex, watch};
 
 use super::postgres::{MAX_CELL_CHARS, ROWS_PER_EVENT, clip};
+use super::sqlserver_backup::ServerBackups;
 use super::sqlserver_edit::{self, Shapes};
 use super::sqlserver_structure;
 use super::sqlserver_value::text;
@@ -269,7 +270,7 @@ impl Server {
 
 /// Runs a batch, passing what it returns to `sink`. Rows past the limit are read
 /// and discarded, as cancelling instead could undo a write.
-async fn stream(
+pub(super) async fn stream(
     link: &mut Link,
     sql: &str,
     limit: usize,
@@ -488,6 +489,24 @@ impl SqlServerSession {
         })
     }
 
+    /// A connection of its own on `master`, to work on whole databases.
+    pub(super) async fn open_master(&self) -> Result<Link> {
+        self.server.open("master").await
+    }
+
+    /// Drops the connections that were on `database`, whose sessions were closed.
+    pub(super) async fn renew(&self, database: &str) {
+        self.catalog.lock().await.take();
+        let Ok(mut link) = self.query.try_lock() else {
+            return;
+        };
+        if link.client.database().eq_ignore_ascii_case(database)
+            && let Ok(fresh) = self.server.open(database).await
+        {
+            *link = fresh;
+        }
+    }
+
     /// Runs a query of the app's own.
     pub(super) async fn catalog(&self, sql: &str) -> Result<Vec<Vec<Option<String>>>> {
         let mut slot = self.catalog.lock().await;
@@ -632,6 +651,10 @@ impl SqlServerSession {
 impl Session for SqlServerSession {
     fn engine(&self) -> Engine {
         Engine::SqlServer
+    }
+
+    fn server_backups(&self) -> Option<&dyn ServerBackups> {
+        Some(self)
     }
 
     async fn children(&self, at: &NodeRef) -> Result<Vec<Node>> {
