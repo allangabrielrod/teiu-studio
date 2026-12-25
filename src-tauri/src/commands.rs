@@ -13,6 +13,7 @@ use crate::backup_commands::BackupState;
 use crate::drivers;
 use crate::drivers::keys::{KeyDetails, KeyPage, KeyStore, KeyValue, SaveOutcome};
 use crate::drivers::mysql_import;
+use crate::drivers::oracle_import;
 use crate::drivers::sqlserver_import;
 use crate::drivers::{
     Change, ColumnDefinition, ConnectBy, DbError, Engine, ErrorKind, HostKey, Node, NodeRef,
@@ -1010,6 +1011,8 @@ async fn import_picked(
             mysql_import::statements(&text)?
         } else if session.engine() == Engine::SqlServer {
             sqlserver_import::statements(&text)?
+        } else if session.engine() == Engine::Oracle {
+            oracle_import::statements(&text)?
         } else {
             let statements = import::split(&text);
             import::refuse(&statements)?;

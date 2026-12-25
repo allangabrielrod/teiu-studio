@@ -443,7 +443,8 @@ export interface RestoreFile {
   encrypted: boolean;
 }
 
-export type RestoreSource = { kind: "backup"; id: string } | { kind: "file"; token: string };
+/** `server` is a path on the disk of a SQL Server, which only that server reads. */
+export type RestoreSource = { kind: "backup"; id: string } | { kind: "file"; token: string } | { kind: "server"; path: string };
 
 export type RestoreTarget =
   | { kind: "new"; database: string }

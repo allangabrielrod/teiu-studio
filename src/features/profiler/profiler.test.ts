@@ -262,3 +262,21 @@ describe("explainable with SQL Server statements", () => {
     expect(text).toBe("SELECT [id] FROM [t] WHERE [total]=@1");
   });
 });
+
+describe("explainable with Oracle statements", () => {
+  it("asks for values where the statement has bind variables", () => {
+    // Act
+    const kind = explainable("SELECT * FROM orders WHERE id = :1", "oracle");
+
+    // Assert
+    expect(kind).toBe("needsValues");
+  });
+
+  it("takes a colon inside a string as it is", () => {
+    // Act
+    const kind = explainable("SELECT * FROM orders WHERE at = '10:30'", "oracle");
+
+    // Assert
+    expect(kind).toBe("ready");
+  });
+});

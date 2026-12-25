@@ -1,5 +1,6 @@
 //! Backup and restore with the client tools installed by the user. What follows is
-//! PostgreSQL's; MySQL's tools are in [`mysql`].
+//! PostgreSQL's; MySQL's tools are in [`mysql`], and SQL Server's own statements
+//! are run by [`mssql`].
 //!
 //! `pg_dump` writes its custom format to standard output and `pg_restore` reads it
 //! from standard input, so neither needs a path, and an encrypted backup is never
@@ -32,6 +33,7 @@ use crate::drivers::{DbError, Engine, Environment, ErrorKind, Profile, Result, S
 use crate::json_file;
 use crate::ssh::Forward;
 
+mod mssql;
 mod mysql;
 mod schedule;
 pub use schedule::{Repeat, Schedule, ScheduleSettings, run_scheduled};
@@ -715,6 +717,10 @@ pub async fn back_up(
     dirs: &[PathBuf],
     cancel: watch::Receiver<bool>,
 ) -> Result<Backup> {
+    // SQL Server writes its own backups: no tool and no folder of this computer.
+    if job.profile.engine == Engine::SqlServer {
+        return mssql::back_up(backups, session, job, cancel).await;
+    }
     let mut backup = entry(
         &job.profile.id,
         job.database,
@@ -870,6 +876,9 @@ pub async fn restore(
     dirs: &[PathBuf],
     cancel: watch::Receiver<bool>,
 ) -> Result<()> {
+    if session.engine() == Engine::SqlServer {
+        return mssql::restore(session, job, cancel).await;
+    }
     if session.engine() == Engine::Mysql {
         return mysql::restore(session, job, dirs, cancel).await;
     }

@@ -14,7 +14,7 @@ use crate::backup::{
     self, Backup, Backups, Contents, Job, Restore, Schedule, ScheduleSettings, Target,
 };
 use crate::commands::{AppState, stored_tunnel_secrets};
-use crate::drivers::{DbError, ErrorKind, Result};
+use crate::drivers::{DbError, Engine, ErrorKind, Result};
 use crate::store;
 
 pub struct BackupState {
@@ -133,6 +133,9 @@ pub async fn choose_backup_folder(
 #[tauri::command]
 pub async fn check_backup_tools(state: State<'_, AppState>, id: String) -> Result<()> {
     let session = state.session(&id).await?;
+    if let Some(server) = session.server_backups() {
+        return server.check().await;
+    }
     let server = session.server_version().await?;
     let engine = session.engine();
     backup::check_tools(engine, server, &backup::system_dirs(engine))
@@ -214,6 +217,8 @@ pub enum RestoreSource {
     Backup { id: String },
     /// A file picked with `choose_restore_file`.
     File { token: String },
+    /// A file on the disk of a SQL Server, which only that server reads.
+    Server { path: String },
 }
 
 #[tauri::command]
@@ -229,7 +234,23 @@ pub async fn restore_backup(
     let profile = app_state.store.get(&id)?;
     let password = store::password(&id)?;
     let file = match source {
-        RestoreSource::Backup { id } => PathBuf::from(state.backups.get(&id)?.path),
+        RestoreSource::Backup { id: backup } => {
+            let backup = state.backups.get(&backup)?;
+            // A path on a server means nothing to another one.
+            if profile.engine == Engine::SqlServer && backup.connection_id != id {
+                return Err(DbError::other(
+                    "This backup is on another connection's server",
+                ));
+            }
+            PathBuf::from(backup.path)
+        }
+        // A path typed in the interface must never name a file of this computer.
+        RestoreSource::Server { path } if profile.engine == Engine::SqlServer => {
+            PathBuf::from(path)
+        }
+        RestoreSource::Server { .. } => {
+            return Err(DbError::other("Choose the file again"));
+        }
         RestoreSource::File { token } => state
             .files
             .lock()

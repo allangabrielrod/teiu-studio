@@ -399,8 +399,8 @@ statement, and is enforced by asking the server to stop it.
 history, saved queries, export (CSV, JSON and SQL inserts),
 [table editor and structure](#table-editor-and-structure-table-structure), the ER diagram, the
 formatter, safety, [import](#import-and-export-transfer), the
-[query planner](#query-planner-plan) and the [profiler](#profiler-profiler) are done. Backup is
-planned, and disabled.
+[query planner](#query-planner-plan), the [profiler](#profiler-profiler) and
+[backup and restore](#sql-server-1) are done.
 
 The tree shows the server's databases (system ones only when connected to) and logins; a
 database has its schemas and users; a schema has tables, views, stored procedures, functions,
@@ -416,9 +416,10 @@ same batch may still run. Cancel and the query timeout stop the running batch.
 ## Oracle
 
 **Partial.** Connections by service name, SID or TNS name, with a role and an SSH tunnel, the
-object browser, the editor, history, saved queries, CSV and JSON export and safety are done.
-The table editor and structure, the ER diagram, import, SQL inserts, the formatter, the
-planner, the profiler and backup are planned, and disabled. It needs no Oracle client
+object browser, the editor, history, saved queries, CSV and JSON export, [import](#import-and-export-transfer),
+the [planner](#query-planner-plan), the [profiler](#profiler-profiler) and safety are done.
+The table editor and structure, the ER diagram, SQL inserts and the formatter are planned, and
+disabled; [backup and restore](#oracle-1) are not offered. It needs no Oracle client
 libraries. The driver, Oracle's own `oracledb`, is a beta. Tested against Oracle Database 23ai
 Free; the driver supports 12 and later, which has not been tried.
 
@@ -676,6 +677,25 @@ on the database, and the screen says so.
 - The index suggestion is the one SQL Server itself reports as missing, on measured and
   estimated plans alike.
 
+With Oracle the button also reads **Show execution plan**. The plan comes from `EXPLAIN PLAN`,
+written to the server's temporary `SYS.PLAN_TABLE$` and rolled back, on a connection of its own.
+For a query the server keeps that connection read-only (Oracle 23 and later). It does not see the editor's
+uncommitted changes or session settings.
+
+- `EXPLAIN PLAN` runs nothing. A script of several statements, PL/SQL and DDL are refused.
+- A query (`SELECT`, `WITH`) that a read-only connection could send is then run to the end,
+  with `statistics_level = ALL`, and the measured figures are read from `V$SESSION` and
+  `V$SQL_PLAN_STATISTICS_ALL`. A user who may not read them gets the estimated plan, and the
+  screen says so.
+- `INSERT`, `UPDATE`, `DELETE`, `MERGE` and queries that may run code that writes (a user's
+  function, a sequence, `FOR UPDATE`) are never run: the estimated plan is shown.
+  Destructive statements are still confirmed. The server only explains a write on a session
+  that can write, so a read-only connection gets an error for one.
+- Bind variables cannot be given values, so a statement with them is not explained.
+- The index suggestion is for a measured full scan that keeps less than a tenth of the rows the
+  table's statistics report, discarding at least 1,000, filtered by equalities joined by `AND`
+  or by one range.
+
 ### Profiler (`Profiler`)
 
 **Done**, not yet tried in the native window. Numbers come from `pg_stat_statements`, for the
@@ -721,6 +741,16 @@ current database. When the server does not have it, the screen says so and how t
     the most total time, are read.
   - **Explain** strips the parameter declarations; a statement with `@` parameters stays in the
     editor to be completed.
+
+- **Oracle** numbers come from `V$SQLAREA`, for statements run by schemas that are not Oracle's
+  own (and the connection's current schema). The user needs `SELECT` on `V$SQLAREA`,
+  `V$SESSION` and `V$PARAMETER`; without it the screen shows the grants to ask for. These views
+  need no licensed pack.
+  - The counters are those of the statements still in the shared pool. A statement that ages
+    out, or a restart, takes its figures with it. The server keeps no longest time, so there is
+    no **max**. At most 2,000 statements, those with the most total time, are read.
+  - **Connections** are user sessions against the `sessions` parameter.
+  - **Explain** takes a statement with bind variables to the editor to be completed.
 
 ### Table editor and structure (`Table`, `Structure`)
 
@@ -832,6 +862,18 @@ On SQL Server the schema selector starts at `dbo`.
     take hexadecimal (`0x…`); identity columns named by the file get its values; empty text
     is refused for columns that are not text, and so are characters a `varchar` column cannot
     store.
+  - Oracle: a script runs statement by statement, split as in the editor. `COMMIT`, `ROLLBACK`,
+    `SAVEPOINT`, `SET TRANSACTION`, `SET CONSTRAINT` and SQL*Plus commands (`SET DEFINE`,
+    `PROMPT`, `REM`, `@file`…) are refused. Statements a rollback may not undo are confirmed
+    first: DDL, which commits before and after it runs, PL/SQL blocks and `CALL`, anything
+    else that is not a query or a write of rows, and any use of `NEXTVAL`. When the file
+    commits, the import goes on and a later failure says up to which statement it may have
+    been kept. A commit is seen by the transaction's id; an autonomous transaction is not. CSV
+    and JSON rows are all or nothing. Dates and timestamps are read as
+    `YYYY-MM-DD[ HH:MI:SS[.F]]` (or with `T`), numbers with a `.`; `RAW` and `BLOB` take
+    hexadecimal; `true` and `false` go into `NUMBER` columns as 1 and 0. Oracle has no empty
+    text, so `""` is imported as `NULL`. A cancel on a TLS connection takes effect only between
+    statements or batches.
   - Read-only connections cannot import; production needs **Enable writing**.
   - Imports are not recorded in the history. Column mapping and preview are not designed.
 - **Export** query results or a table as CSV, JSON or SQL inserts, with optional column
@@ -935,6 +977,44 @@ differences:
   transaction.
 - Views, triggers and routines keep their definers, which the user must be allowed to set.
 - **Verify identity** trusts the system's certificates, and is refused through an SSH tunnel.
+
+#### SQL Server
+
+SQL Server writes its backups itself, on its own disk, so nothing is installed and no file
+reaches this computer. The screen says so. The design has no screen for this: it is the one
+above with these differences.
+
+- **Back up now** runs `BACKUP DATABASE` with `COPY_ONLY` (the server's own differential backups
+  are not affected) and `CHECKSUM`, into the server's default backup folder, as a `.bak` file.
+  The list shows its path there. Only schema and data together; there is no folder to choose.
+  Compression is used unless unticked, except on Express, which cannot.
+- No password encrypts the file, and Teiú Studio cannot copy, download or delete it. So a
+  schedule keeps every backup, and the files are removed on the server.
+- **Check:** `RESTORE VERIFYONLY` with `CHECKSUM`: **verified** means that the server read the
+  file back, not that it was restored. A user without `CREATE DATABASE` gets **not verified**.
+- **Restore** works from the list, or from **Restore from a server file…** by its path on the
+  server. The file must hold exactly one full database backup, and is verified first.
+  - A new database gets data and log files of its own in the server's default folders, and is
+    removed if the restore fails or is cancelled.
+  - **Replacing** replaces the whole database, also what was created after the backup. The
+    backup is restored under a temporary name, and only then are the two swapped and the old one
+    dropped, so a failed or cancelled restore leaves the database as it was. It needs disk space
+    for both, closes the open sessions, and the database is then owned by the restoring login.
+    System databases are refused. It is confirmed, in production by typing the connection name.
+- A cancelled backup is not listed; the server may keep part of its file. The database of a
+  restore cancelled part-way is dropped, but the server may keep its data files.
+- The user needs the server's permissions to back up and restore (`db_backupoperator` or more,
+  and `dbcreator` to restore). Azure SQL Database, Synapse and Managed Instance are refused:
+  they make their own backups.
+- Tested against Azure SQL Edge, not SQL Server 2022 or a Windows server.
+
+#### Oracle
+
+**Not offered**: the rail's button is disabled and says why. Data Pump (`expdp`, `impdp`) and
+RMAN run on the database server and write to its disks, which a desktop client cannot reach,
+and a script assembled by the app (DDL and rows) would not be a backup that can be trusted to
+restore. Ask the database administrator for a Data Pump or RMAN backup. **Export** saves the
+rows of a table as CSV or JSON, which is not a backup.
 
 ### Command search (`Search`)
 

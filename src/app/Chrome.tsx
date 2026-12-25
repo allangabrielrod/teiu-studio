@@ -59,7 +59,10 @@ export function Rail() {
   const engine = engineOf(useActive());
   const unavailable = (name: ToolName) => {
     if (!screens[name]) return t("Not available yet");
-    return worksWith(engine, name) ? null : t("Not available for {0} yet", engine.name);
+    if (worksWith(engine, name)) return null;
+    // Data Pump and RMAN write on the server's disk, out of the app's reach.
+    if (engine.id === "oracle" && name === "backup") return t("Oracle backups are made on the server, with Data Pump or RMAN");
+    return t("Not available for {0} yet", engine.name);
   };
   return (
     <nav className="rail" aria-label={t("Tools")}>
