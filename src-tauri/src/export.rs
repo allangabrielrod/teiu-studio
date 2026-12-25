@@ -11,8 +11,9 @@ use serde::Deserialize;
 use tokio::sync::watch;
 
 use crate::drivers::documents::{CollectionRef, FindQuery};
+use crate::drivers::oracle_export::result_literal;
 use crate::drivers::postgres::qualified_name;
-use crate::drivers::{DbError, Engine, ErrorKind, ReadItem, Result, Session};
+use crate::drivers::{DbError, Engine, ErrorKind, ReadItem, Result, Session, WrittenRow};
 
 /// The table that inserts go into when the rows come from a query.
 const QUERY_TABLE: &str = "exported_rows";
@@ -69,6 +70,9 @@ pub enum ExportSource {
         /// Positions of the columns that hold binary data as hexadecimal text.
         #[serde(default)]
         binary: Vec<usize>,
+        /// Oracle's type of each column.
+        #[serde(default)]
+        types: Vec<String>,
     },
     /// Every row of a table or view, read from the server.
     Table { schema: String, table: String },
@@ -248,6 +252,8 @@ pub struct Exporter<W: Write> {
     insert: String,
     /// Positions of MySQL's binary columns.
     binary: Vec<usize>,
+    /// Oracle's type of each column of a query result.
+    types: Vec<String>,
     /// What closes the SQL file.
     footer: String,
     rows: u64,
@@ -262,6 +268,7 @@ impl<W: Write> Exporter<W> {
             keys: Vec::new(),
             insert: String::new(),
             binary: Vec::new(),
+            types: Vec::new(),
             footer: String::new(),
             rows: 0,
         }
@@ -324,6 +331,41 @@ impl<W: Write> Exporter<W> {
     /// Server's inserts.
     pub fn binary_columns(&mut self, columns: Vec<usize>) {
         self.binary = columns;
+    }
+
+    /// Oracle's type of each column of a query result, for its inserts.
+    pub fn column_types(&mut self, types: Vec<String>) {
+        self.types = types;
+    }
+
+    /// Checks Oracle's inserts of a whole table, after [`Exporter::columns`].
+    pub fn oracle_table_settings(&mut self, needs_names: bool) -> Result<()> {
+        if needs_names && !self.options.column_names {
+            return Err(DbError::new(
+                ErrorKind::Other,
+                "Include column names to export a table with virtual or invisible columns",
+            ));
+        }
+        Ok(())
+    }
+
+    /// A row of a table the driver wrote as SQL.
+    pub fn written(&mut self, row: &WrittenRow) -> Result<()> {
+        // A line break before each value of a long row, so no line grows long.
+        let values = row.values.join(",\n  ");
+        let insert = format!("{} ({values});", self.insert);
+        match &row.setup {
+            None => writeln!(self.out, "{insert}"),
+            Some((declare, run)) => {
+                writeln!(
+                    self.out,
+                    "DECLARE\n{declare}BEGIN\n{run}  {insert}\nEND;\n/"
+                )
+            }
+        }
+        .map_err(io_error)?;
+        self.rows += 1;
+        Ok(())
     }
 
     /// Prepares MySQL's inserts of a whole table, after [`Exporter::columns`].
@@ -434,6 +476,16 @@ impl<W: Write> Exporter<W> {
                             }
                         })
                         .collect::<Result<Vec<_>>>()?,
+                    Engine::Oracle => {
+                        if self.types.len() != cells.len() {
+                            return Err(DbError::other("Run the query again to export it as SQL"));
+                        }
+                        self.types
+                            .iter()
+                            .zip(values)
+                            .map(|(data_type, v)| result_literal(data_type, v))
+                            .collect::<Result<Vec<_>>>()?
+                    }
                     _ => values.map(sql_literal).collect(),
                 };
                 if self.options.engine == Engine::SqlServer
@@ -511,10 +563,12 @@ pub async fn export(
             columns,
             rows,
             binary,
+            types,
             ..
         } => {
             let mut exporter = Exporter::new(out, options, QUERY_TABLE.into());
             exporter.binary_columns(binary);
+            exporter.column_types(types);
             exporter.columns(&columns)?;
             for row in &rows {
                 if *cancel.borrow() {
@@ -547,12 +601,13 @@ pub async fn export(
                     identity,
                 } => {
                     exporter.binary_columns(binary);
-                    if options.engine == Engine::SqlServer {
-                        exporter.mssql_table_settings(identity, needs_names)
-                    } else {
-                        exporter.table_settings(utc, needs_names)
+                    match options.engine {
+                        Engine::SqlServer => exporter.mssql_table_settings(identity, needs_names),
+                        Engine::Oracle => exporter.oracle_table_settings(needs_names),
+                        _ => exporter.table_settings(utc, needs_names),
                     }
                 }
+                ReadItem::Written(row) => exporter.written(&row),
             };
             if options.format == Format::Sql {
                 session

@@ -19,8 +19,9 @@ use async_trait::async_trait;
 use oracledb::{Config, Connection, ErrorKind as DriverKind, ToDbValue};
 use tokio::sync::{Mutex, mpsc, watch};
 
+use super::oracle_edit::{self, Shapes};
 use super::oracle_relay::{Interrupter, Relay};
-use super::oracle_value::text;
+use super::oracle_value::{text, type_of};
 use super::postgres::{ROWS_PER_EVENT, clip};
 use super::{
     Change, ColumnDefinition, ColumnType, ConnectBy, DbError, Engine, ErrorKind, EventSink, Node,
@@ -28,6 +29,7 @@ use super::{
     SchemaDiagram, ScriptSink, Session, SslMode, StatsSnapshot, TableColumns, TableData, TableRef,
     TableStructure,
 };
+use super::{oracle_diagram, oracle_export, oracle_structure};
 use super::{oracle_import, oracle_plan, oracle_profile};
 use crate::import::{ImportData, Imported};
 use crate::oraclesql::{self, Statement};
@@ -307,6 +309,30 @@ impl Link {
         self.conn.as_ref().expect("present until dropped")
     }
 
+    /// The server refuses every write of this session.
+    pub(super) fn sealed(&self) -> bool {
+        self.sealed
+    }
+
+    /// Runs a statement and returns how many rows it changed.
+    pub(super) async fn execute(&mut self, sql: String) -> Result<u64> {
+        self.call(move |conn| conn.execute(&sql, &[]).map(|done| done.rows_affected()))
+            .await
+    }
+
+    pub(super) async fn commit(&mut self) -> Result<()> {
+        self.call(Connection::commit).await
+    }
+
+    pub(super) async fn rollback(&mut self) -> Result<()> {
+        self.call(Connection::rollback).await
+    }
+
+    /// Limits each wait for the server.
+    pub(super) async fn limit(&mut self, time: Option<Duration>) -> Result<()> {
+        self.call(move |conn| conn.set_call_timeout(time)).await
+    }
+
     pub(super) async fn call<T: Send + 'static>(
         &mut self,
         call: impl FnOnce(&Connection) -> DriverResult<T> + Send + 'static,
@@ -320,7 +346,11 @@ impl Link {
         }
     }
 
-    async fn rows(&mut self, sql: impl Into<String>, binds: Vec<String>) -> Result<Rows> {
+    pub(super) async fn rows(
+        &mut self,
+        sql: impl Into<String>,
+        binds: Vec<String>,
+    ) -> Result<Rows> {
         let sql = sql.into();
         self.call(move |conn| fetch(conn, &sql, &binds)).await
     }
@@ -622,6 +652,9 @@ impl Run {
         self.send(QueryEvent::Columns {
             names: columns.iter().map(|c| c.name().to_owned()).collect(),
         });
+        self.send(QueryEvent::ColumnTypes {
+            types: columns.iter().map(|c| type_of(c).to_owned()).collect(),
+        });
         let mut rows = Vec::new();
         let mut count = 0;
         let (mut truncated, mut clipped) = (false, false);
@@ -828,13 +861,60 @@ fn leaf(label: String, icon: &'static str, parent: &NodeRef) -> Node {
 }
 
 /// The type of a column of `all_tab_columns c`, with its size.
-const COLUMN_TYPE: &str = "c.data_type || CASE \
+pub(super) const COLUMN_TYPE: &str = "c.data_type || CASE \
     WHEN c.data_type IN ('VARCHAR2', 'NVARCHAR2', 'CHAR', 'NCHAR') \
       THEN '(' || c.char_length || ')' \
     WHEN c.data_type = 'RAW' THEN '(' || c.data_length || ')' \
     WHEN c.data_type = 'NUMBER' AND c.data_precision IS NOT NULL \
       THEN '(' || c.data_precision || CASE WHEN c.data_scale > 0 THEN ',' || c.data_scale END || ')' \
     ELSE '' END";
+
+/// Sends the rows of `sql`, as SQL when there is a `plan`, after the column
+/// names when there is none.
+async fn stream(
+    link: &mut Link,
+    sql: String,
+    plan: Option<oracle_export::Plan>,
+    sink: RowSink<'_>,
+    cancel: watch::Receiver<bool>,
+) -> Result<()> {
+    let (items, mut received) = mpsc::channel(64);
+    let conn = link.conn().clone();
+    let with_names = plan.is_none();
+    let work = tokio::task::spawn_blocking(move || {
+        let cursor = conn.query(&sql, &[])?;
+        let columns = cursor.columns().to_vec();
+        let names = columns.iter().map(|c| c.name().to_owned()).collect();
+        if with_names && items.blocking_send(ReadItem::Columns(names)).is_err() {
+            return Ok(());
+        }
+        for row in cursor {
+            let row = row?;
+            let cells = columns
+                .iter()
+                .enumerate()
+                .map(|(at, column)| text(&row, at, column))
+                .collect();
+            // The receiver is gone once the export stops.
+            if items.blocking_send(ReadItem::Row(cells)).is_err() {
+                break;
+            }
+        }
+        DriverResult::Ok(())
+    });
+    while let Some(item) = received.recv().await {
+        if *cancel.borrow() {
+            return Err(DbError::new(ErrorKind::Cancelled, "Export cancelled"));
+        }
+        match (item, &plan) {
+            (ReadItem::Row(cells), Some(plan)) => sink(ReadItem::Written(plan.row(cells)?))?,
+            (item, _) => sink(item)?,
+        }
+    }
+    work.await
+        .map_err(|_| DbError::other("The Oracle driver stopped unexpectedly"))?
+        .map_err(db_error)
+}
 
 pub struct OracleSession {
     server: Server,
@@ -848,6 +928,8 @@ pub struct OracleSession {
     timeout: StdMutex<Option<u32>>,
     /// Browsing never waits on the editor. Opened when first needed.
     catalog: Mutex<Option<Link>>,
+    /// The tables the editor loaded.
+    shapes: Shapes,
     /// Cancels the running planner; `false` beside it if nothing can interrupt it.
     planning: StdMutex<Option<(watch::Sender<bool>, bool)>>,
 }
@@ -882,6 +964,7 @@ impl OracleSession {
             cancel_asked: Default::default(),
             timeout: Default::default(),
             catalog: Default::default(),
+            shapes: Default::default(),
             planning: Default::default(),
         })
     }
@@ -895,6 +978,34 @@ impl OracleSession {
         let link = slot.as_mut().expect("opened above");
         let binds = binds.iter().map(|&v| v.to_owned()).collect();
         link.rows(sql, binds).await
+    }
+
+    fn check_writable(&self) -> Result<()> {
+        if self.writable.load(Ordering::SeqCst) {
+            Ok(())
+        } else {
+            Err(DbError::new(
+                ErrorKind::ReadOnly,
+                "This connection is read-only",
+            ))
+        }
+    }
+
+    /// A read-only connection of its own to export a table with, in one
+    /// transaction.
+    async fn reader(&self, schema: &str, table: &str) -> Result<Link> {
+        let mut link = self.server.open(true).await?;
+        let statement = Statement {
+            sql: format!("SELECT * FROM {}.{}", quote(schema), quote(table)),
+            line: 1,
+        };
+        if !self.writable.load(Ordering::SeqCst) {
+            refuse_user_code(&mut link, &statement).await?;
+        }
+        if !link.sealed {
+            link.execute("SET TRANSACTION READ ONLY".into()).await?;
+        }
+        Ok(link)
     }
 
     /// The first column of a catalog query.
@@ -1032,6 +1143,8 @@ impl Session for OracleSession {
                     .map(|schema| Node {
                         node: NodeRef {
                             kind: "schema".into(),
+                            // There is one to a connection, which its tables are of.
+                            database: Some(self.server.profile.database.clone()),
                             schema: Some(schema.clone()),
                             ..Default::default()
                         },
@@ -1348,37 +1461,51 @@ impl Session for OracleSession {
         Ok(tables)
     }
 
-    async fn table_rows(&self, _: &TableRef, _: &str, _: usize) -> Result<TableData> {
-        Err(unavailable())
+    async fn table_rows(&self, table: &TableRef, filter: &str, limit: usize) -> Result<TableData> {
+        let mut link = self.server.open(true).await?;
+        let read_only = !self.writable.load(Ordering::SeqCst);
+        let (data, shape) = oracle_edit::read(&mut link, table, filter, limit, read_only).await?;
+        self.shapes.remember(table, shape);
+        Ok(data)
     }
 
-    fn change_statements(&self, _: &TableRef, _: &[Change]) -> Result<Vec<String>> {
-        Err(unavailable())
+    fn change_statements(&self, table: &TableRef, changes: &[Change]) -> Result<Vec<String>> {
+        oracle_edit::statements(&self.shapes.review(table)?, table, changes)
     }
 
-    async fn apply_changes(&self, _: &TableRef, _: &[Change], _: ScriptSink<'_>) -> Result<()> {
-        Err(unavailable())
+    async fn apply_changes(
+        &self,
+        table: &TableRef,
+        changes: &[Change],
+        sent: ScriptSink<'_>,
+    ) -> Result<()> {
+        self.check_writable()?;
+        let shape = self.shapes.reviewed(table)?;
+        let mut link = self.server.open(false).await?;
+        oracle_edit::apply(&mut link, table, &shape, changes, sent).await
     }
 
-    async fn table_structure(&self, _: &TableRef) -> Result<TableStructure> {
-        Err(unavailable())
+    async fn table_structure(&self, table: &TableRef) -> Result<TableStructure> {
+        oracle_structure::read(self, table).await
     }
 
-    async fn schema_diagram(&self, _: &str, _: &str) -> Result<SchemaDiagram> {
-        Err(unavailable())
+    async fn schema_diagram(&self, _: &str, schema: &str) -> Result<SchemaDiagram> {
+        oracle_diagram::read(self, schema).await
     }
 
-    fn add_column_statement(&self, _: &TableRef, _: &ColumnDefinition) -> Result<String> {
-        Err(unavailable())
+    fn add_column_statement(&self, table: &TableRef, column: &ColumnDefinition) -> Result<String> {
+        oracle_structure::add_column(table, column)
     }
 
     async fn add_column(
         &self,
-        _: &TableRef,
-        _: &ColumnDefinition,
-        _: ScriptSink<'_>,
+        table: &TableRef,
+        column: &ColumnDefinition,
+        sent: ScriptSink<'_>,
     ) -> Result<()> {
-        Err(unavailable())
+        self.check_writable()?;
+        let mut link = self.server.open(false).await?;
+        oracle_structure::run(&mut link, table, column, sent).await
     }
 
     async fn read_table(
@@ -1388,50 +1515,29 @@ impl Session for OracleSession {
         sink: RowSink<'_>,
         cancel: watch::Receiver<bool>,
     ) -> Result<()> {
-        let mut link = self.server.open(true).await?;
-        let statement = Statement {
-            sql: format!("SELECT * FROM {}.{}", quote(schema), quote(table)),
-            line: 1,
-        };
-        if !self.writable.load(Ordering::SeqCst) {
-            refuse_user_code(&mut link, &statement).await?;
-        }
-        if !link.sealed {
-            link.call(|conn| conn.execute("SET TRANSACTION READ ONLY", &[]).map(drop))
-                .await?;
-        }
-        let (items, mut received) = mpsc::channel(64);
-        let conn = link.conn().clone();
-        let work = tokio::task::spawn_blocking(move || {
-            let cursor = conn.query(&statement.sql, &[])?;
-            let columns = cursor.columns().to_vec();
-            let names = columns.iter().map(|c| c.name().to_owned()).collect();
-            if items.blocking_send(ReadItem::Columns(names)).is_err() {
-                return Ok(());
-            }
-            for row in cursor {
-                let row = row?;
-                let cells = columns
-                    .iter()
-                    .enumerate()
-                    .map(|(at, column)| text(&row, at, column))
-                    .collect();
-                // The receiver is gone once the export stops.
-                if items.blocking_send(ReadItem::Row(cells)).is_err() {
-                    break;
-                }
-            }
-            DriverResult::Ok(())
-        });
-        while let Some(item) = received.recv().await {
-            if *cancel.borrow() {
-                return Err(DbError::new(ErrorKind::Cancelled, "Export cancelled"));
-            }
-            sink(item)?;
-        }
-        work.await
-            .map_err(|_| DbError::other("The Oracle driver stopped unexpectedly"))?
-            .map_err(db_error)
+        let mut link = self.reader(schema, table).await?;
+        let sql = format!("SELECT * FROM {}.{}", quote(schema), quote(table));
+        stream(&mut link, sql, None, sink, cancel).await
+    }
+
+    async fn read_table_for_inserts(
+        &self,
+        schema: &str,
+        table: &str,
+        sink: RowSink<'_>,
+        cancel: watch::Receiver<bool>,
+    ) -> Result<()> {
+        let mut link = self.reader(schema, table).await?;
+        let plan = oracle_export::plan(&mut link, schema, table).await?;
+        sink(ReadItem::Columns(plan.names()))?;
+        sink(ReadItem::InsertColumns {
+            binary: Vec::new(),
+            utc: false,
+            needs_names: plan.needs_names,
+            identity: false,
+        })?;
+        let sql = plan.select(schema, table);
+        stream(&mut link, sql, Some(plan), sink, cancel).await
     }
 
     async fn irreversible(&self, statements: &[crate::import::Statement]) -> Result<Vec<usize>> {

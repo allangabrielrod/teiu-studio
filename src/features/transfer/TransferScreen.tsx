@@ -55,12 +55,12 @@ function ExportPanel() {
   // Falls back to the first source when the picked one is gone.
   const value = options.find((o) => o.value === picked)?.value ?? options[0]?.value;
   // CQL inserts are written from the server's values, which a result no longer has.
-  const sqlInserts = ["postgres", "mysql", "sqlserver"].includes(engine) || (cassandra && value !== "results");
+  const sqlInserts = ["postgres", "mysql", "sqlserver", "oracle"].includes(engine) || (cassandra && value !== "results");
   const format = chosen === "sql" && !sqlInserts ? "csv" : chosen;
   const cql = cassandra && format === "sql";
 
   const source = (): ExportSource => {
-    if (value === "results") return { kind: "results", name: label, columns: result!.columns, rows: result!.rows, binary: result!.binary };
+    if (value === "results") return { kind: "results", name: label, columns: result!.columns, rows: result!.rows, binary: result!.binary, types: result!.types };
     if (value === "shown") return { kind: "documents", collection: { database: shown!.database, name: shown!.name }, query: shown!.query! };
     const [schema, table] = JSON.parse(value!) as [string, string];
     return documents ? { kind: "documents", collection: { database: schema, name: table }, query: noQuery } : { kind: "table", schema, table };
