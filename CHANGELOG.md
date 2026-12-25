@@ -19,75 +19,65 @@ All notable changes are listed here. The format follows
   saved queries, writes, export, import, and backup and restore, on the engines where the app
   has them. Writes, imports and restores are asked about every time and never happen on
   production or read-only connections.
-- Oracle tables: the structure with **Add column**, the table editor, which reviews the SQL
-  before applying it in one transaction, the ER diagram, SQL inserts in export and **Format**.
-- MongoDB: sort and projection, history and saved queries, a structure view with the fields of
-  a sample and the indexes (create and drop), a query planner over `explain`, a profiler with
-  its level, export to JSON and CSV, import of both, and backup and restore with `mongodump`
-  and `mongorestore`. Read-only and production connections cannot import, restore, change
-  indexes or change the profiler's level.
-- SQL Server backup and restore, manual and scheduled, with SQL Server's own `BACKUP` and
-  `RESTORE`. The files stay on the server's disk. Restores are verified first, and replacing a
-  database leaves it untouched if the restore fails.
-- MongoDB connections, by fields or a connection string, with TLS and SSH tunnel, an object
-  browser, and a documents screen with a JSON filter, tree, JSON and table views, and adding,
-  editing and deleting one document. Read-only and production connections cannot write.
-- SQL Server: import of CSV, JSON and SQL files, in one transaction, with batches that may not
-  be undone confirmed first; a query planner that measures queries and only estimates the plan
-  of statements that write; and a profiler over the statistics of cached queries.
-- Redis connections to standalone servers, with TLS and SSH tunnel, a tree of databases, key
-  prefixes and ACL users, and a keys screen that searches with `SCAN` and shows, edits,
-  expires and deletes strings, hashes, lists, sets and sorted sets. Read-only and production
-  connections cannot write, and deleting is confirmed.
-- Redis: a command console with history and saved commands, the slow log as the profiler,
-  export and import of keys as JSON, and Sentinel and Cluster connections. The console only
-  sends commands of an allow-list, never writes on a read-only connection, confirms those that
-  remove or replace data and keeps passwords out of the history.
-- Oracle connections by service name, SID or TNS name, with role, TLS and SSH tunnel, without
-  Oracle client libraries; an object browser with packages, materialized views, synonyms and
-  types, and a PL/SQL editor with completion, `/`-terminated blocks, errors with their line,
-  cancel and query timeout; history, saved queries and CSV and JSON export. Changes wait for
-  `COMMIT`. Read-only and production connections only run queries, and destructive statements
-  are confirmed.
-- Oracle import of CSV, JSON and SQL files, with statements that may not be undone confirmed
-  first; a query planner that measures queries and only estimates the plan of statements that
-  write; and a profiler over the statements in the shared pool. Backup and restore are not
-  offered for Oracle: Data Pump and RMAN run on the server, and the app says so.
-- Cassandra: a table editor whose changes never overwrite newer data, table structure with Add
-  column, a diagram of the tables of a keyspace, CSV, JSON and CQL import, CQL inserts of a
-  table, Format query and, as the query planner, the trace of a `SELECT`. Cassandra has no
-  transaction: a failure says what stays applied. There is no profiler or backup.
-- Cassandra connections with contact points, local datacenter, keyspace, TLS and SSH tunnel,
-  a tree of keyspaces, tables, materialized views, user types, functions and roles, and a CQL
-  editor with completion that shows the partition and clustering keys of the table queried.
-  Read-only and production connections only run `SELECT`, `USE`, `LIST` and `DESCRIBE`, and
-  `DROP`, `TRUNCATE` and every `DELETE` are confirmed.
-- SQL Server connections with SQL Server authentication, encryption options, named instances
-  and SSH tunnel, an object browser, and a T-SQL editor with completion, `GO` batches, several
-  result sets, cancel and query timeout; history, saved queries and CSV and JSON export.
-  Read-only and production connections only run queries, and destructive statements are
-  confirmed. Backup does not work with SQL Server yet.
-- SQL Server tables: the structure with **Add column**, and the table editor, which reviews the
-  SQL before applying it in one transaction.
-- SQL Server: ER diagram with **Export PNG**, export of query results and tables as SQL
-  inserts, and **Format**, which leaves a script unchanged when its meaning could change.
-- Import of CSV, JSON and SQL files into MySQL. A SQL script with statements that cannot be
-  undone, such as `CREATE` or `ALTER`, asks for confirmation, and a failed import says what
-  stayed in the database.
-- MySQL connections, with SSL and SSH tunnel, an object browser with stored procedures,
-  functions, views and events, and an editor with completion, cancel, query timeout and
-  `DELIMITER`. Read-only and production connections only run statements that read.
-- **Format** for MySQL queries. It keeps the case of words that may be table names, and leaves
-  a script unchanged when its meaning could change.
-- ER diagram of a MySQL database, with its tables, keys and **Export PNG**.
-- MySQL tables: the structure with **Add column**, and the table editor, which reviews the SQL
-  before applying it in one transaction. Tables whose engine cannot undo changes, such as
-  MyISAM, are not written.
-- Query results and tables of MySQL connections can be exported as SQL inserts.
-- Query planner for MySQL. Statements that only read are measured; writes show the estimated
-  plan and are not run.
-- Profiler for MySQL, from `performance_schema` statement digests.
-- Backup and restore of MySQL databases, scheduled ones included, with `mysqldump` and `mysql`.
+
+### Changed
+
+- Spacing is the same on every screen: the content of each panel starts where its title and
+  table columns do.
+
+### Fixed
+
+- At the smallest window size, buttons of the table editor, ER diagram and Redis key bars are no
+  longer cut off, messages in the results no longer lose their top and bottom, the AI access
+  permissions can be scrolled, and long dialogs fit the window.
+
+## [0.3.0] - 2026-12-25
+
+Six more databases: MySQL, SQL Server, Oracle, MongoDB, Redis and Cassandra.
+
+### Added
+
+- **MySQL:** connections with SSL and SSH tunnel, object browser, editor with `DELIMITER`, table
+  structure and editor, ER diagram, import, export (SQL inserts included), **Format**, query
+  planner, profiler, and backup and restore with `mysqldump` and `mysql`.
+- **SQL Server:** SQL Server authentication, encryption options, named instances and SSH tunnel;
+  object browser, T-SQL editor with `GO` batches, table structure and editor, ER diagram,
+  import, export, **Format**, query planner, profiler, and backup and restore on the server's
+  disk.
+- **Oracle:** service name, SID or TNS name, without Oracle client libraries; object browser,
+  PL/SQL editor, table structure and editor, ER diagram, import, export, **Format**, query
+  planner and profiler.
+- **MongoDB:** fields or a connection string; documents screen with filter, sort and projection,
+  history and saved queries, structure and indexes, query planner, profiler, JSON and CSV
+  import and export, and backup and restore with `mongodump` and `mongorestore`.
+- **Redis:** standalone, Sentinel and Cluster; keys screen, command console, slow log, and key
+  export and import.
+- **Cassandra:** CQL editor, table structure and editor, keyspace diagram, CSV, JSON and CQL
+  import, CQL inserts, **Format** and query tracing.
+- Read-only and production connections cannot write, on every database.
+
+### Changed
+
+- The app now needs macOS 10.15 or later (it was 10.13), which the SQL Server driver requires.
+
+### Known limitations
+
+- There is no backup for Oracle or Cassandra, and no profiler for Cassandra.
+- Where the database has no read-only session (SQL Server, MongoDB, Redis, Cassandra and Oracle
+  before 23), read-only is enforced by the app, which only sends what reads. For a guarantee,
+  connect with a database user that cannot write.
+- Cassandra, Redis and MongoDB without a replica set have no transaction like PostgreSQL's: a
+  failed change or import can leave part of it applied.
+- The new screens were checked by automated tests, not by hand in the app. TLS was not tested
+  against a real server for the new databases.
+- SQL Server was tested against SQL Server 2022 on CI only, on Linux.
+
+## [0.2.0] - 2026-12-24
+
+SSH and backup over a tunnel, saved query management and many fixes.
+
+### Added
+
 - Saved queries and their folders can be renamed and deleted. Deleting a folder keeps its
   queries, in no folder.
 - SSH tunnels can sign in with the keys in `ssh-agent` or with a password, kept in the system
@@ -100,17 +90,11 @@ All notable changes are listed here. The format follows
 
 ### Changed
 
-- The app now needs macOS 10.15 or later (it was 10.13), which the SQL Server driver requires.
 - The app reads much less at startup: screens, the SQL editor and the mascot drawings load when
   first used.
-- Spacing is the same on every screen: the content of each panel starts where its title and
-  table columns do.
 
 ### Fixed
 
-- At the smallest window size, buttons of the table editor, ER diagram and Redis key bars are no
-  longer cut off, messages in the results no longer lose their top and bottom, the AI access
-  permissions can be scrolled, and long dialogs fit the window.
 - The query planner shows the elapsed time while `EXPLAIN ANALYZE` runs.
 - The Profile tab no longer shows the results when the tab has no successful run to profile.
 - The description of the latency chart, read by screen readers, says which minutes were slow.
@@ -124,6 +108,13 @@ All notable changes are listed here. The format follows
 - Labels, error hints and error messages that stayed in English are translated, including
   those about import files, the PostgreSQL client tools and SSH tunnels. A duplicated
   connection is named in the current language.
+
+### Known limitations
+
+- SSH keyboard-interactive sign-in and Pageant are not supported.
+- During a backup or restore over SSH, other processes on the computer can use the forwarded
+  port while the tool runs.
+- Not tested by hand on Windows or Linux, and TLS connections were not tested against a server.
 
 ## [0.1.0] - 2026-12-23
 
