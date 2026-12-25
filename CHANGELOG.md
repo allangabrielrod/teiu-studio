@@ -69,6 +69,7 @@ All notable changes are listed here. The format follows
 
 ### Changed
 
+- The app now needs macOS 10.15 or later (it was 10.13), which the SQL Server driver requires.
 - The app reads much less at startup: screens, the SQL editor and the mascot drawings load when
   first used.
 
