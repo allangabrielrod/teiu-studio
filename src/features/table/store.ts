@@ -106,7 +106,15 @@ export const useTables = create<Tables>()((set, get) => {
       try {
         await api.applyChanges(table.connectionId, tableRef(table), review.changes);
       } catch (error) {
-        patch(table, { applying: false, applyError: toDbError(error) });
+        const failure = toDbError(error);
+        // Without a transaction, some changes may be in: they are not to be sent again.
+        if (failure.partial) {
+          const { changed, added } = read(table);
+          patch(table, { ...edit.dropApplied({ changed, added }, Number(failure.detailArgs?.[0] ?? 0)), applying: false, review: null, applyError: failure });
+          await get().load(table);
+          return;
+        }
+        patch(table, { applying: false, applyError: failure });
         return;
       }
       patch(table, { ...edit.noChanges, applying: false, review: null });

@@ -25,16 +25,18 @@ pub enum Format {
 }
 
 impl Format {
-    pub fn extension(self) -> &'static str {
+    pub fn extension(self, engine: Engine) -> &'static str {
         match self {
+            Format::Sql if engine == Engine::Cassandra => "cql",
             Format::Csv => "csv",
             Format::Json => "json",
             Format::Sql => "sql",
         }
     }
 
-    pub fn label(self) -> &'static str {
+    pub fn label(self, engine: Engine) -> &'static str {
         match self {
+            Format::Sql if engine == Engine::Cassandra => "CQL",
             Format::Csv => "CSV",
             Format::Json => "JSON",
             Format::Sql => "SQL",
@@ -73,12 +75,12 @@ pub enum ExportSource {
 
 impl ExportSource {
     /// The name the save dialog starts with.
-    pub fn file_name(&self, format: Format) -> String {
+    pub fn file_name(&self, format: Format, engine: Engine) -> String {
         let name = match self {
             ExportSource::Results { name, .. } => name.strip_suffix(".sql").unwrap_or(name),
             ExportSource::Table { table, .. } => table,
         };
-        format!("{}.{}", safe_name(name), format.extension())
+        format!("{}.{}", safe_name(name), format.extension(engine))
     }
 }
 
@@ -276,6 +278,10 @@ impl<W: Write> Exporter<W> {
                 }
                 write!(self.out, "[").map_err(io_error)?;
             }
+            // Every row names its own columns: a null one is left out.
+            Format::Sql if self.options.engine == Engine::Cassandra => {
+                self.keys = names.iter().map(|n| sql_identifier(n)).collect();
+            }
             Format::Sql => {
                 let mut columns = String::new();
                 if named {
@@ -381,6 +387,23 @@ impl<W: Write> Exporter<W> {
                     format!("[{}]", items.join(", "))
                 };
                 write!(self.out, "{separator}\n  {body}")
+            }
+            // The values arrive as CQL literals. Writing a null would leave
+            // a tombstone, so its column is left out.
+            Format::Sql if self.options.engine == Engine::Cassandra => {
+                let (columns, literals): (Vec<&str>, Vec<&str>) = self
+                    .keys
+                    .iter()
+                    .zip(values)
+                    .filter_map(|(name, v)| Some((name.as_str(), v?)))
+                    .unzip();
+                writeln!(
+                    self.out,
+                    "INSERT INTO {} ({}) VALUES ({});",
+                    self.target,
+                    columns.join(", "),
+                    literals.join(", ")
+                )
             }
             Format::Sql => {
                 let literals = match self.options.engine {

@@ -445,7 +445,8 @@ as objects and nested cursors, by their type name. A time zone is not shown as w
 
 ## Cassandra
 
-**Partial**, not yet tried in the native window. TLS has not been tried against a server.
+**Partial**: not tried in the native window, and TLS has not been tried against a server.
+Profiler and backup are not available.
 
 **Connections.** Contact points are separated by commas and share the port. The keyspace and
 the user may be left empty. Requests use consistency `LOCAL_ONE`, and only nodes of the local
@@ -469,8 +470,71 @@ the partition and clustering keys of the first table the script names (the desig
 one-line field). A script runs one statement at a time, a batch as one, and stops at the
 first that fails; what ran before stays done. Cassandra does not say how many rows a write
 changed. **Cancel** and the query timeout stop waiting only: the server may still apply the
-statement. History, saved queries, command search and CSV and JSON export work. The planner,
-profiler, table editor, diagram, import, formatter and backup are planned, and disabled.
+statement. History, saved queries and command search work.
+
+**Format.** As in the editor of the other engines, keeping names, strings, UUIDs, durations and
+collection types as written. What it cannot read is left as it is.
+
+**Query planner.** Cassandra has no query plan, so **Run and trace** runs the statement with
+tracing and lists the events of the trace, each with the time since the one before on the same
+node, those of other nodes than the coordinator indented. Only one `SELECT` is traced, since a
+trace runs the statement and a write cannot be rolled back; read-only connections can trace.
+The first 1,000 rows are read. No index is suggested.
+
+**Table data.** The table editor, opened from the tree. The filter is a CQL condition. The app
+never adds `ALLOW FILTERING`: the server's refusal is shown, and it can be typed at the end of
+the filter, knowing it reads the whole table. Rows come in the cluster's order. At most 1,000.
+
+- Every table has a primary key. Its values cannot be changed for a row that exists: delete the
+  row and add another. Static columns and counters are read-only, and a counter table cannot be
+  edited at all. A row that holds only static values cannot be changed here.
+- There is no transaction, and the review shows the statements without `BEGIN` or `COMMIT`.
+  Each is a lightweight transaction of its own, run in order: a new row is added with
+  `IF NOT EXISTS`, so it never replaces one, and an update or delete applies only `IF` the
+  regular columns it compares still hold what was loaded.
+- When one fails, those before it stay applied. The screen says how many, keeps the others
+  pending and loads the rows again. A timeout may leave the failed one applied too, and the
+  message says so.
+- A changed value is written without a time-to-live, so it no longer expires with its row.
+  Setting a value to `NULL` and deleting a row leave tombstones. In a new row, a `NULL` is left
+  out.
+- A row whose compared values were all `NULL` is first read, and then updated: a row deleted
+  between the two would be created again.
+- Values other than text, dates, times and addresses are typed as CQL writes them, such as
+  `{'a', 'b'}`, and anything that is not one CQL literal is refused.
+
+**Structure.** Columns with their type and whether they are of the partition or clustering key,
+and indexes with their column. **Add column** takes a name and one CQL type only: Cassandra has
+no default and no `NOT NULL`.
+
+**Diagram.** The tables of the keyspace picked in the top bar, without materialized views.
+Cassandra has no foreign keys, so there are no lines. `↑` and `↓` give the order of a
+clustering column.
+
+**Import.** CSV, JSON, or a CQL file (`.cql` or `.sql`). Each write is separate: a failure or
+**Cancel** keeps what ran before, and the message says how many.
+
+- CSV and JSON rows are inserted with `IF NOT EXISTS`, so a row whose key exists stops the
+  import instead of being replaced. Every value is checked before the first row is written.
+  An empty CSV field leaves the column out. Collections and user types are written as CQL
+  writes them, not as nested JSON.
+- A script's statements that write are confirmed first, since none can be undone. They run as
+  written, so an `INSERT` or `UPDATE` replaces values. `USE` is refused: name the keyspace in
+  each statement.
+- Counter tables are not imported into. Read-only connections cannot import.
+
+**Export.** CSV and JSON of results and tables, and **CQL inserts** of a whole table (not of a
+result, whose types are gone). Each `INSERT` names the columns that hold a value, so that
+replaying it leaves no tombstone, and writes every value as a literal that the server reads back
+unchanged. Replaying over existing rows replaces their values and keeps those the file leaves
+out. Counter tables and materialized views are refused.
+
+**Backup** is not offered, because it could not be faithful: CQL inserts lose the time-to-live
+and write time of every value, cannot restore counters, and reading a table is not a snapshot.
+Use `nodetool snapshot` on the servers.
+
+**Profiler** is not offered: the server keeps no statistics per statement. Its virtual tables
+show queries while they run and latencies per table, and slow queries go to a log file.
 
 ## Safety
 
@@ -1036,7 +1100,7 @@ the others are **Planned**.
 |---|---|
 | `Documents` (MongoDB) | JSON filter, **Find**, **Add document**, views as tree, JSON or table, **Edit** per document. |
 | `Keys` (Redis) | Key pattern, list of keys with type, value with expiry, **Change expiry**, **Edit value** and **Delete** with confirmation. |
-| `Cassandra` | CQL editor with **Run**, partition and clustering keys of the table, result grid. |
+| `Cassandra` | CQL editor with **Run**, partition and clustering keys of the table, result grid. The other screens are the ones above, as [Cassandra](#cassandra) describes. |
 
 ### MongoDB
 

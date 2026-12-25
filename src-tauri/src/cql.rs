@@ -166,6 +166,100 @@ pub fn reads_only(sql: &str) -> bool {
     listed && !tokens.iter().any(|t| t.open)
 }
 
+/// A table filter: its condition, and whether it ends in `ALLOW FILTERING`,
+/// which has to follow the `LIMIT`. `None` when it is more than a condition.
+pub fn filter_parts(filter: &str) -> Option<(&str, bool)> {
+    let tokens = words(filter);
+    if tokens.iter().any(|t| t.open || t.text == ";") {
+        return None;
+    }
+    match tokens.as_slice() {
+        [.., allow, filtering] if allow.is("ALLOW") && filtering.is("FILTERING") => {
+            Some((&filter[..allow.at], true))
+        }
+        _ => Some((filter, false)),
+    }
+}
+
+/// Whether a text is one CQL literal and nothing else, so it can be put in a
+/// statement without changing what the statement does.
+pub fn is_literal(text: &str) -> bool {
+    literal_end(text.trim_start(), 0).is_some_and(|rest| rest.trim().is_empty())
+}
+
+/// What follows the literal that `text` starts with.
+fn literal_end(text: &str, depth: u8) -> Option<&str> {
+    // Deeper than any column is, and short of the end of the stack.
+    if depth > 32 {
+        return None;
+    }
+    let text = text.trim_start();
+    let first = text.chars().next()?;
+    let close = match first {
+        '\'' => {
+            let (len, open) = quoted(text, first);
+            return (!open).then(|| &text[len..]);
+        }
+        '[' => ']',
+        '{' => '}',
+        '(' => ')',
+        _ => {
+            let len = text
+                .find(|c: char| !c.is_ascii_alphanumeric() && !"_.+-".contains(c))
+                .unwrap_or(text.len());
+            let (atom, rest) = text.split_at(len);
+            // `--` would start a comment.
+            return (is_atom(atom) && !atom.contains("--")).then_some(rest);
+        }
+    };
+    let mut rest = text[1..].trim_start();
+    if let Some(after) = rest.strip_prefix(close) {
+        return Some(after);
+    }
+    loop {
+        // A field name of a user type, bare or quoted, is only read before a `:`.
+        let name = if rest.starts_with('"') {
+            let (len, open) = quoted(rest, '"');
+            (!open).then_some(len)
+        } else {
+            rest.find(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+        };
+        rest = match name {
+            Some(len) if first == '{' && len > 0 && rest[len..].trim_start().starts_with(':') => {
+                &rest[len..]
+            }
+            _ => literal_end(rest, depth + 1)?,
+        }
+        .trim_start();
+        if first == '{'
+            && let Some(value) = rest.strip_prefix(':')
+        {
+            rest = literal_end(value, depth + 1)?.trim_start();
+        }
+        if let Some(after) = rest.strip_prefix(close) {
+            return Some(after);
+        }
+        rest = rest.strip_prefix(',')?.trim_start();
+    }
+}
+
+/// A number, UUID, blob, duration or one of the words that are values.
+fn is_atom(atom: &str) -> bool {
+    let digits = atom.strip_prefix('-').unwrap_or(atom);
+    let uuid = atom.len() == 36
+        && atom.char_indices().all(|(at, c)| {
+            if [8, 13, 18, 23].contains(&at) {
+                c == '-'
+            } else {
+                c.is_ascii_hexdigit()
+            }
+        });
+    uuid || digits.starts_with(|c: char| c.is_ascii_digit())
+        || ["true", "false", "null", "nan", "infinity"]
+            .iter()
+            .any(|word| digits.eq_ignore_ascii_case(word))
+}
+
 /// The keyspace a `USE` statement names.
 pub fn used_keyspace(sql: &str) -> Option<String> {
     match words(sql).as_slice() {
