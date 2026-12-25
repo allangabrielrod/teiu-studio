@@ -17,6 +17,10 @@ All notable changes are listed here. The format follows
 - A **Filter objects** field above the object tree.
 - In the table editor, `json` and `jsonb` values open in a side panel to view and edit them as a
   tree or as text, with validation. Numbers keep every digit (#108).
+- Open `.sql` files in editor tabs: from **Open file…**, by dropping them on the window, or
+  from the system with the file association. Nothing runs until you press Run.
+- Every editor tab can be closed. With none open you get **New query**, **Open file…** and your
+  recent files.
 
 ### Changed
 

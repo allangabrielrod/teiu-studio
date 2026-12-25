@@ -5,6 +5,7 @@ import { DeleteDialog } from "../features/connections/DeleteDialog";
 import { DropDialog } from "../features/objects/DropDialog";
 import { useTableTitle } from "../features/table/views";
 import { Welcome } from "../features/connections/Welcome";
+import { FileOpening } from "../features/files/FileOpening";
 import { HomeScreen } from "../features/home/HomeScreen";
 import { SaveDialog } from "../features/saved/SaveDialog";
 import { useDocuments } from "../features/documents/store";
@@ -24,6 +25,7 @@ export function App() {
   const t = useT();
   const engine = engineOf(useActive());
   const { loaded, load, theme, screen, connections, toast, language, keyConsole } = useApp();
+  const fileOpen = useApp((s) => s.tabs.some((tab) => tab.file));
 
   useEffect(() => void load(), [load]);
   useIdleDisconnect();
@@ -106,8 +108,9 @@ export function App() {
 
   if (!loaded) return <div className={`app t-${theme}`} />;
 
-  // Without connections there is no home to go back to, only the first run.
-  const welcome = connections.length === 0 && (screen.name === "home" || screen.name === "workspace");
+  // Without connections there is no home to go back to, only the first run. A file
+  // opened from the system is still shown.
+  const welcome = connections.length === 0 && (screen.name === "home" || (screen.name === "workspace" && !fileOpen));
   const home = !welcome && screen.name === "home";
   // A table is opened from the tree and lives in the SQL workspace.
   const entry = screen.name === "form" || screen.name === "home" ? undefined : screens[screen.name === "table" ? "workspace" : screen.name];
@@ -148,6 +151,7 @@ export function App() {
       <SaveDialog />
       <CommandSearch />
       <ApprovalDialog />
+      <FileOpening />
       {toast && <div className="toast" role="status">{toast}</div>}
     </div>
   );

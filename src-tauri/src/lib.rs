@@ -20,6 +20,7 @@ mod redact;
 mod redis_script;
 mod saved;
 mod socks;
+mod sql_files;
 pub mod ssh;
 mod store;
 mod tsql;
@@ -28,8 +29,27 @@ use tauri::{DragDropEvent, Manager, WindowEvent};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // Opening a file while the app runs starts it again on Windows and Linux: the
+    // second launch hands its arguments to the first and ends. macOS does this
+    // itself. A development run stays apart from an installed one.
+    #[cfg(any(windows, target_os = "linux"))]
+    let builder = if tauri::is_dev() {
+        builder
+    } else {
+        builder.plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+            let args = args.into_iter().map(Into::into);
+            sql_files::opened_by_system(app, sql_files::from_args(args, cwd.as_ref()));
+        }))
+    };
+    builder
         .plugin(tauri_plugin_dialog::init())
+        // Managed before setup: macOS may ask for a file before it runs.
+        .manage(sql_files::Waiting::default())
         .setup(|app| {
             let dir = app.path().app_config_dir()?;
             let history = history::History::new(dir.clone());
@@ -43,6 +63,12 @@ pub fn run() {
                 documents.join("Teiú Studio").join("backups"),
             )));
             app.manage(saved::SavedQueries::new(dir.clone()));
+            app.manage(sql_files::Recent::new(dir.clone()));
+            let cwd = std::env::current_dir().unwrap_or_default();
+            sql_files::opened_by_system(
+                app.handle(),
+                sql_files::from_args(std::env::args_os(), &cwd),
+            );
             let known_hosts = dir.join("known_hosts");
             mcp_commands::start(app.handle(), &dir);
             let store = store::Store::new(dir);
@@ -51,8 +77,11 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             // Handled here, so the interface never names a path to read.
-            if let WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) = event {
-                commands::file_dropped(window, paths);
+            if let WindowEvent::DragDrop(event) = event {
+                if let DragDropEvent::Drop { paths, .. } = event {
+                    commands::file_dropped(window, paths);
+                }
+                sql_files::drag(window, event);
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -113,6 +142,11 @@ pub fn run() {
             commands::preview_add_column,
             commands::add_column,
             app_icon::set_app_icon,
+            sql_files::take_system_files,
+            sql_files::take_dropped_files,
+            sql_files::choose_sql_files,
+            sql_files::recent_files,
+            sql_files::open_recent_file,
             commands::export_data,
             commands::cancel_export,
             commands::choose_import_file,
@@ -141,6 +175,14 @@ pub fn run() {
             mcp_commands::mcp_pending_approvals,
             mcp_commands::mcp_answer_approval,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|_app, _event| {
+            // How macOS opens a file, on a cold start and while the app runs.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = _event {
+                let paths = urls.iter().filter_map(|url| url.to_file_path().ok());
+                sql_files::opened_by_system(_app, paths.collect());
+            }
+        });
 }

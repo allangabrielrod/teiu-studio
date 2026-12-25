@@ -45,8 +45,9 @@ function SqlPlanScreen() {
   const language = useApp((s) => s.language);
   const { tabs, tabId, selection, connected, connecting, show, open, explain, declineExplain } = useApp();
   const stored = useApp((s) => s.plans[s.tabId]);
-  const tab = tabs.find((x) => x.id === tabId)!;
-  const sql = selection || tab.sql;
+  // None once every tab is closed.
+  const tab = tabs.find((x) => x.id === tabId);
+  const sql = selection || (tab?.sql ?? "");
   // A plan of another query or connection is not this query's plan.
   const plan = stored && stored.connectionId === active?.id && stored.sql === sql ? stored : undefined;
   const parsed = useMemo(() => (plan?.status !== "done" ? null : isMysqlPlan(plan.plan) ? parseMysqlPlan(plan.plan, t) : isSqlServerPlan(plan.plan) ? parseSqlServerPlan(plan.plan, t) : isOraclePlan(plan.plan) ? parseOraclePlan(plan.plan, t) : isCassandraTrace(plan.plan) ? parseCassandraTrace(plan.plan, t) : parsePlan(plan.plan, t)), [plan, language]);
@@ -59,7 +60,7 @@ function SqlPlanScreen() {
     <main className="main">
       <section className="panel" style={{ flex: "none" }}>
         <div className="bar">
-          <b>{t("Query plan · {0}", tab.label)}</b>
+          <b>{tab ? t("Query plan · {0}", tab.label) : t("Query planner")}</b>
           {parsed && <span className="chip sp">{parsed.estimated ? t("Estimated plan") : t("{0} ms total", parsed.totalMs.toFixed(1))}</span>}
           <button className={`btn ${parsed ? "" : "sp"}`} onClick={() => show({ name: "workspace" })}>{t("Back to query")}</button>
           <button className="btn pri" disabled={!isConnected || !sql.trim() || untraceable || plan?.status === "running"} onClick={() => void explain(sql)}>

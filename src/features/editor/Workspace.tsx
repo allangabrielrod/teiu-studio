@@ -11,6 +11,7 @@ import { ObjectView } from "../objects/ObjectView";
 import { useObjects } from "../objects/store";
 import { openObject } from "../objects/actions";
 import { formatEditor } from "./format";
+import { NoFile } from "./NoFile";
 import { SqlEditor, textToRun } from "./SqlEditor";
 
 const DEFAULT_HEIGHT = 340;
@@ -29,11 +30,12 @@ export function Workspace() {
   const [height, setHeight] = useState(DEFAULT_HEIGHT);
   const [mode, setMode] = useState<"split" | "max" | "hidden">("split");
   const drag = useRef<{ y: number; height: number } | null>(null);
+  const empty = !object && tabs.length === 0;
   const resize = (value: number) => { setHeight(Math.max(130, Math.min(window.innerHeight - 260, value))); setMode("split"); };
 
   return (
     <main className="main" style={{ gap: 0 }}>
-      <section className="panel" style={object ? { flex: 1 } : { flex: mode === "max" ? "none" : mode === "hidden" ? 1 : `0 1 ${height}px`, height: mode === "max" ? 51 : undefined }}>
+      <section className="panel" style={object || empty ? { flex: 1 } : { flex: mode === "max" ? "none" : mode === "hidden" ? 1 : `0 1 ${height}px`, height: mode === "max" ? 51 : undefined }}>
         <div className="bar ebar">
           {engineOf(active).keyValue && <KeyViews />}
           <div className="etabs" role="tablist">
@@ -43,7 +45,7 @@ export function Workspace() {
                   <Icon name="file" size={13} />
                   {tab.label}
                 </button>
-                {tabs.length > 1 && <button className="x" aria-label={t("Close {0}", tab.label)} onClick={() => closeTab(tab.id)}>×</button>}
+                <button className="x" aria-label={t("Close {0}", tab.label)} onClick={() => closeTab(tab.id)}>×</button>
               </div>
             ))}
             {objects.tabs.map((o) => (
@@ -57,7 +59,7 @@ export function Workspace() {
             ))}
             <button className="addtab" aria-label={t("New query tab")} title={`${t("New query")} (${modKey}T)`} onClick={newTab}>+</button>
           </div>
-          {!object && (
+          {!object && !empty && (
             <>
               <button className="btn sp" title={`${t("Save query")} (${modKey}S)`} aria-label={t("Save")} onClick={() => askSave(true)}><Icon name="bookmark" size={14} /></button>
               {/* A console command has no plan and no layout. */}
@@ -85,26 +87,30 @@ export function Workspace() {
                 </button>
               </div>
             )}
-            <SqlEditor tables={tables} viewRef={view} />
-            {active && engineOf(active).id === "cassandra" && <CqlKeys key={active.id} connectionId={active.id} />}
+            {empty ? <NoFile /> : (
+              <>
+                <SqlEditor tables={tables} viewRef={view} />
+                {active && engineOf(active).id === "cassandra" && <CqlKeys key={active.id} connectionId={active.id} />}
+              </>
+            )}
           </>
         )}
       </section>
-      {!object && (
+      {!object && !empty && (
         <>
-        <div
-          className="split" role="separator" aria-orientation="horizontal" aria-label={t("Resize editor and results")} aria-valuenow={height} tabIndex={0}
-          onPointerDown={(e) => { e.preventDefault(); drag.current = { y: e.clientY, height }; e.currentTarget.setPointerCapture(e.pointerId); }}
-          onPointerMove={(e) => drag.current && resize(drag.current.height + e.clientY - drag.current.y)}
-          onPointerUp={() => (drag.current = null)}
-          onDoubleClick={() => resize(DEFAULT_HEIGHT)}
-          onKeyDown={(e) => {
-            if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); resize(height + (e.key === "ArrowUp" ? -24 : 24)); }
-          }}
-        >
-          <i />
-        </div>
-        <ResultsPanel mode={mode} setMode={setMode} />
+          <div
+            className="split" role="separator" aria-orientation="horizontal" aria-label={t("Resize editor and results")} aria-valuenow={height} tabIndex={0}
+            onPointerDown={(e) => { e.preventDefault(); drag.current = { y: e.clientY, height }; e.currentTarget.setPointerCapture(e.pointerId); }}
+            onPointerMove={(e) => drag.current && resize(drag.current.height + e.clientY - drag.current.y)}
+            onPointerUp={() => (drag.current = null)}
+            onDoubleClick={() => resize(DEFAULT_HEIGHT)}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); resize(height + (e.key === "ArrowUp" ? -24 : 24)); }
+            }}
+          >
+            <i />
+          </div>
+          <ResultsPanel mode={mode} setMode={setMode} />
         </>
       )}
     </main>

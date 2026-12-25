@@ -146,6 +146,14 @@ are binary; for a query result the interface learns that from the run and sends 
 `export_diagram` does the same for the ER diagram: the interface draws the PNG on a canvas and
 sends its bytes, and Rust asks where to write them.
 
+## Opening SQL files
+
+`sql_files.rs` is the only reader of `.sql` files. A path comes from the system (arguments, the
+single-instance plugin on Windows and Linux, `RunEvent::Opened` on macOS), from a drop or from
+the dialog; the system's and the drop's wait there until the interface takes them, which covers
+a cold start. The interface receives contents and never names a path, except one already in
+`recent_files.json`. It decides whether a drop opens tabs: not while a screen imports files.
+
 ## Importing
 
 The interface never names a path: `choose_import_file` opens the dialog, and dropped files are

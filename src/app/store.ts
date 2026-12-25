@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { api, toDbError, type DbError, type HostKey, type Profile, type Risk, type SavedQuery, type TableColumns } from "../ipc";
+import { api, toDbError, type DbError, type HostKey, type OpenedFile, type Profile, type Risk, type SavedQuery, type TableColumns } from "../ipc";
 import { translate, type Language } from "../i18n";
 import { applyEvent, startRun, type Run } from "../features/results/run";
 import { useTables, type OpenTable } from "../features/table/store";
@@ -16,8 +16,8 @@ export type ToolName =
   | "workspace" | "saved" | "history" | "plan" | "profiler"
   | "diagram" | "transfer" | "backup" | "mcp" | "settings";
 export type Screen = { name: "home" } | { name: ToolName } | { name: "form"; id: string | null } | { name: "table"; table: OpenTable };
-/** `savedId` links the tab to the saved query it was opened from or saved as. */
-export interface Tab { id: number; label: string; sql: string; savedId?: string }
+/** `savedId` links the tab to the saved query it was opened from or saved as; `file` is the path it was read from. */
+export interface Tab { id: number; label: string; sql: string; savedId?: string; file?: string }
 /** The last EXPLAIN ANALYZE of a tab. */
 export interface Explain {
   seq: number;
@@ -93,6 +93,8 @@ interface State {
   askDelete(id: string | null): void;
   remove(id: string): Promise<void>;
   newTab(): void;
+  /** Loads each file into its own tab and tells why the others did not open. Runs nothing. */
+  openFiles(files: OpenedFile[]): void;
   /** Loads a query into a new tab, on its connection if it still exists. Does not run it. */
   openQuery(sql: string, connectionId: string): Promise<void>;
   clearHistory(): Promise<void>;
@@ -385,6 +387,30 @@ export const useApp = create<State>()((set, get) => {
       useObjects.getState().deselect();
       set((s) => ({ tabs: [...s.tabs, { id, label: `query_${id}.sql`, sql: "" }], tabId: id, selection: "", keyConsole: true }));
     },
+    openFiles(files) {
+      for (const file of files) {
+        if (file.status === "refused") report(file.error);
+        else {
+          // The tab that already shows the file as it is now is picked instead of repeated.
+          const shown = get().tabs.find((t) => t.file === file.path && t.sql === file.text);
+          if (shown) get().pickTab(shown.id);
+          else {
+            const id = ++tabSeq;
+            set((s) => ({ tabs: [...s.tabs, { id, label: file.name, sql: file.text, file: file.path }], tabId: id }));
+          }
+        }
+      }
+      if (!files.some((file) => file.status === "opened")) return;
+      // An object tab would stay over the query tabs.
+      useObjects.getState().deselect();
+      const { activeId, connections, screen } = get();
+      // A MongoDB connection has no editor to show the tab in.
+      const hidden = engineOf(connections.find((c) => c.id === activeId)).documents;
+      set({ selection: "", keyConsole: true, ...(hidden && { activeId: null, connectError: null }) });
+      // Leaving the form would lose what was typed in it.
+      if (screen.name === "form") get().notify("Opened in a new tab");
+      else set({ screen: { name: "workspace" } });
+    },
     async openQuery(sql, connectionId) {
       if (await openFind(sql, connectionId)) return;
       get().newTab();
@@ -497,9 +523,11 @@ export const useApp = create<State>()((set, get) => {
     },
     closeTab(id) {
       set((s) => {
-        if (s.tabs.length === 1 || s.runs[id]?.status === "running" || s.plans[id]?.status === "running") return {};
+        if (s.runs[id]?.status === "running" || s.plans[id]?.status === "running") return {};
         const index = s.tabs.findIndex((t) => t.id === id);
         const tabs = s.tabs.filter((t) => t.id !== id);
+        // With no tab left there is no selection either.
+        if (tabs.length === 0) return { tabs, tabId: 0, selection: "" };
         return { tabs, tabId: s.tabId === id ? tabs[Math.max(0, index - 1)].id : s.tabId };
       });
     },
