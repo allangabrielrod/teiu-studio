@@ -6,6 +6,19 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- PostgreSQL: tables, views, materialized views, functions, sequences and types open in tabs,
+  with their data, columns, indexes and definition.
+- PostgreSQL: a menu on each object, with **New query**, **Copy name** and **Drop…**, which
+  asks for confirmation.
+- A **Filter objects** field above the object tree.
+
+### Changed
+
+- PostgreSQL: clicking a table in the tree opens its tab. The table editor is one click away,
+  in **Edit data**.
+
 ## [0.4.0] - 2026-12-25
 
 AI access: assistants can work with your databases over MCP, under permissions you set.

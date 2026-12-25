@@ -262,6 +262,35 @@ A connection that fails (`Offline`) shows the server's error, a hint, **Retry** 
   `string` or `text`. Primary key columns use the key icon.
 - Children load when a node opens.
 
+**Object tabs (PostgreSQL).** Clicking a table, view, materialized view, function, sequence
+or type opens it in a tab beside the query tabs; opening it again selects that tab. Clicking a
+column of a table opens it on **Columns**. The tab shows the name and kind, **New query**,
+**Edit data** (tables, opens the table editor) and the sub-tabs:
+
+| Kind | Sub-tabs |
+|---|---|
+| Table | Data, Columns, Indexes, Definition |
+| View, materialized view | Data, Definition |
+| Function, sequence, type | Definition |
+
+- **Data** is read in a read-only transaction, up to the row limit of the settings.
+- **Columns** and **Indexes** read what the table structure view reads.
+- **Definition** is written from the catalog. A table's has its columns, constraints and
+  indexes; triggers, grants, comments and ownership are left out.
+- **New query** puts a query on the object in a new editor tab and does not run it.
+- The menu of an object (**⋯** or right-click) has View data, View columns, View definition,
+  New query, Copy name, Export SQL dump… and Drop….
+- **Drop…** shows the statement, written by the server with every name quoted, and asks first,
+  in production with the connection name. It runs without `CASCADE`, in a transaction of its
+  own, and is recorded in the history. A read-only session refuses it.
+- **Export SQL** and **Export SQL dump…** are disabled until the SQL export screen exists.
+
+**Filter objects** shows the objects whose name matches, with the nodes above them. It searches
+what has been loaded since the connection was opened or refreshed, and asks the server nothing.
+
+Other engines have no object tabs or object menu yet: their tables open the table editor, as
+before. The filter works on every engine.
+
 PostgreSQL hierarchy:
 
 ```

@@ -48,7 +48,7 @@ export const engines: EngineInfo[] = [
 export const engineOf = (profile: Pick<Profile, "engine"> | null | undefined): EngineInfo =>
   engines.find((e) => e.id === profile?.engine) ?? engines[0];
 
-const limitedScreens = ["plan", "profiler", "diagram", "backup", "table", "structure", "format", "import"];
+const limitedScreens = ["plan", "profiler", "diagram", "backup", "table", "structure", "format", "import", "objects"];
 
 /** Whether a screen can be used on a connection of this engine. */
 export const worksWith = (engine: EngineInfo, screen: string) =>
