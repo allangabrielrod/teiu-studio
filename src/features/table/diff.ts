@@ -34,7 +34,7 @@ export interface FileDiff {
 const NUMERIC = /^((tiny|small|medium|big)?int(eger)?|varint|numeric|decimal|number|float|double|real|(small)?money|counter|binary_float|binary_double)\b[^[]*$/i;
 const BOOLEAN = /^(bool(ean)?|bit)\b[^[]*$/i;
 const BINARY = /^(bytea|(tiny|medium|long)?blob|(var)?binary|raw|long raw|image|bit)\b[^[]*$/i;
-const JSON_TYPE = /^jsonb?$/i;
+export const JSON_TYPE = /^jsonb?$/i;
 
 /** Whether a value reads the same without quotes, which no `NULL` or text does. */
 function bare(value: string, type: string) {

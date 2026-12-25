@@ -218,3 +218,30 @@ a.item.on:hover{background:var(--selected)}
 .selmenu button{font:inherit;font-size:13px;text-align:left;padding:6px 10px;border:0;border-radius:5px;background:none;color:inherit;cursor:pointer}
 .selmenu button:hover,.selmenu button:focus-visible{background:color-mix(in srgb,var(--accent) 22%,transparent)}
 .selmenu hr{width:100%;border:0;border-top:1px solid var(--border);margin:4px 0}
+.jdrawer{position:absolute;top:0;right:0;bottom:0;width:470px;display:flex;flex-direction:column;background:var(--surface);border-left:1px solid var(--border-strong);box-shadow:-12px 0 28px rgba(0,0,0,.35);z-index:3}
+.jed{flex:1;min-height:0;overflow:auto;background:var(--bg)}
+.jstack{display:grid;min-height:100%}
+.jstack>.jhl,.jstack>.jta{grid-area:1/1;margin:0;border:0;padding:12px 14px;font:13px/22px 'Fira Code',monospace;font-variant-ligatures:none;letter-spacing:0;white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal;min-width:0;box-sizing:border-box}
+.jhl{color:var(--text);pointer-events:none}
+.jta{width:100%;height:100%;resize:none;overflow:hidden;background:transparent;color:transparent;caret-color:var(--text)}
+.jta::selection{background:color-mix(in srgb,var(--accent) 30%,transparent)}
+.jhl .tk{color:var(--accent)}.jhl .ts{color:var(--string)}.jhl .tn{color:color-mix(in srgb,var(--danger) 55%,var(--accent))}.jhl .tp{color:var(--muted)}
+.jcell{max-width:230px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:inline-block;vertical-align:middle;border:1px solid var(--border);border-radius:5px;background:var(--bg);color:var(--string);padding:1px 8px;cursor:pointer;font-size:12px}
+.jcell:hover{border-color:var(--accent)}
+.jrow{display:flex;align-items:center;gap:6px;min-height:28px;padding-right:10px;white-space:nowrap}
+.jrow:hover{background:var(--surface-2)}
+.jrow.on{background:var(--surface-2);box-shadow:inset 2px 0 var(--accent)}
+.jrow button{border:0;background:transparent;font:inherit;color:inherit;padding:0 2px;cursor:pointer}
+.jrow .jtw{width:16px;color:var(--muted)}
+.jrow .jkey{color:var(--accent)}
+.jrow .jkey.can{cursor:text;border-radius:3px}.jrow .jkey.can:hover{box-shadow:0 0 0 1px var(--border-strong)}
+.jrow .jin{height:24px;flex:1;min-width:0}
+.jrow .jkin{width:140px;flex:none}
+.jrow .jval{overflow:hidden;text-overflow:ellipsis;min-width:0}
+.jrow .jval.str{color:var(--string)}.jrow .jval.num,.jrow .jval.lit{color:color-mix(in srgb,var(--danger) 55%,var(--accent))}
+.jrow .jact{margin-left:0;color:var(--muted);opacity:0;width:20px}
+.jrow .jact:first-of-type{margin-left:auto}
+.jrow:hover .jact,.jrow .jact:focus-visible{opacity:1}
+.jdrawer button.tab{border:0;border-bottom:2px solid transparent;border-radius:0;background:transparent;font:inherit;color:var(--muted);cursor:pointer}
+.jdrawer button.tab.on{border-bottom-color:var(--accent);color:var(--text);font-weight:700}
+.jdrawer button:disabled{opacity:.4;cursor:default}

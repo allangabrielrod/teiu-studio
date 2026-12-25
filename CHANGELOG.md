@@ -10,6 +10,8 @@ All notable changes are listed here. The format follows
 
 - Cells of query results and of the table editor can be selected with the mouse or the
   keyboard and copied as tab-separated text, with column names, as CSV or as JSON (#178).
+- In the table editor, `json` and `jsonb` values open in a side panel to view and edit them as a
+  tree or as text, with validation. Numbers keep every digit (#108).
 
 ### Changed
 
