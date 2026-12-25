@@ -38,6 +38,7 @@ export function ConnectionForm({ id }: { id: string | null }) {
   const hadString = !!connections.find((c) => c.id === id)?.mongo?.connectionString;
   const mongo = engine.id === "mongodb";
   const byString = mongo && (savedString || connectionString !== "");
+  const redis = engine.id === "redis";
   // A named instance is stored as SQL Server writes it, `server\instance`.
   const [server, instance = ""] = sqlServer ? profile.host.split(/\\(.*)/) : [profile.host];
   const setServer = (name: string, instanceName: string) => set("host", instanceName ? `${name}\\${instanceName}` : name);
@@ -80,7 +81,7 @@ export function ConnectionForm({ id }: { id: string | null }) {
 
   const submit = async (save: boolean) => {
     const current = ++attempt.current;
-    const value: Profile = { ...profile, name: profile.name.trim() || profile.database, port: Number(port), ssh: tunnelSettings(sshOn, ssh) };
+    const value: Profile = { ...profile, name: profile.name.trim() || (redis ? profile.host : profile.database), port: Number(port), ssh: tunnelSettings(sshOn, ssh) };
     if (mongo) value.mongo = { replicaSet: byString ? "" : profile.mongo?.replicaSet ?? "", connectionString: byString };
     else delete value.mongo;
     // The string says these itself.
@@ -157,7 +158,7 @@ export function ConnectionForm({ id }: { id: string | null }) {
         <section className="panel" style={{ flex: 1 }}>
           <div className="bar"><b>{engine.name}</b></div>
           <form className="form-grid" onSubmit={(e) => { e.preventDefault(); void submit(true); }}>
-            {text("Connection name", profile.name, (v) => set("name", v), { placeholder: profile.database, autoFocus: true })}
+            {text("Connection name", profile.name, (v) => set("name", v), { placeholder: redis ? profile.host : profile.database, autoFocus: true })}
             {mongo && (
               <div className="wide">
                 {text("Connection string (optional)", connectionString, (v) => { setConnectionString(v); setResult(null); }, { type: "password", placeholder: savedString ? t("Saved. Leave blank to keep it") : "mongodb://" })}
@@ -171,11 +172,13 @@ export function ConnectionForm({ id }: { id: string | null }) {
               : text("Host", profile.host, (v) => set("host", v), { required: true })}
             {text("Port", port, setPort, { required: true, type: "number", min: 1, max: 65535 })}
             {sqlServer && text("Instance name", instance, (v) => setServer(server, v))}
-            {mongo
-              ? text("Auth database", profile.database, (v) => set("database", v))
-              : text("Database", profile.database, (v) => set("database", v), { required: true })}
+            {redis
+              ? text("Database number", profile.database, (v) => set("database", v), { required: true, type: "number", min: 0 })
+              : mongo
+                ? text("Auth database", profile.database, (v) => set("database", v))
+                : text("Database", profile.database, (v) => set("database", v), { required: true })}
             {mongo && text("Replica set", profile.mongo?.replicaSet ?? "", (v) => set("mongo", { replicaSet: v, connectionString: false }))}
-            {text("User", profile.user, (v) => set("user", v), { required: !mongo })}
+            {text(redis ? "User (optional)" : "User", profile.user, (v) => set("user", v), { required: !redis && !mongo })}
             {text("Password", password, setPassword, { type: "password", placeholder: id && !hadString ? t("Saved. Leave blank to keep it") : "" })}
             {instance && <div className="mu wide">{t("The server is asked for the port of a named instance, so Port is not used.")}</div>}
             {sqlServer && (
@@ -189,9 +192,20 @@ export function ConnectionForm({ id }: { id: string | null }) {
                 </div>
               </div>
             )}
+            {redis && (
+              <div className="field wide">
+                {t("Mode")}
+                <div style={{ display: "flex", gap: 6 }} role="group" aria-label={t("Mode")}>
+                  <button type="button" className="pill on" aria-pressed="true">{t("Standalone")}</button>
+                  {["Sentinel", "Cluster"].map((name) => (
+                    <button type="button" key={name} className="pill" aria-pressed="false" disabled title={t("Not supported yet.")}>{t(name)}</button>
+                  ))}
+                </div>
+              </div>
+            )}
             {sqlServer
               ? pills("Encryption", engine.sslModes, profile.ssl === "prefer" ? "require" : profile.ssl, (v) => set("ssl", v))
-              : pills(mongo ? "TLS" : "SSL mode", engine.sslModes, profile.ssl, (v) => set("ssl", v))}
+              : pills(mongo || redis ? "TLS" : "SSL mode", engine.sslModes, profile.ssl, (v) => set("ssl", v))}
             {sqlServer && (profile.ssl === "prefer" || profile.ssl === "require") && (
               <label className="check wide">
                 <input type="checkbox" checked={profile.ssl === "prefer"} onChange={(e) => set("ssl", e.target.checked ? "prefer" : "require")} />
@@ -201,7 +215,8 @@ export function ConnectionForm({ id }: { id: string | null }) {
             {sqlServer && profile.ssl === "prefer" && <div className="mu wide">{t("The server's certificate is not checked. Use it only with a server you reach safely.")}</div>}
             {sqlServer && profile.ssl === "off" && <div className="mu wide">{t("Optional encrypts the sign-in only, unless the server requires more, and does not check the certificate.")}</div>}
             {mongo && profile.ssl !== "off" && <div className="mu wide">{t("The server's certificate is checked against public certificate authorities only.")}</div>}
-            {!sqlServer && !mongo && profile.ssl === "require" && <div className="mu wide">{t("Require does not check the server certificate. Use {0} to check it.", t(engine.sslModes.find(([mode]) => mode === "verify-full")?.[1] ?? "Verify full"))}</div>}
+            {!sqlServer && !mongo && !redis && profile.ssl === "require" && <div className="mu wide">{t("Require does not check the server certificate. Use {0} to check it.", t(engine.sslModes.find(([mode]) => mode === "verify-full")?.[1] ?? "Verify full"))}</div>}
+            {redis && profile.ssl === "require" && <div className="mu wide">{t("TLS checks the server certificate against the system's trusted authorities.")}</div>}
             </>)}
             {pills("Environment", environments, profile.environment, (v) => set("environment", v))}
             <label className="check wide">

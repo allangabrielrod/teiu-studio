@@ -105,6 +105,6 @@ describe("Settings", () => {
     const html = render("about");
 
     // Assert
-    expect(html).not.toMatch(/Oracle|Redis|Cassandra/);
+    expect(html).not.toMatch(/Oracle|Cassandra/);
   });
 });

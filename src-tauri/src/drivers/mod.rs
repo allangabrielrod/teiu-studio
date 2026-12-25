@@ -1,6 +1,7 @@
 //! Contract every database engine implements, and where an engine's driver is chosen.
 
 pub mod documents;
+pub mod keys;
 pub mod mongo;
 pub mod mysql;
 mod mysql_diagram;
@@ -14,6 +15,8 @@ mod postgres_diagram;
 mod postgres_edit;
 mod postgres_profile;
 mod postgres_structure;
+mod redis_gate;
+pub mod redis_store;
 pub mod sqlserver;
 mod sqlserver_diagram;
 mod sqlserver_edit;
@@ -80,6 +83,9 @@ pub async fn connect(
         )),
         Engine::MongoDb => Ok(Arc::new(
             mongo::MongoSession::connect_with(profile, password, ssh).await?,
+        )),
+        Engine::Redis => Ok(Arc::new(
+            redis_store::RedisSession::connect_with(profile, password, ssh).await?,
         )),
         engine => Err(DbError::other("{0} is not supported yet").arg(engine.name())),
     }
@@ -521,6 +527,10 @@ pub trait Session: Send + Sync {
     fn engine(&self) -> Engine;
     /// The document operations of an engine that stores documents, not tables.
     fn documents(&self) -> Option<&dyn documents::DocumentStore> {
+        None
+    }
+    /// The key operations of an engine that stores keys rather than tables.
+    fn keys(&self) -> Option<&dyn keys::KeyStore> {
         None
     }
     async fn children(&self, node: &NodeRef) -> Result<Vec<Node>>;

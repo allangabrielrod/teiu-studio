@@ -94,7 +94,9 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [ ] Oracle (check the state of the Rust drivers first)
 - [x] MongoDB: connection, object browser, documents screen, safety (#29)
 - [ ] MongoDB: import and export, sorting and projection, private certificate authorities (#29)
-- [ ] Redis, Cassandra
+- [x] Redis: standalone connection, TLS, SSH tunnel, key tree, keys screen and safety (#30)
+- [ ] Redis: Sentinel and Cluster modes (#30)
+- [ ] Cassandra
 
 ## Phase 4 — AI access
 

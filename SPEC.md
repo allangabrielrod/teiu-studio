@@ -35,7 +35,8 @@ A desktop tool to connect, query and manage SQL and NoSQL databases.
 - **Tagline:** connect · query · manage.
 - **Voice:** short and plain. Buttons name the action: "Run", "Save and connect".
 - **Databases:** PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Redis and Cassandra.
-  PostgreSQL exists today, and [MySQL](#mysql), [SQL Server](#sql-server) and [MongoDB](#mongodb) in part.
+  PostgreSQL exists today, and [MySQL](#mysql), [SQL Server](#sql-server),
+  [MongoDB](#mongodb) and [Redis](#keys-redis) in part.
 - **Account:** none. Everything stays on the user's computer.
 
 ## Platforms and window
@@ -159,7 +160,7 @@ or reads a password.
 
 ### New and edit connection
 
-**Partial**: PostgreSQL, MySQL, SQL Server and [MongoDB](#mongodb).
+**Partial**: PostgreSQL, MySQL, SQL Server, [MongoDB](#mongodb) and Redis (Standalone only).
 
 The SSH tunnel signs in with a private key (typed or picked with **Choose a key file**), with
 the keys in `ssh-agent`, or with a password; the design has none of these choices. The key's
@@ -206,6 +207,11 @@ checking the certificate, Prefer also connects without encryption when the serve
 and Verify full or Verify identity checks the certificate and the host name against the
 system's trusted authorities. Through an SSH tunnel, a MySQL connection goes through a port of
 127.0.0.1 that accepts that one connection and then closes.
+
+For Redis, **TLS** On encrypts and checks the certificate and the host name against the
+system's trusted authorities; there is no way to skip the check or to name an authority of your
+own. The user is optional (an ACL user), and so is the password. Sentinel and Cluster are
+shown disabled, and connecting to a node of either is refused.
 
 Editing keeps the engine fixed. An empty password keeps the stored one. A stored password is
 only reused for the host, port, user and SSH tunnel (host, port, user, way of signing in) it
@@ -444,6 +450,13 @@ It guards against mistakes, not against intent.
 - Outside this are what a rollback cannot undo and a query can still reach: CLR functions with
   external access, and reads that take locks while they run. It is a guard against mistakes and
   casual attempts, not proof. The real guarantee is a login with only read permission.
+
+- Redis has no read-only session. The interface sends no command text: it asks for the
+  operations of the Keys screen, and every command they send goes through an allow-list. A
+  command that is not on it is never sent, whatever the connection allows, among them `KEYS`,
+  `FLUSHDB`, `FLUSHALL`, scripts and functions, `CONFIG SET`, `MODULE` and `DEBUG`; a
+  read-only connection also sends none that writes. The real guarantee is again an ACL user
+  without write permission.
 
 For SQL Server, `DROP`, `TRUNCATE`, a `DELETE` or `UPDATE` without `WHERE`, a `MERGE` that
 deletes, `RESTORE`, and dynamic SQL whose text names a destructive command are confirmed. A
@@ -828,7 +841,7 @@ saved queries and commands, with up to nine results. Arrows choose, Enter opens,
 
 ## NoSQL screens
 
-`Keys` and `Cassandra` are **Planned**.
+`Keys` and `Documents` are **Partial**; `Cassandra` is **Planned**.
 
 | Screen | Contents |
 |---|---|
@@ -861,6 +874,29 @@ saved queries and commands, with up to nine results. Arrows choose, Enter opens,
 - **Not there:** sorting, projection, aggregation, index and collection management, import,
   export, history, saved queries, and cancelling a find (the query timeout ends it, 60 seconds
   when the timeout is off).
+
+### Keys (Redis)
+
+**Partial**: Standalone servers only. It takes the place of the SQL workspace for a Redis
+connection; the other tools of the rail that need SQL or tables, and Import and export, are
+disabled. Nothing is recorded in the history.
+
+- The tree lists the databases (`db0`…), in each the folders of keys that share what comes
+  before the first `:`, and the ACL users. It reads about 10,000 keys of a database to find the
+  folders and shows 500 keys of each, saying when there are more.
+- The list is read with `SCAN`, a page of about 100 keys at a time (**Load more**); `KEYS` is
+  never sent. The pattern is Redis's own `MATCH` glob, applied on Enter.
+- Strings, hashes, lists, sets and sorted sets (highest score first) are shown. Other types,
+  such as streams, show only their name and expiry and can be deleted.
+- At most 1,000 elements and 1 MiB of a value are read. A cut value, or one that is not UTF-8
+  text (shown escaped, as `\xNN`), cannot be edited.
+- **Edit value** (a form the design does not have) edits a string as text and the others as
+  rows. It writes only what changed, keeps the expiry, and is refused if the key changed since
+  it was read. An edit that drops elements asks first. It cannot create or rename a key, or
+  change its type.
+- **Change expiry** (not designed either) sets a number of seconds or removes the expiry.
+- **Delete** asks first. In production, it and an edit that drops elements also need the
+  connection name typed.
 
 ## Settings
 
@@ -988,6 +1024,6 @@ To decide before building the screen concerned:
 3. **Schedule:** decided: a fixed 02:00 while Teiú Studio is open, a missed backup runs when
    it is next open, and it is off until turned on (the design shows daily).
 4. **Command search results** for engines without tables.
-5. **Missing forms:** new document, edit value and expiry, and add assistant are only
-   placeholders in the prototype.
+5. **Missing forms:** new document and add assistant are only placeholders in the prototype.
+   Edit value and expiry were too; see [Keys](#keys-redis) for what was built.
 6. **Fonts:** the design system asks to confirm the official wordmark font.

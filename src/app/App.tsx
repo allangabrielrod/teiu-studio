@@ -89,8 +89,9 @@ export function App() {
       // The webview would otherwise offer to save the page.
       e.preventDefault();
       const { connections, activeId, screen, deleting, askSave } = useApp.getState();
-      const documents = engineOf(connections.find((c) => c.id === activeId)).documents;
-      if (connections.length > 0 && screen.name === "workspace" && !deleting && !documents) askSave(true);
+      // Only the SQL editor has a query to save.
+      const { documents, keyValue } = engineOf(connections.find((c) => c.id === activeId));
+      if (connections.length > 0 && screen.name === "workspace" && !deleting && !documents && !keyValue) askSave(true);
     };
     window.addEventListener("keydown", save);
     return () => window.removeEventListener("keydown", save);
@@ -105,7 +106,8 @@ export function App() {
   const home = !welcome && screen.name === "home";
   // A table is opened from the tree and lives in the SQL workspace.
   const entry = screen.name === "form" || screen.name === "home" ? undefined : screens[screen.name === "table" ? "workspace" : screen.name];
-  const heading = screen.name === "form" ? (screen.id ? "Edit connection" : "New connection") : screen.name === "table" ? tableTitle : screen.name === "workspace" && engine.documents ? "MongoDB documents" : entry?.title;
+  const workspaceTitle = engine.documents ? "MongoDB documents" : engine.keyValue ? "Redis keys" : null;
+  const heading = screen.name === "form" ? (screen.id ? "Edit connection" : "New connection") : screen.name === "table" ? tableTitle : screen.name === "workspace" && workspaceTitle ? workspaceTitle : entry?.title;
   const title = welcome || !heading ? "Teiú Studio" : `${t(heading)} — Teiú Studio`;
 
   return (

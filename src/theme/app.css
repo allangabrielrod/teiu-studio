@@ -132,3 +132,18 @@ button.home-row:hover { background: var(--surface-2); }
 .home-line { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .home-link { display: flex; align-items: center; gap: 12px; padding: 0; border: 0; background: transparent; color: var(--text); font: inherit; }
 .dlg textarea { resize: vertical; background: var(--bg); color: var(--text); border: 1px solid var(--border-strong); border-radius: 8px; padding: 8px 12px; user-select: text; -webkit-user-select: text; }
+
+/* Keys screen */
+.key-pattern { flex: 1; min-width: 0; height: 32px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--bg); color: var(--text); }
+.key-list { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 2px; }
+.key-item { flex: none; height: 36px; border: 0; border-radius: 6px; background: transparent; color: var(--text); display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 0 10px; }
+.key-item[aria-pressed="true"] { background: var(--selected); color: var(--on-selected); }
+.key-item span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.key-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.key-value { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 16px; line-height: 22px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.app .key-edit textarea { user-select: text; -webkit-user-select: text; }
+.key-edit { display: flex; flex-direction: column; gap: 12px; }
+.key-edit textarea, .key-edit input { padding: 6px 10px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--bg); color: var(--text); }
+.key-rows { max-height: 320px; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
+.key-row { display: flex; gap: 6px; }
+.key-row input { flex: 1; min-width: 0; }

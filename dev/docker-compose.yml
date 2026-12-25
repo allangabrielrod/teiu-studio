@@ -88,3 +88,27 @@ services:
       test: ["CMD", "mongosh", "--quiet", "--host", "mongo", "--eval", "db.runCommand({ ping: 1 })"]
       interval: 3s
       retries: 60
+  redis:
+    image: redis:7-alpine
+    # Nothing is saved: the tests make the keys they need. `teiu` signs in as a user too.
+    command:
+      - redis-server
+      - --save
+      - ""
+      - --appendonly
+      - "no"
+      - --requirepass
+      - teiu
+      - --user
+      - teiu
+      - "on"
+      - ">teiu"
+      - "~*"
+      - "&*"
+      - +@all
+    ports:
+      - "127.0.0.1:56379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "teiu", "--no-auth-warning", "ping"]
+      interval: 2s
+      retries: 30

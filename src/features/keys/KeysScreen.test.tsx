@@ -1,0 +1,163 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { KeyDetails, Profile } from "../../ipc";
+
+const scanKeys = vi.fn();
+const readKey = vi.fn();
+const deleteKey = vi.fn();
+const saveKey = vi.fn();
+vi.mock("../../ipc", () => ({ api: { scanKeys, readKey, deleteKey, saveKey }, toDbError: (e: unknown) => e }));
+vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
+vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+
+const { useApp } = await import("../../app/store");
+const { KeysScreen } = await import("./KeysScreen");
+
+const redis: Profile = { id: "r", name: "cache", engine: "redis", host: "localhost", port: 6379, database: "0", user: "", ssl: "off", environment: "development", readOnly: false };
+const cart: KeyDetails = { key: "cart:1", kind: "list", ttl: 7200, value: { type: "list", items: ["a", "b"] }, truncated: false, binary: false };
+
+let host: HTMLElement;
+let root: Root;
+
+const button = (label: string) => [...host.querySelectorAll("button")].find((b) => b.textContent === label)!;
+const click = (element: Element) => act(async () => (element as HTMLButtonElement).click());
+const type = (input: HTMLInputElement, value: string) =>
+  act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+async function show(profile: Profile) {
+  useApp.setState({ connections: [profile], activeId: profile.id, connected: { [profile.id]: true }, writable: {}, databases: {} });
+  await act(async () => root.render(<KeysScreen />));
+}
+
+async function showKey(profile: Profile) {
+  await show(profile);
+  await click(host.querySelector(".key-item")!);
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  scanKeys.mockResolvedValue({ keys: [{ key: "cart:1", kind: "list" }], cursor: null });
+  readKey.mockResolvedValue(cart);
+  deleteKey.mockResolvedValue(undefined);
+  saveKey.mockResolvedValue({ status: "needsConfirmation", removed: 1 });
+  host = document.body.appendChild(document.createElement("div"));
+  root = createRoot(host);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+});
+
+describe("the keys screen", () => {
+  it("lists every key on opening", async () => {
+    // Act
+    await show(redis);
+
+    // Assert
+    expect(scanKeys).toHaveBeenCalledWith("r", "*", null);
+  });
+
+  it("shows the value and expiry of the key picked", async () => {
+    // Arrange
+    await show(redis);
+
+    // Act
+    await click(host.querySelector(".key-item")!);
+
+    // Assert
+    expect(host.querySelector(".bar")!.textContent + host.querySelector("pre")!.textContent).toContain("expires: 2 h");
+  });
+
+  it("goes on from the cursor when asked for more", async () => {
+    // Arrange
+    scanKeys.mockResolvedValue({ keys: [], cursor: "42" });
+    await show(redis);
+
+    // Act
+    await click(button("Load more"));
+
+    // Assert
+    expect(scanKeys).toHaveBeenLastCalledWith("r", "*", "42");
+  });
+
+  it("asks before deleting a key", async () => {
+    // Arrange
+    await showKey(redis);
+
+    // Act
+    await click(button("Delete"));
+
+    // Assert
+    expect(deleteKey).not.toHaveBeenCalled();
+  });
+
+  it("deletes the key once confirmed", async () => {
+    // Arrange
+    await showKey(redis);
+    await click(button("Delete"));
+
+    // Act
+    await click(button("Delete key"));
+
+    // Assert
+    expect(deleteKey).toHaveBeenCalledWith("r", "cart:1", true);
+  });
+
+  it("disables writing on a read-only connection", async () => {
+    // Act
+    await showKey({ ...redis, readOnly: true });
+
+    // Assert
+    expect(["Change expiry", "Delete", "Edit value"].map((label) => button(label).disabled)).toEqual([true, true, true]);
+  });
+
+  it("opens production read-only", async () => {
+    // Act
+    await showKey({ ...redis, environment: "production" });
+
+    // Assert
+    expect(button("Delete").disabled).toBe(true);
+  });
+
+  it("needs the connection name to delete in production", async () => {
+    // Arrange
+    await showKey({ ...redis, environment: "production" });
+    await act(async () => useApp.setState({ writable: { r: true } }));
+    await click(button("Delete"));
+
+    // Act
+    await type(host.querySelector<HTMLInputElement>(".dlg input")!, "cach");
+
+    // Assert
+    expect(button("Delete key").disabled).toBe(true);
+  });
+
+  it("asks before saving an edit that drops elements", async () => {
+    // Arrange
+    await showKey(redis);
+    await click(button("Edit value"));
+    await click(host.querySelector('[aria-label="Remove 1"]')!);
+
+    // Act
+    await click(button("Save changes"));
+
+    // Assert
+    expect(host.textContent).toContain("Saving removes 1 elements from this key.");
+  });
+
+  it("does not offer to edit a value that was cut", async () => {
+    // Arrange
+    readKey.mockResolvedValue({ ...cart, truncated: true });
+
+    // Act
+    await showKey(redis);
+
+    // Assert
+    expect(button("Edit value").disabled).toBe(true);
+  });
+});
