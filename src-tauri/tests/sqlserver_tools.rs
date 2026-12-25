@@ -33,6 +33,7 @@ fn profile() -> Profile {
         environment: Environment::Development,
         read_only: false,
         ssh: None,
+        mongo: None,
         oracle: None,
     }
 }

@@ -71,6 +71,23 @@ services:
         - /opt/mssql-tools18/bin/sqlcmd -C -b -l 2 -U teiu -P teiu -d shop_dev -Q "SELECT TOP 1 * FROM dbo.seeded"
       interval: 5s
       retries: 90
+  mongo:
+    image: mongo:8
+    # Small on purpose: it runs beside the other databases.
+    command: ["mongod", "--wiredTigerCacheSizeGB", "0.25"]
+    environment:
+      # Turns authentication on.
+      MONGO_INITDB_ROOT_USERNAME: teiu
+      MONGO_INITDB_ROOT_PASSWORD: teiu
+    ports:
+      - "127.0.0.1:57017:27017"
+    volumes:
+      - ./seed-mongo.js:/docker-entrypoint-initdb.d/seed.js:ro
+    healthcheck:
+      # By the service's name: the server that runs the seed listens on localhost only.
+      test: ["CMD", "mongosh", "--quiet", "--host", "mongo", "--eval", "db.runCommand({ ping: 1 })"]
+      interval: 3s
+      retries: 60
   redis:
     image: redis:7-alpine
     # Nothing is saved: the tests make the keys they need. `teiu` signs in as a user too.

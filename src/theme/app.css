@@ -131,6 +131,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 button.home-row:hover { background: var(--surface-2); }
 .home-line { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .home-link { display: flex; align-items: center; gap: 12px; padding: 0; border: 0; background: transparent; color: var(--text); font: inherit; }
+.dlg textarea { resize: vertical; background: var(--bg); color: var(--text); border: 1px solid var(--border-strong); border-radius: 8px; padding: 8px 12px; user-select: text; -webkit-user-select: text; }
 
 /* Keys screen */
 .key-pattern { flex: 1; min-width: 0; height: 32px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--bg); color: var(--text); }

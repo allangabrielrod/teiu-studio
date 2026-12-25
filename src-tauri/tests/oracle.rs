@@ -49,6 +49,7 @@ fn profile() -> Profile {
         read_only: false,
         ssh: None,
         oracle: None,
+        mongo: None,
     }
 }
 

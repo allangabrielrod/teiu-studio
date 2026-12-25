@@ -1,6 +1,8 @@
 //! Contract every database engine implements, and where an engine's driver is chosen.
 
+pub mod documents;
 pub mod keys;
+pub mod mongo;
 pub mod mysql;
 mod mysql_diagram;
 mod mysql_edit;
@@ -82,6 +84,9 @@ pub async fn connect(
         Engine::SqlServer => Ok(Arc::new(
             sqlserver::SqlServerSession::connect_with(profile, password, ssh).await?,
         )),
+        Engine::MongoDb => Ok(Arc::new(
+            mongo::MongoSession::connect_with(profile, password, ssh).await?,
+        )),
         Engine::Redis => Ok(Arc::new(
             redis_store::RedisSession::connect_with(profile, password, ssh).await?,
         )),
@@ -137,6 +142,17 @@ pub struct Ssh {
     pub key_file: String,
 }
 
+/// What only a MongoDB connection has.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Mongo {
+    /// Empty to connect to the one host alone.
+    pub replica_set: String,
+    /// The secret in the password store is a whole connection string, which
+    /// then says where and how to connect instead of the other fields.
+    pub connection_string: bool,
+}
+
 /// How an Oracle connection names what it connects to.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -187,6 +203,8 @@ pub struct Profile {
     pub read_only: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ssh: Option<Ssh>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mongo: Option<Mongo>,
     /// `None` for other engines, and then Oracle's defaults apply.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub oracle: Option<OracleOptions>,
@@ -196,6 +214,11 @@ impl Profile {
     /// Production and read-only connections open without write access.
     pub fn opens_read_only(&self) -> bool {
         self.read_only || self.environment == Environment::Production
+    }
+
+    /// Whether the stored password is a whole connection string.
+    pub fn uses_connection_string(&self) -> bool {
+        self.mongo.as_ref().is_some_and(|m| m.connection_string)
     }
 }
 
@@ -543,6 +566,10 @@ pub type RowSink<'a> = &'a mut (dyn FnMut(ReadItem) -> Result<()> + Send);
 pub trait Session: Send + Sync {
     /// The engine it talks to, which decides how scripts are read.
     fn engine(&self) -> Engine;
+    /// The document operations of an engine that stores documents, not tables.
+    fn documents(&self) -> Option<&dyn documents::DocumentStore> {
+        None
+    }
     /// The key operations of an engine that stores keys rather than tables.
     fn keys(&self) -> Option<&dyn keys::KeyStore> {
         None
@@ -658,10 +685,10 @@ mod tests {
     #[tokio::test]
     async fn refuses_to_connect_an_engine_without_a_driver() {
         // Act
-        let result = connect(profile("mongodb"), String::new(), &SshAccess::default()).await;
+        let result = connect(profile("cassandra"), String::new(), &SshAccess::default()).await;
 
         // Assert
         let error = result.err().unwrap();
-        assert_eq!(error.values.args, ["MongoDB"]);
+        assert_eq!(error.values.args, ["Cassandra"]);
     }
 }

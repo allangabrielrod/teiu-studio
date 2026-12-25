@@ -78,6 +78,17 @@ The table editor opens a new session for each read and each apply, so it never j
 transaction left open in the editor. Adding a column in the structure view does the same;
 reading the structure uses the catalog client.
 
+## Documents
+
+A MongoDB session is not SQL: `Session::documents` gives its `DocumentStore`
+(`drivers/documents.rs`), and `document_commands.rs` is what the documents screen calls. The
+SQL operations of the session refuse without sending anything. Documents travel as extended
+JSON text written by the app, which keeps field order and types; a write sends back the text
+as found, and the server matches the whole stored document against it.
+
+The driver takes no stream, so `socks.rs` gives it a SOCKS5 port that leads through the SSH
+tunnel, behind a password made for the session.
+
 ## Running a query
 
 1. `run_query` analyzes the script. If it destroys data and was not confirmed, it returns

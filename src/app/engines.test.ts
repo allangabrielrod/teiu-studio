@@ -151,6 +151,19 @@ describe("worksWith", () => {
   });
 });
 
+describe("worksWith", () => {
+  it("offers no import and export to an engine that stores documents", () => {
+    // Arrange
+    const mongo = engines.find((e) => e.id === "mongodb")!;
+
+    // Act
+    const works = worksWith(mongo, "transfer");
+
+    // Assert
+    expect(works).toBe(false);
+  });
+});
+
 describe("worksWith for SQL Server", () => {
   it("lets it use the ER diagram", () => {
     // Act
