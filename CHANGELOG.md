@@ -21,14 +21,19 @@ All notable changes are listed here. The format follows
   from the system with the file association. Nothing runs until you press Run.
 - Every editor tab can be closed. With none open you get **New query**, **Open file…** and your
   recent files.
+- SQL Server: the tree has a **SQL Server Agent jobs** folder with the names of the jobs, and
+  says when the server has no Agent or you may not see them (#186).
 
 ### Changed
 
+- The first run screen has a **Choose a theme** button that opens Settings, as in the design,
+  in place of the theme list (#187).
 - **Review changes** shows a diff by row, unified or side by side, with long lines wrapped and
   each row collapsible. The statements that **Apply** runs are in a **SQL** tab, and the review
   covers the table while it is open (#109).
 - PostgreSQL: clicking a table in the tree opens its tab. The table editor is one click away,
   in **Edit data**.
+- SQL Server: **Logins** is inside a **Security** folder in the tree (#186).
 
 ### Fixed
 
