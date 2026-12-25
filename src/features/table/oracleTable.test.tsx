@@ -43,9 +43,10 @@ describe("a table of an Oracle connection", () => {
   it("shows the review without a BEGIN, which would open a PL/SQL block", async () => {
     // Act
     await act(async () => root.render(<ReviewPanel table={table} />));
+    await act(async () => [...host.querySelectorAll("button")].find((b) => b.textContent === "SQL")!.click());
 
     // Assert
-    expect([...host.querySelectorAll("pre div")].map((line) => line.textContent)).toEqual([
+    expect([...host.querySelectorAll(".sl")].map((line) => line.textContent)).toEqual([
       statement,
       "COMMIT;",
     ]);

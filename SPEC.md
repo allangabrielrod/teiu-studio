@@ -825,7 +825,20 @@ current database. When the server does not have it, the screen says so and how t
 ### Table editor and structure (`Table`, `Structure`)
 
 - **Data** (**Done**): a filter, **Add row**, and edits marked as new, edited (showing the old
-  value) or deleted. **Review changes** shows the exact SQL in one transaction before **Apply**.
+  value) or deleted. **Review changes** (`DiffReview`, `DiffSplit`) shows the changes before **Apply**.
+  - The review covers the table until **Keep editing**. **Diff**, shown first, has one
+    collapsible block per changed row, new, modified or deleted, with its lines added and
+    removed and the totals in the header, **Unified** or **Side by side**. Long lines wrap.
+  - **SQL** shows exactly the statements **Apply** runs, in one transaction.
+  - Each column is a `column: value` line, text in quotes so it is not mistaken for `NULL` or a
+    number. Text of several lines, and `json` and `jsonb` objects and arrays, are written line
+    by line; a JSON value is indented without rewriting its numbers. Unchanged lines away from
+    a change are folded, and characters that cannot be seen are written as `⟨U+000D⟩`.
+  - Binary values are the hexadecimal the table shows, without quotes. A value that arrived cut
+    is marked **value cut**: it cannot be edited, and a deleted row shows only the part loaded.
+  - Differences from the design: a new row lists only the columns typed, since the server
+    gives the others; it is **new row** in the header until its key is typed; a production
+    connection keeps the **Enable writing** bar in the review.
   - A table is opened by clicking it in the tree, switching to its database first.
   - The filter is a `WHERE` condition, run as one statement in a read-only transaction. At most
     1,000 rows are shown, sorted by primary key.

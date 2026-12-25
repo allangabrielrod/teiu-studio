@@ -6,6 +6,12 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **Review changes** shows a diff by row, unified or side by side, with long lines wrapped and
+  each row collapsible. The statements that **Apply** runs are in a **SQL** tab, and the review
+  covers the table while it is open (#109).
+
 ## [0.4.0] - 2026-12-25
 
 AI access: assistants can work with your databases over MCP, under permissions you set.
