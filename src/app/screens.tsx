@@ -7,6 +7,7 @@ import { useActive, useApp, useT, type ToolName } from "./store";
 // Each screen is loaded the first time it is shown.
 const Workspace = lazy(async () => ({ default: (await import("../features/editor/Workspace")).Workspace }));
 // The theme cards show every mascot.
+const KeysScreen = lazy(async () => ({ default: (await import("../features/keys/KeysScreen")).KeysScreen }));
 const Settings = lazy(async () => {
   const [module] = await Promise.all([import("../features/settings/Settings"), loadMascots()]);
   return { default: module.Settings };
@@ -51,7 +52,7 @@ function SqlWorkspace() {
     <>
       <ObjectTree />
       <Suspense fallback={loading}>
-        {screen.name !== "table" ? <Workspace /> : worksWith(engine, "table") ? <TableScreen table={screen.table} /> : <Unsupported />}
+        {screen.name !== "table" ? engine.keyValue ? <KeysScreen /> : <Workspace /> : worksWith(engine, "table") ? <TableScreen table={screen.table} /> : <Unsupported />}
       </Suspense>
     </>
   );

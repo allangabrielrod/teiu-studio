@@ -31,6 +31,7 @@ export function ConnectionForm({ id }: { id: string | null }) {
 
   const engine = engineOf(profile);
   const sqlServer = engine.id === "sqlserver";
+  const redis = engine.id === "redis";
   // A named instance is stored as SQL Server writes it, `server\instance`.
   const [server, instance = ""] = sqlServer ? profile.host.split(/\\(.*)/) : [profile.host];
   const setServer = (name: string, instanceName: string) => set("host", instanceName ? `${name}\\${instanceName}` : name);
@@ -69,7 +70,7 @@ export function ConnectionForm({ id }: { id: string | null }) {
 
   const submit = async (save: boolean) => {
     const current = ++attempt.current;
-    const value = { ...profile, name: profile.name.trim() || profile.database || cassandraHost(profile.host)[0], port: Number(port), ssh: tunnelSettings(sshOn, ssh) };
+    const value = { ...profile, name: profile.name.trim() || (redis ? profile.host : profile.database || cassandraHost(profile.host)[0]), port: Number(port), ssh: tunnelSettings(sshOn, ssh) };
     const secret = typedSecret(id, password);
     const keySecret = sshOn && ssh.method === "key" ? typedSecret(id, passphrase) : null;
     const loginSecret = sshOn && ssh.method === "password" ? typedSecret(id, sshPassword) : null;
@@ -141,7 +142,7 @@ export function ConnectionForm({ id }: { id: string | null }) {
         <section className="panel" style={{ flex: 1 }}>
           <div className="bar"><b>{engine.name}</b></div>
           <form className="form-grid" onSubmit={(e) => { e.preventDefault(); void submit(true); }}>
-            {text("Connection name", profile.name, (v) => set("name", v), { placeholder: profile.database || contacts, autoFocus: true })}
+            {text("Connection name", profile.name, (v) => set("name", v), { placeholder: redis ? profile.host : profile.database || contacts, autoFocus: true })}
             {sqlServer
               ? text("Server", server, (v) => setServer(v, instance), { required: true })
               : cassandra
@@ -150,10 +151,12 @@ export function ConnectionForm({ id }: { id: string | null }) {
             {text("Port", port, setPort, { required: true, type: "number", min: 1, max: 65535 })}
             {sqlServer && text("Instance name", instance, (v) => setServer(server, v))}
             {cassandra && text("Local datacenter", datacenter, (v) => set("host", joinCassandraHost(contacts, v)))}
-            {cassandra
-              ? text("Keyspace", profile.database, (v) => set("database", v))
-              : text("Database", profile.database, (v) => set("database", v), { required: true })}
-            {text("User", profile.user, (v) => set("user", v), { required: !cassandra })}
+            {redis
+              ? text("Database number", profile.database, (v) => set("database", v), { required: true, type: "number", min: 0 })
+              : cassandra
+                ? text("Keyspace", profile.database, (v) => set("database", v))
+                : text("Database", profile.database, (v) => set("database", v), { required: true })}
+            {text(redis ? "User (optional)" : "User", profile.user, (v) => set("user", v), { required: !redis && !cassandra })}
             {text("Password", password, setPassword, { type: "password", placeholder: id ? t("Saved. Leave blank to keep it") : "" })}
             {instance && <div className="mu wide">{t("The server is asked for the port of a named instance, so Port is not used.")}</div>}
             {sqlServer && (
@@ -167,9 +170,20 @@ export function ConnectionForm({ id }: { id: string | null }) {
                 </div>
               </div>
             )}
+            {redis && (
+              <div className="field wide">
+                {t("Mode")}
+                <div style={{ display: "flex", gap: 6 }} role="group" aria-label={t("Mode")}>
+                  <button type="button" className="pill on" aria-pressed="true">{t("Standalone")}</button>
+                  {["Sentinel", "Cluster"].map((name) => (
+                    <button type="button" key={name} className="pill" aria-pressed="false" disabled title={t("Not supported yet.")}>{t(name)}</button>
+                  ))}
+                </div>
+              </div>
+            )}
             {sqlServer
               ? pills("Encryption", engine.sslModes, profile.ssl === "prefer" ? "require" : profile.ssl, (v) => set("ssl", v))
-              : pills(cassandra ? "TLS" : "SSL mode", engine.sslModes, profile.ssl, (v) => set("ssl", v))}
+              : pills(redis || cassandra ? "TLS" : "SSL mode", engine.sslModes, profile.ssl, (v) => set("ssl", v))}
             {sqlServer && (profile.ssl === "prefer" || profile.ssl === "require") && (
               <label className="check wide">
                 <input type="checkbox" checked={profile.ssl === "prefer"} onChange={(e) => set("ssl", e.target.checked ? "prefer" : "require")} />
@@ -179,7 +193,8 @@ export function ConnectionForm({ id }: { id: string | null }) {
             {sqlServer && profile.ssl === "prefer" && <div className="mu wide">{t("The server's certificate is not checked. Use it only with a server you reach safely.")}</div>}
             {sqlServer && profile.ssl === "off" && <div className="mu wide">{t("Optional encrypts the sign-in only, unless the server requires more, and does not check the certificate.")}</div>}
             {cassandra && profile.ssl === "require" && <div className="mu wide">{t("The certificate is checked against the system's trusted authorities. It must name the address of its node or a contact point.")}</div>}
-            {!sqlServer && !cassandra && profile.ssl === "require" && <div className="mu wide">{t("Require does not check the server certificate. Use {0} to check it.", t(engine.sslModes.find(([mode]) => mode === "verify-full")?.[1] ?? "Verify full"))}</div>}
+            {!sqlServer && !redis && !cassandra && profile.ssl === "require" && <div className="mu wide">{t("Require does not check the server certificate. Use {0} to check it.", t(engine.sslModes.find(([mode]) => mode === "verify-full")?.[1] ?? "Verify full"))}</div>}
+            {redis && profile.ssl === "require" && <div className="mu wide">{t("TLS checks the server certificate against the system's trusted authorities.")}</div>}
             {pills("Environment", environments, profile.environment, (v) => set("environment", v))}
             <label className="check wide">
               <input type="checkbox" checked={profile.readOnly} onChange={(e) => set("readOnly", e.target.checked)} />

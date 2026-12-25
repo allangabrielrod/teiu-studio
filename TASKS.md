@@ -92,7 +92,9 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [x] SQL Server: query planner and profiler (#27)
 - [ ] SQL Server: Windows and Microsoft Entra ID authentication (#27)
 - [ ] Oracle (check the state of the Rust drivers first)
-- [ ] MongoDB, Redis
+- [x] Redis: standalone connection, TLS, SSH tunnel, key tree, keys screen and safety (#30)
+- [ ] Redis: Sentinel and Cluster modes (#30)
+- [ ] MongoDB
 - [x] Cassandra: connection, tree, CQL editor with the table's keys, safety (#31)
 - [ ] Cassandra: try TLS against a real server, and the screens in the native window (#31)
 

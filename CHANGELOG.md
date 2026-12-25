@@ -11,6 +11,11 @@ All notable changes are listed here. The format follows
 - SQL Server: import of CSV, JSON and SQL files, in one transaction, with batches that may not
   be undone confirmed first; a query planner that measures queries and only estimates the plan
   of statements that write; and a profiler over the statistics of cached queries.
+- Redis connections to standalone servers, with TLS and SSH tunnel, a tree of databases, key
+  prefixes and ACL users, and a keys screen that searches with `SCAN` and shows, edits,
+  expires and deletes strings, hashes, lists, sets and sorted sets. Read-only and production
+  connections cannot write, and deleting is confirmed. Sentinel and Cluster are not supported
+  yet.
 - Cassandra connections with contact points, local datacenter, keyspace, TLS and SSH tunnel,
   a tree of keyspaces, tables, materialized views, user types, functions and roles, and a CQL
   editor with completion that shows the partition and clustering keys of the table queried.

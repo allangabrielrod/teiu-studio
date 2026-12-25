@@ -287,6 +287,41 @@ export interface SchemaDiagram {
   relations: DiagramRelation[];
 }
 
+export interface KeyInfo {
+  /** Valid UTF-8 as it is, a backslash written twice and other bytes as `\\xNN`. */
+  key: string;
+  kind: string;
+}
+
+export interface KeyPage {
+  keys: KeyInfo[];
+  /** Where to go on from; `null` when every key was looked at. */
+  cursor: string | null;
+}
+
+export type KeyValue =
+  | { type: "string"; value: string }
+  | { type: "hash"; fields: [string, string][] }
+  | { type: "list"; items: string[] }
+  | { type: "set"; members: string[] }
+  /** Members with their scores, the highest first. */
+  | { type: "zset"; members: [string, string][] }
+  | { type: "other" };
+
+export interface KeyDetails {
+  key: string;
+  kind: string;
+  /** Seconds left; `null` when the key does not expire. */
+  ttl: number | null;
+  value: KeyValue;
+  /** Only the start of the value was read. */
+  truncated: boolean;
+  /** Some of it is not text, and is shown escaped. */
+  binary: boolean;
+}
+
+export type SaveKeyOutcome = { status: "done" } | { status: "needsConfirmation"; removed: number };
+
 export type BackupContents = "full" | "schema" | "data";
 
 export interface Backup {
@@ -402,6 +437,14 @@ export const api = {
   profileSnapshot: (id: string) => invoke<StatsSnapshot>("profile_snapshot", { id }),
   cancelQuery: (id: string) => invoke<void>("cancel_query", { id }),
   setWritable: (id: string, writable: boolean) => invoke<void>("set_writable", { id, writable }),
+  scanKeys: (id: string, pattern: string, cursor: string | null) => invoke<KeyPage>("scan_keys", { id, pattern, cursor }),
+  readKey: (id: string, key: string) => invoke<KeyDetails>("read_key", { id, key }),
+  /** `null` removes the expiry. */
+  setKeyExpiry: (id: string, key: string, seconds: number | null) => invoke<void>("set_key_expiry", { id, key, seconds }),
+  /** Refused when the key no longer holds `old`. */
+  saveKey: (id: string, key: string, old: KeyValue, value: KeyValue, confirmed: boolean) =>
+    invoke<SaveKeyOutcome>("save_key", { id, key, old, new: value, confirmed }),
+  deleteKey: (id: string, key: string, confirmed: boolean) => invoke<void>("delete_key", { id, key, confirmed }),
   /** Newest first. */
   listHistory: () => invoke<HistoryEntry[]>("list_history"),
   clearHistory: () => invoke<void>("clear_history"),

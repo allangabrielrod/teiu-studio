@@ -11,6 +11,7 @@ use tokio::sync::{Mutex, oneshot, watch};
 
 use crate::backup_commands::BackupState;
 use crate::drivers;
+use crate::drivers::keys::{KeyDetails, KeyPage, KeyStore, KeyValue, SaveOutcome};
 use crate::drivers::mysql_import;
 use crate::drivers::sqlserver_import;
 use crate::drivers::{
@@ -646,6 +647,69 @@ pub async fn cancel_query(state: State<'_, AppState>, id: String) -> Result<()> 
 #[tauri::command]
 pub async fn set_writable(state: State<'_, AppState>, id: String, writable: bool) -> Result<()> {
     state.session(&id).await?.set_writable(writable).await
+}
+
+/// The session's key operations, which only a key-value engine has.
+fn keys_of(session: &dyn Session) -> Result<&dyn KeyStore> {
+    session.keys().ok_or_else(|| {
+        DbError::other("This is not available for {0} yet").arg(session.engine().name())
+    })
+}
+
+#[tauri::command]
+pub async fn scan_keys(
+    state: State<'_, AppState>,
+    id: String,
+    pattern: String,
+    cursor: Option<String>,
+) -> Result<KeyPage> {
+    let session = state.session(&id).await?;
+    keys_of(session.as_ref())?
+        .scan(&pattern, cursor.as_deref())
+        .await
+}
+
+#[tauri::command]
+pub async fn read_key(state: State<'_, AppState>, id: String, key: String) -> Result<KeyDetails> {
+    let session = state.session(&id).await?;
+    keys_of(session.as_ref())?.read(&key).await
+}
+
+#[tauri::command]
+pub async fn set_key_expiry(
+    state: State<'_, AppState>,
+    id: String,
+    key: String,
+    seconds: Option<u32>,
+) -> Result<()> {
+    let session = state.session(&id).await?;
+    keys_of(session.as_ref())?.set_expiry(&key, seconds).await
+}
+
+#[tauri::command]
+pub async fn save_key(
+    state: State<'_, AppState>,
+    id: String,
+    key: String,
+    old: KeyValue,
+    new: KeyValue,
+    confirmed: bool,
+) -> Result<SaveOutcome> {
+    let session = state.session(&id).await?;
+    keys_of(session.as_ref())?
+        .save(&key, &old, &new, confirmed)
+        .await
+}
+
+#[tauri::command]
+pub async fn delete_key(
+    state: State<'_, AppState>,
+    id: String,
+    key: String,
+    confirmed: bool,
+) -> Result<()> {
+    let session = state.session(&id).await?;
+    keys_of(session.as_ref())?.delete(&key, confirmed).await
 }
 
 #[derive(Serialize)]
