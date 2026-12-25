@@ -103,4 +103,17 @@ describe("home screen", () => {
     // Assert
     expect(host.textContent).toContain("Add your first database");
   });
+
+  it("opens the settings from the first run screen to choose a theme", async () => {
+    // Arrange
+    await render();
+    await act(async () => useApp.setState({ connections: [] }));
+    const button = [...host.querySelectorAll("button")].find((b) => b.textContent === "Choose a theme")!;
+
+    // Act
+    await act(async () => button.click());
+
+    // Assert
+    expect(useApp.getState().screen.name).toBe("settings");
+  });
 });
