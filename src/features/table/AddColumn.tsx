@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { engineOf } from "../../app/engines";
 import { useActive, useApp, useDatabaseName, useT } from "../../app/store";
 import { api, toDbError, type ColumnDefinition, type DbError } from "../../ipc";
-import { Statement } from "./ReviewPanel";
+import { Code } from "../code/Code";
 import { tableRef, type OpenTable } from "./store";
 import { errorDetail, errorMessage } from "../../app/errors";
 
@@ -95,7 +95,7 @@ export function AddColumn({ table, onClose, onAdded }: Props) {
             </button>
           </div>
           <div className="code">
-            <pre><Statement sql={review.sql} /></pre>
+            <pre><Code code={review.sql} engine={active?.engine} /></pre>
           </div>
         </>
       )}

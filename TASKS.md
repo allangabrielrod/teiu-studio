@@ -78,6 +78,8 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [ ] Try the object tabs in the native window
 - [x] No file open: close every tab, New query, Open file and recent files (#107)
 - [x] Open `.sql` files from the system and by drag and drop (#92)
+- [x] Highlight read-only SQL and JSON on every screen that shows code (#188)
+- [ ] Try the highlighting in the native window, in each theme (#188)
 - [ ] Try `.sql` files on the built installers: double-click and Open with on each system, the
   drop overlay in the native window, and the second launch on Windows and Linux (#92)
 
@@ -101,6 +103,9 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [x] SQL Server: backup and restore (#150)
 - [x] SQL Server: query planner and profiler (#27)
 - [x] SQL Server: catalog reads chosen as deadlock victim are sent again (#172)
+- [x] SQL Server: Security folder and Agent job names in the tree (#186)
+- [ ] SQL Server: try the jobs list against a server with an Agent, and the folder in the native
+  window (#186)
 - [ ] SQL Server: Windows and Microsoft Entra ID authentication (#27)
 - [x] Oracle: connection, object browser, editor, history, CSV and JSON export, safety (#28)
 - [x] Oracle: table editor, table structure, ER diagram, SQL inserts and formatter (#151)

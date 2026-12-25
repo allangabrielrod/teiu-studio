@@ -14,6 +14,17 @@ const columns = (pairs: [string, string][]) => {
   return pairs.map(([name, value]) => `${name.padEnd(width)}   ${value}`).join("\n");
 };
 
+/** Whether it is a string holding a JSON object or array. */
+export function isJson(value: KeyValue): boolean {
+  if (value.type !== "string" || !/^\s*[[{]/.test(value.value)) return false;
+  try {
+    JSON.parse(value.value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** A value as the keys screen writes it. */
 export function valueText(value: KeyValue): string {
   switch (value.type) {

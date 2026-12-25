@@ -1,23 +1,23 @@
 import { acceptCompletion, autocompletion, closeBrackets, completionKeymap, type Completion } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
-import { Cassandra, MSSQL, MySQL, PLSQL, PostgreSQL, sql, type SQLNamespace } from "@codemirror/lang-sql";
+import { sql, type SQLNamespace } from "@codemirror/lang-sql";
 import { bracketMatching, HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { Compartment, EditorState, Prec } from "@codemirror/state";
 import { drawSelection, EditorView, highlightSpecialChars, keymap, lineNumbers } from "@codemirror/view";
-import { tags } from "@lezer/highlight";
 import { useEffect, useRef } from "react";
 import { useActive, useApp, useDatabaseName } from "../../app/store";
 import { engineOf, worksWith } from "../../app/engines";
 import { translate, type Language } from "../../i18n";
 import type { TableColumns, Engine } from "../../ipc";
 import { usePreferences, type Preferences } from "../settings/preferences";
+import { commentTags, keywordTags, sqlDialect, stringTags } from "../code/grammar";
 import { formatEditor, formatKey } from "./format";
 import { editorSettings } from "./settings";
 
 export const highlight = HighlightStyle.define([
-  { tag: tags.keyword, color: "var(--accent)", fontWeight: "500" },
-  { tag: [tags.string, tags.special(tags.string)], color: "var(--string)" },
-  { tag: tags.comment, color: "var(--muted)" },
+  { tag: keywordTags, color: "var(--accent)", fontWeight: "500" },
+  { tag: stringTags, color: "var(--string)" },
+  { tag: commentTags, color: "var(--muted)" },
 ]);
 
 const language = new Compartment();
@@ -62,7 +62,7 @@ export function sqlSupport(tables: TableColumns[], locale: Language = "en-US", e
     return namespace(name, "Schema", Object.fromEntries(relations));
   }));
   return sql({
-    dialect: engine === "mysql" ? MySQL : engine === "sqlserver" ? MSSQL : engine === "oracle" ? PLSQL : engine === "cassandra" ? Cassandra : PostgreSQL,
+    dialect: sqlDialect(engine),
     schema,
     defaultSchema: defaultSchema || undefined,
     upperCaseKeywords: true,
