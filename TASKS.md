@@ -92,6 +92,7 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [x] SQL Server: import of CSV, JSON and SQL files (#27)
 - [x] SQL Server: backup and restore (#150)
 - [x] SQL Server: query planner and profiler (#27)
+- [x] SQL Server: catalog reads chosen as deadlock victim are sent again (#172)
 - [ ] SQL Server: Windows and Microsoft Entra ID authentication (#27)
 - [x] Oracle: connection, object browser, editor, history, CSV and JSON export, safety (#28)
 - [x] Oracle: table editor, table structure, ER diagram, SQL inserts and formatter (#151)

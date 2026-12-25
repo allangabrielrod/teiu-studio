@@ -411,6 +411,10 @@ The tree shows the server's databases (system ones only when connected to) and l
 database has its schemas and users; a schema has tables, views, stored procedures, functions,
 sequences, synonyms and types; a table has columns, constraints, indexes and triggers.
 
+DDL running at the same time can deadlock a read of the catalog (error 1205). The app sends such
+a read again, up to three times in all, before reporting it. What the user typed, and anything
+inside a transaction, is never sent again.
+
 The editor uses T-SQL highlighting and suggests the columns of the connection's database, with
 `dbo` as the default schema. A script runs one batch at a time, split at lines with `GO`
 (`GO 5` repeats the batch); `GO` inside a string or comment does not split. Every result set
