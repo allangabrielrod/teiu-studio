@@ -21,6 +21,8 @@ use super::mysql_import;
 use super::mysql_plan;
 use super::mysql_structure;
 use super::postgres::{MAX_CELL_CHARS, ROWS_PER_EVENT, clip};
+use super::roles::RoleStore;
+use super::roles_admin;
 use super::{
     Change, ColumnDefinition, ColumnType, DbError, Engine, ErrorKind, EventSink, Node, NodeRef,
     Profile, QueryEvent, ReadItem, Result, RowSink, SchemaDiagram, ScriptSink, Session, SslMode,
@@ -171,8 +173,8 @@ fn ssl_options(profile: &Profile) -> Option<SslOpts> {
 }
 
 /// A connection, with the local port that carries it through the tunnel.
-struct Link {
-    conn: Conn,
+pub(super) struct Link {
+    pub(super) conn: Conn,
     _forward: Option<Forward>,
 }
 
@@ -565,6 +567,8 @@ pub struct MySqlSession {
     catalog: Mutex<Option<Link>>,
     /// The columns of the tables opened in the table editor.
     shapes: mysql_edit::Shapes,
+    /// The last review of the users screen.
+    pub(super) role_plan: roles_admin::Kept,
     /// Read on connect. `None` if the server's answer held no version.
     release: Option<Release>,
 }
@@ -663,7 +667,13 @@ impl MySqlSession {
             planning: Default::default(),
             catalog: Default::default(),
             shapes: Default::default(),
+            role_plan: Default::default(),
         })
+    }
+
+    /// A connection of its own for the users screen.
+    pub(super) async fn open_admin(&self) -> Result<Link> {
+        self.server.open(&self.server.profile.database).await
     }
 
     /// Runs a query of the app's own, on a connection that cannot write.
@@ -790,6 +800,10 @@ pub(super) fn release_of(text: &str) -> Option<Release> {
 impl Session for MySqlSession {
     fn engine(&self) -> Engine {
         Engine::Mysql
+    }
+
+    fn roles(&self) -> Option<&dyn RoleStore> {
+        Some(self)
     }
 
     async fn children(&self, at: &NodeRef) -> Result<Vec<Node>> {

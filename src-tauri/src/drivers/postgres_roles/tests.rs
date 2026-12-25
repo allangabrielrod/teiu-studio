@@ -22,6 +22,10 @@ fn role(name: &str, login: bool) -> RoleRow {
             password_editable: true,
             grantable: true,
             version: String::new(),
+            group: !login,
+            server: false,
+            connect: false,
+            mapped: None,
         },
         expires: String::new(),
     }

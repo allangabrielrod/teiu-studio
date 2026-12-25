@@ -1,17 +1,10 @@
 /** The users and groups as they would be once the pending edits are applied. */
 import type { Membership, Privilege, Privileges, Role, RoleEdit, Roles } from "../../ipc";
+import { isGroup, label, type Dialect, type Flag } from "./dialect";
 
 export const PRIVILEGES: Privilege[] = ["SELECT", "INSERT", "UPDATE", "DELETE"];
 
-export const flags = [
-  ["login", "Can log in", "Without this, the role works as a group", "LOGIN"],
-  ["superuser", "Superuser", "Skips every permission check", "SUPERUSER"],
-  ["createdb", "Create databases", "Can create new databases", "CREATEDB"],
-  ["createrole", "Create users", "Can create and change other roles", "CREATEROLE"],
-  ["replication", "Replication", "Can stream changes to a replica", "REPLICATION"],
-] as const;
-
-export type Flag = (typeof flags)[number][0];
+const FLAGS: Flag[] = ["login", "superuser", "createdb", "createrole", "replication", "connect"];
 
 /** What was changed in one role. A field that is absent is as on the server. */
 export interface Draft extends Partial<Record<Flag, boolean>> {
@@ -20,6 +13,10 @@ export interface Draft extends Partial<Record<Flag, boolean>> {
   connectionLimit?: string;
   validUntil?: string;
   password?: string;
+  /** Of a new role. */
+  group?: boolean;
+  server?: boolean;
+  loginName?: string;
   /** Whether it belongs to each group that was touched. */
   groups: Record<string, boolean>;
   /** Whether it holds each privilege that was touched, by `privilegeKey`. */
@@ -40,15 +37,20 @@ const newRole = (name: string): Role => ({
   name, login: false, superuser: false, createdb: false, createrole: false, replication: false,
   connectionLimit: -1, validUntil: null, system: false, current: false, inherit: true,
   editable: true, passwordEditable: true, grantable: true, version: "",
+  group: false, server: false, connect: false, mapped: null,
+});
+
+const fresh = (name: string, draft: Draft): Role => ({
+  ...newRole(name), group: !!draft.group, server: !!draft.server, mapped: draft.loginName ?? null,
 });
 
 /** A role with its pending attributes. */
 export function role(data: Roles, drafts: Drafts, name: string): Role | undefined {
   const draft = drafts[name];
-  const base = data.roles.find((r) => r.name === name) ?? (draft?.create ? newRole(name) : undefined);
+  const base = data.roles.find((r) => r.name === name) ?? (draft?.create ? fresh(name, draft) : undefined);
   if (!base || !draft) return base;
   const changed = { ...base };
-  for (const [flag] of flags) changed[flag] = draft[flag] ?? base[flag];
+  for (const flag of FLAGS) changed[flag] = draft[flag] ?? base[flag];
   if (draft.connectionLimit !== undefined) changed.connectionLimit = limit(draft.connectionLimit);
   if (draft.validUntil !== undefined) changed.validUntil = draft.validUntil || null;
   return changed;
@@ -115,27 +117,48 @@ export function holds(privileges: Privileges, drafts: Drafts, name: string, tabl
   );
 }
 
-/** Who `name` gets a privilege from, other than itself: a group, `PUBLIC` or nobody. */
-export function inheritedFrom(data: Roles, drafts: Drafts, privileges: Privileges, name: string, table: string, privilege: Privilege): string | null {
+/** Whether the server refuses `name` a privilege, whatever grants it. */
+export function denied(data: Roles, drafts: Drafts, privileges: Privileges, name: string, table: string, privilege: Privilege) {
+  const through = [name, ...ancestors(memberships(data, drafts), name)];
+  return privileges.denied.some(
+    (d) => (d.role === null || through.includes(d.role)) && d.table === table && d.privilege === privilege,
+  );
+}
+
+/** Who `name` gets a privilege from, other than a grant of its own on the table: a group,
+ * a wider grant or everyone, or else nobody. */
+export function inheritedFrom(data: Roles, drafts: Drafts, privileges: Privileges, name: string, table: string, privilege: Privilege, everyone = "PUBLIC"): string | null {
   const groups = ancestors(memberships(data, drafts), name, (m) => m.inherits);
-  const group = groups.find((g) => predefined[g]?.includes(privilege) || holds(privileges, drafts, g, table, privilege));
-  if (group) return group;
-  return privileges.grants.some((g) => g.role === null && g.table === table && g.privilege === privilege) ? "PUBLIC" : null;
+  const wider = (role: string | null) =>
+    privileges.implied.find(
+      (i) => i.role === role && i.privilege === privilege && (i.table === null || i.table === table),
+    );
+  const group = groups.find((g) => predefined[g]?.includes(privilege) || holds(privileges, drafts, g, table, privilege) || wider(g));
+  if (group) return label(group);
+  const own = wider(name);
+  if (own) return own.from;
+  const all = wider(null) || privileges.grants.some((g) => g.role === null && g.table === table && g.privilege === privilege);
+  return all ? everyone : null;
 }
 
 /** The draft without what is the same as on the server; `null` if nothing is left. */
-export function prune(data: Roles, schemas: Schemas, name: string, draft: Draft): Draft | null {
-  const base = data.roles.find((r) => r.name === name) ?? newRole(name);
+export function prune(dialect: Dialect, data: Roles, schemas: Schemas, name: string, draft: Draft): Draft | null {
+  const base = data.roles.find((r) => r.name === name) ?? fresh(name, draft);
   const next: Draft = { groups: {}, privileges: {} };
-  if (draft.create) next.create = true;
-  for (const [flag] of flags) {
+  if (draft.create) {
+    next.create = true;
+    if (draft.group !== undefined) next.group = draft.group;
+    if (draft.server !== undefined) next.server = draft.server;
+    if (draft.loginName !== undefined) next.loginName = draft.loginName;
+  }
+  for (const flag of FLAGS) {
     if (draft[flag] !== undefined && (draft.create || draft[flag] !== base[flag])) next[flag] = draft[flag];
   }
   if (draft.connectionLimit !== undefined && (draft.connectionLimit === "" || limit(draft.connectionLimit) !== base.connectionLimit)) {
     next.connectionLimit = draft.connectionLimit;
   }
   if (draft.validUntil !== undefined && draft.validUntil !== (base.validUntil ?? "")) next.validUntil = draft.validUntil;
-  if (draft.password && (draft.login ?? base.login)) next.password = draft.password;
+  if (draft.password && dialect.password({ ...base, login: draft.login ?? base.login })) next.password = draft.password;
   for (const [group, on] of Object.entries(draft.groups)) {
     if (on !== data.memberships.some((m) => m.group === group && m.member === name)) next.groups[group] = on;
   }
@@ -149,13 +172,18 @@ export function prune(data: Roles, schemas: Schemas, name: string, draft: Draft)
 }
 
 /** Forgets what no longer applies after the server's roles were read again. */
-export function rebase(data: Roles, schemas: Schemas, drafts: Drafts): Drafts {
+export function rebase(dialect: Dialect, data: Roles, schemas: Schemas, drafts: Drafts): Drafts {
   const exists = (name: string) => data.roles.some((r) => r.name === name) || !!drafts[name]?.create;
   const next: Drafts = {};
-  for (const [name, draft] of Object.entries(drafts)) {
+  for (let [name, draft] of Object.entries(drafts)) {
     if (!exists(name)) continue;
+    // Created meanwhile, or by an apply that stopped half way: only what else it lacks is left.
+    if (draft.create && data.roles.some((r) => r.name === name)) {
+      const { create: _, group: _g, server: _s, loginName: _l, password: _p, ...rest } = draft;
+      draft = rest;
+    }
     const groups = Object.fromEntries(Object.entries(draft.groups).filter(([group]) => exists(group)));
-    const pruned = prune(data, schemas, name, { ...draft, groups });
+    const pruned = prune(dialect, data, schemas, name, { ...draft, groups });
     if (pruned) next[name] = pruned;
   }
   return next;
@@ -202,32 +230,34 @@ export interface RoleDiff {
   name: string;
   created: boolean;
   group: boolean;
+  server: boolean;
   lines: DiffLine[];
 }
 
 const MASK = "••••••••";
 
 /** A role as lines of text, the same ones before and after. The password is never in them. */
-function describe(found: Role, groups: string[], password: boolean) {
+function describe(dialect: Dialect, found: Role, groups: string[], password: boolean) {
   return [
-    ...flags.map(([flag, , , sql]) => `${sql}: ${found[flag]}`),
-    `CONNECTION LIMIT: ${found.connectionLimit}`,
-    `VALID UNTIL: ${found.validUntil ?? "never"}`,
-    `PASSWORD: ${password ? `${MASK} (new)` : MASK}`,
-    `MEMBER OF: ${groups.join(", ") || "-"}`,
+    ...dialect.flags(found).map(([flag, , , sql]) => `${sql}: ${found[flag]}`),
+    ...(dialect.connectionLimit(found) ? [`CONNECTION LIMIT: ${found.connectionLimit}`] : []),
+    ...(dialect.validUntil ? [`VALID UNTIL: ${found.validUntil ?? "never"}`] : []),
+    ...(dialect.password(found) ? [`PASSWORD: ${password ? `${MASK} (new)` : MASK}`] : []),
+    ...(found.mapped ? [`LOGIN: ${label(found.mapped)}`] : []),
+    `MEMBER OF: ${groups.map(label).join(", ") || "-"}`,
   ];
 }
 
 /** What each edited role loses and gains, new roles and groups first. */
-export function diff(data: Roles, schemas: Schemas, drafts: Drafts): RoleDiff[] {
+export function diff(dialect: Dialect, data: Roles, schemas: Schemas, drafts: Drafts): RoleDiff[] {
   const after = memberships(data, drafts);
   return Object.entries(drafts)
     .map(([name, draft]) => {
       const now = role(data, drafts, name)!;
       const was = data.roles.find((r) => r.name === name);
-      const old = was ? describe(was, groupsOf(data.memberships, name), false) : [];
+      const old = was ? describe(dialect, was, groupsOf(data.memberships, name), false) : [];
       const lines: DiffLine[] = [];
-      describe(now, groupsOf(after, name), !!draft.password).forEach((text, i) => {
+      describe(dialect, now, groupsOf(after, name), !!draft.password).forEach((text, i) => {
         if (old[i] === text) return;
         if (old[i] !== undefined) lines.push({ sign: "−", text: old[i] });
         lines.push({ sign: "+", text });
@@ -237,23 +267,29 @@ export function diff(data: Roles, schemas: Schemas, drafts: Drafts): RoleDiff[] 
         const [schema, table] = fromKey(key);
         tables.set(`${schema}.${table}`, [schema, table]);
       }
-      for (const [label, [schema, table]] of [...tables].sort(([a], [b]) => a.localeCompare(b))) {
+      for (const [title, [schema, table]] of [...tables].sort(([a], [b]) => a.localeCompare(b))) {
         const list = (with_: Drafts) =>
           PRIVILEGES.filter((p) => holds(schemas[schema], with_, name, table, p)).join(", ") || "-";
-        if (was) lines.push({ sign: "−", text: `${label}: ${list({})}` });
-        lines.push({ sign: "+", text: `${label}: ${list(drafts)}` });
+        if (was) lines.push({ sign: "−", text: `${title}: ${list({})}` });
+        lines.push({ sign: "+", text: `${title}: ${list(drafts)}` });
       }
-      return { name, created: !was, group: !now.login, lines };
+      return { name, created: !was, group: isGroup(dialect, now), server: now.server, lines };
     })
     .sort((a, b) => Number(b.created) - Number(a.created) || Number(b.group) - Number(a.group) || a.name.localeCompare(b.name));
 }
 
-/** Why a new name cannot be used, as an English key for `t()`. */
-export function nameError(data: Roles, drafts: Drafts, name: string): string | null {
-  if (!/^[a-z_][a-z0-9_]*$/.test(name) || name.length > 63 || name.startsWith("pg_") || name === "public" || name === "none") {
-    return "Use lowercase letters, numbers and _, starting with a letter.";
+/** Why a new name cannot be used, as an English key for `t()`. `key` is how the role
+ * would be kept: with its host, or as one of the server. */
+export function nameError(dialect: Dialect, data: Roles, drafts: Drafts, name: string, key = name): string | null {
+  const shape = dialect.uppercase ? /^[A-Z_][A-Z0-9_]*$/ : /^[a-z_][a-z0-9_]*$/;
+  const most = dialect.engine === "postgres" ? 63 : dialect.hosts ? 32 : 128;
+  const reserved = ["public", "none"].includes(name.toLowerCase()) || (dialect.engine === "postgres" && name.startsWith("pg_"));
+  if (!shape.test(name) || name.length > most || reserved) {
+    return dialect.uppercase
+      ? "Use uppercase letters, numbers and _, starting with a letter."
+      : "Use lowercase letters, numbers and _, starting with a letter.";
   }
-  return role(data, drafts, name) ? "A user or group with this name already exists." : null;
+  return role(data, drafts, key) ? "A user or group with this name already exists." : null;
 }
 
 /** Without characters that are easy to confuse. */

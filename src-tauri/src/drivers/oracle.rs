@@ -24,6 +24,8 @@ use super::oracle_edit::{self, Shapes};
 use super::oracle_relay::{Interrupter, Relay};
 use super::oracle_value::{text, type_of};
 use super::postgres::{ROWS_PER_EVENT, clip};
+use super::roles::RoleStore;
+use super::roles_admin;
 use super::{
     Change, ColumnDefinition, ColumnType, ConnectBy, DbError, Engine, ErrorKind, EventSink, Node,
     NodeRef, OracleOptions, OracleRole, Profile, QueryEvent, ReadItem, Result, RowSink,
@@ -931,6 +933,8 @@ pub struct OracleSession {
     catalog: Mutex<Option<Link>>,
     /// The tables the editor loaded.
     shapes: Shapes,
+    /// The last review of the users screen.
+    pub(super) role_plan: roles_admin::Kept,
     /// Cancels the running planner; `false` beside it if nothing can interrupt it.
     planning: StdMutex<Option<(watch::Sender<bool>, bool)>>,
 }
@@ -966,6 +970,7 @@ impl OracleSession {
             timeout: Default::default(),
             catalog: Default::default(),
             shapes: Default::default(),
+            role_plan: Default::default(),
             planning: Default::default(),
         })
     }
@@ -990,6 +995,11 @@ impl OracleSession {
                 "This connection is read-only",
             ))
         }
+    }
+
+    /// A connection of its own for the users screen.
+    pub(super) async fn open_admin(&self) -> Result<Link> {
+        self.server.open(false).await
     }
 
     /// A read-only connection of its own to export a table with, in one
@@ -1109,6 +1119,10 @@ impl OracleSession {
 impl Session for OracleSession {
     fn engine(&self) -> Engine {
         Engine::Oracle
+    }
+
+    fn roles(&self) -> Option<&dyn RoleStore> {
+        Some(self)
     }
 
     async fn children(&self, at: &NodeRef) -> Result<Vec<Node>> {

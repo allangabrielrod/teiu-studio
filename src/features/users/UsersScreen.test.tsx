@@ -25,14 +25,15 @@ const profile: Profile = { id: "p", name: "shop", engine: "postgres", host: "loc
 const role = (name: string, more: Partial<Role> = {}): Role => ({
   name, login: true, superuser: false, createdb: false, createrole: false, replication: false,
   connectionLimit: -1, validUntil: null, system: false, current: false, inherit: true,
-  editable: true, passwordEditable: true, grantable: true, version: "v", ...more,
+  editable: true, passwordEditable: true, grantable: true, version: "v", group: more.login === false, server: false, connect: false, mapped: null, ...more,
 });
 const data: Roles = {
   canCreate: true,
+  logins: false,
   roles: [role("admin", { current: true, superuser: true }), role("app"), role("readers", { login: false })],
   memberships: [],
 };
-const review: Review = { token: "t1", statements: ['ALTER ROLE "app" CREATEDB;'], elsewhere: [] };
+const review: Review = { token: "t1", statements: ['ALTER ROLE "app" CREATEDB;'], elsewhere: [], owns: 0, atomic: true };
 
 let host: HTMLElement;
 let root: Root;
@@ -59,7 +60,7 @@ beforeEach(() => {
   useUsers.setState({ targets: {} });
   api.listRoles.mockResolvedValue(data);
   api.previewRoleChanges.mockResolvedValue(review);
-  api.previewRoleDrop.mockResolvedValue({ token: "d1", statements: ['DROP ROLE "app";'], elsewhere: [] });
+  api.previewRoleDrop.mockResolvedValue({ token: "d1", statements: ['DROP ROLE "app";'], elsewhere: [], owns: 0, atomic: true });
   api.applyRoleChanges.mockResolvedValue(undefined);
   api.listHistory.mockResolvedValue([]);
   api.completion.mockResolvedValue([]);

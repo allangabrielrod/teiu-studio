@@ -86,12 +86,22 @@ reading the structure uses the catalog client.
 ## Users and permissions
 
 `Session::roles` gives the `RoleStore` of an engine that manages them (`drivers/roles.rs`);
-`role_commands.rs` is what the screen calls, and `drivers/postgres_roles.rs` implements it.
+`role_commands.rs` is what the screen calls. `drivers/postgres_roles.rs` implements it for
+PostgreSQL. `drivers/roles_admin.rs` implements it for the others: it keeps the review, plans
+the statements, protects the connection's own account, checks versions and runs, while
+`mysql_roles.rs`, `sqlserver_roles.rs` and `oracle_roles.rs` read their accounts and write
+their statements. What differs on screen is in `features/users/dialect.ts`.
 The interface sends edits, never SQL. `preview` writes the statements, keeps them in the
 session and returns them with passwords masked and a token; `apply` takes the token. It runs
 on a session of its own, in one transaction: it first compares the versions of the roles and
 tables with the ones loaded, then runs the statements, then reads the server again, because
 `GRANT` and `REVOKE` only warn when they cannot do what they say.
+
+SQL Server runs in one transaction too, and there the catalog is not read again after a
+deadlock, which would have ended it. MySQL and Oracle commit each statement: a failure says how
+many ran, the same review cannot run again, and the screen reads the server again. Their
+statements carry the password itself, so a statement keeps a masked copy for everything shown
+or recorded, and only the server's error code survives a failure of one.
 
 ## Documents
 

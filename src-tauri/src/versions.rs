@@ -59,13 +59,16 @@ pub enum Feature {
     Backup,
     Profiler,
     VectorColumn,
+    /// The users and permissions screen.
+    Users,
     /// A session the server itself keeps read-only. Without it reads still run, in
     /// read-only transactions.
     ReadOnlySession,
 }
 
 /// What needs a newer server than the oldest one the app talks to.
-const NEEDS: [(Engine, Feature, Version); 4] = [
+const NEEDS: [(Engine, Feature, Version); 5] = [
+    (Engine::Mysql, Feature::Users, Version(8, 0, 0)),
     (Engine::Mysql, Feature::Structure, Version(8, 0, 13)),
     (Engine::Mysql, Feature::Plan, Version(8, 3, 0)),
     (Engine::Mysql, Feature::VectorColumn, Version(9, 0, 0)),
@@ -73,7 +76,8 @@ const NEEDS: [(Engine, Feature, Version); 4] = [
 ];
 
 /// What MariaDB lacks, whatever its version.
-const NOT_IN_MARIADB: [Feature; 4] = [
+const NOT_IN_MARIADB: [Feature; 5] = [
+    Feature::Users,
     Feature::Structure,
     Feature::Plan,
     Feature::Backup,

@@ -557,7 +557,7 @@ export interface RecentFile {
 }
 
 /** A part of the app that needs a newer server than the oldest one it talks to. */
-export type ServerFeature = "plan" | "structure" | "backup" | "profiler" | "vectorColumn" | "readOnlySession";
+export type ServerFeature = "plan" | "structure" | "backup" | "profiler" | "vectorColumn" | "users" | "readOnlySession";
 
 /** The server a session is on, read when it connected. */
 export interface ServerInfo {
@@ -595,6 +595,14 @@ export interface Role {
   /** Its members can be changed. */
   grantable: boolean;
   version: string;
+  /** Holds privileges for others. In PostgreSQL, a role that cannot log in does instead. */
+  group: boolean;
+  /** Belongs to the whole server (SQL Server logins and server roles). */
+  server: boolean;
+  /** May open a session (Oracle). */
+  connect: boolean;
+  /** The login a database user signs in with (SQL Server). */
+  mapped: string | null;
 }
 
 export interface Membership {
@@ -608,6 +616,8 @@ export interface Roles {
   roles: Role[];
   memberships: Membership[];
   canCreate: boolean;
+  /** The server has logins apart from the database's users. */
+  logins: boolean;
 }
 
 export type Privilege = "SELECT" | "INSERT" | "UPDATE" | "DELETE";
@@ -619,6 +629,10 @@ export interface Privileges {
   tables: { name: string; grantable: Privilege[] }[];
   /** Held directly; a `null` role is everyone (`PUBLIC`). */
   grants: { role: string | null; table: string; privilege: Privilege }[];
+  /** Held through a wider grant; a `null` table is every one of the schema. */
+  implied: { role: string | null; privilege: Privilege; table: string | null; from: string }[];
+  /** Refused outright (SQL Server's `DENY`). */
+  denied: { role: string | null; table: string; privilege: Privilege }[];
 }
 
 export interface PrivilegeEdit {
@@ -644,6 +658,12 @@ export interface RoleEdit {
   addGroups: string[];
   removeGroups: string[];
   privileges: PrivilegeEdit[];
+  /** Of a new role: a group, and one of the whole server. */
+  group?: boolean;
+  server?: boolean;
+  connect?: boolean;
+  /** Of a new database user: the login it signs in with. */
+  loginName?: string;
 }
 
 export interface ChangeRequest {
@@ -660,6 +680,10 @@ export interface Review {
   statements: string[];
   /** Other databases where a role to delete still owns something. */
   elsewhere: string[];
+  /** Objects a user to delete owns, which deleting it would take along. */
+  owns: number;
+  /** The statements run in one transaction: all of them or none. */
+  atomic: boolean;
 }
 
 export const api = {

@@ -559,6 +559,11 @@ pub(crate) struct Sent {
 }
 
 impl Sent {
+    /// Keeps when it started, for a script that did not run to its end.
+    pub(crate) fn only(&mut self, sql: &str) {
+        self.sql = sql.to_owned();
+    }
+
     pub(crate) fn now(sql: &str) -> Self {
         Self {
             sql: sql.to_owned(),

@@ -15,6 +15,10 @@ All notable changes are listed here. The format follows
   change and delete users and groups, their memberships and table privileges. Changes are
   reviewed as a diff and SQL and applied in one transaction; passwords are sent as
   SCRAM-SHA-256 verifiers and never stored (#137, #138, #139, #140).
+- MySQL, SQL Server and Oracle: **Users and permissions**, with their accounts, logins and
+  roles and table privileges. MySQL and Oracle commit each statement, so the review says the
+  changes are not all-or-nothing, and a failure says what stayed applied. These servers take a
+  new password in the statement; it is masked everywhere in the app (#141).
 - PostgreSQL: an **SQL dump** tab in Backup and restore writes tables to a `.sql` script, with a
   preview and options for data format, `DROP`, `CREATE DATABASE`, owners and gzip. **Export
   SQL** of a table opens it (#105).

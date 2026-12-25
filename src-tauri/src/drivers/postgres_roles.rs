@@ -609,6 +609,10 @@ async fn snapshot(client: &Client) -> Result<Snapshot> {
                     password_editable: (may_alter || name == current_user) && !system,
                     grantable: may_grant,
                     version: String::new(),
+                    group: !row.get::<_, bool>(1),
+                    server: false,
+                    connect: false,
+                    mapped: None,
                     name,
                 },
                 expires: row.get(8),
@@ -855,6 +859,8 @@ fn review(plan: &Plan) -> Review {
         token: Some(plan.token.clone()),
         statements: plan.statements.iter().map(|s| s.masked.clone()).collect(),
         elsewhere: Vec::new(),
+        owns: 0,
+        atomic: true,
     }
 }
 
@@ -866,6 +872,7 @@ impl RoleStore for PgSession {
         Ok(Roles {
             can_create: me.is_some_and(|r| r.superuser || r.createrole),
             memberships: found.memberships(),
+            logins: false,
             roles: found.roles.into_iter().map(|r| r.role).collect(),
         })
     }
@@ -886,6 +893,8 @@ impl RoleStore for PgSession {
             schemas,
             tables: found.tables,
             grants: found.grants,
+            implied: Vec::new(),
+            denied: Vec::new(),
         })
     }
 

@@ -1,4 +1,4 @@
-//! Users, groups and table privileges, for engines that manage them. The interface
+//! Users, groups or roles, and table privileges, for engines that manage them. The interface
 //! sends what it wants changed; the engine writes the statements, keeps them, and
 //! runs exactly those when the review is accepted.
 
@@ -57,6 +57,15 @@ pub struct Role {
     pub grantable: bool,
     /// Changes when its attributes or memberships do.
     pub version: String,
+    /// A role that holds privileges for others. PostgreSQL has none of its own:
+    /// there, a role that cannot log in is a group.
+    pub group: bool,
+    /// Belongs to the whole server (SQL Server logins and server roles).
+    pub server: bool,
+    /// May open a session (Oracle's `CREATE SESSION`).
+    pub connect: bool,
+    /// The login a database user signs in with (SQL Server).
+    pub mapped: Option<String>,
 }
 
 /// `member` belongs to `group`.
@@ -77,6 +86,8 @@ pub struct Roles {
     pub roles: Vec<Role>,
     pub memberships: Vec<Membership>,
     pub can_create: bool,
+    /// The server has logins apart from the database's users (SQL Server).
+    pub logins: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -124,6 +135,22 @@ pub struct Privileges {
     pub schemas: Vec<String>,
     pub tables: Vec<PrivilegeTable>,
     pub grants: Vec<Grant>,
+    /// Held through a wider grant, or one that says more.
+    pub implied: Vec<Implied>,
+    /// Refused outright, whatever else grants it (SQL Server's `DENY`).
+    pub denied: Vec<Grant>,
+}
+
+/// A privilege a role has on tables without the same grant on them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Implied {
+    /// `None` for everyone.
+    pub role: Option<String>,
+    pub privilege: Privilege,
+    /// `None` for every table of the schema.
+    pub table: Option<String>,
+    /// The grant it comes from, as the server writes it.
+    pub from: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -153,6 +180,13 @@ pub struct RoleEdit {
     pub add_groups: Vec<String>,
     pub remove_groups: Vec<String>,
     pub privileges: Vec<PrivilegeEdit>,
+    /// Of a new role: it is a group, not an account.
+    pub group: bool,
+    /// Of a new role: it belongs to the whole server.
+    pub server: bool,
+    pub connect: Option<bool>,
+    /// Of a new database user: the login it signs in with.
+    pub login_name: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -174,6 +208,10 @@ pub struct Review {
     pub statements: Vec<String>,
     /// Other databases where a role to delete still owns something.
     pub elsewhere: Vec<String>,
+    /// Objects a user to delete owns, which deleting it would take along (Oracle).
+    pub owns: u32,
+    /// The statements run in one transaction: all of them or none.
+    pub atomic: bool,
 }
 
 #[async_trait]
@@ -184,7 +222,7 @@ pub trait RoleStore: Send + Sync {
     async fn preview(&self, request: ChangeRequest) -> Result<Review>;
     /// The same for deleting a role, giving what it owns to `heir`.
     async fn preview_drop(&self, name: &str, heir: &str) -> Result<Review>;
-    /// Runs the statements of a review in one transaction. Deleting a role also
-    /// takes its name, as the user typed it.
+    /// Runs the statements of a review, in one transaction where the engine can
+    /// undo them. Deleting a role also takes its name, as the user typed it.
     async fn apply(&self, token: &str, typed: Option<&str>, sent: ScriptSink<'_>) -> Result<()>;
 }
