@@ -92,6 +92,11 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [ ] Try the highlighting in the native window, in each theme (#188)
 - [ ] Try `.sql` files on the built installers: double-click and Open with on each system, the
   drop overlay in the native window, and the second launch on Windows and Linux (#92)
+- [x] macOS disk image window (#101)
+- [ ] Look at the disk image window in Finder, in light and dark mode, and at the one built by
+  a release rehearsal (#101)
+- [x] Linux first run system integration screen and its Settings section (#102)
+- [ ] Try the system integration on Linux, with the AppImage, `.deb` and `.rpm` (#102)
 
 ## Phase 3 — More engines
 

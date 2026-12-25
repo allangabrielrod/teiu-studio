@@ -17,7 +17,13 @@
   },
   "bundle": {
     "macOS": {
-      "signingIdentity": "-"
+      "signingIdentity": "-",
+      "dmg": {
+        "background": "dmg/background.tiff",
+        "windowSize": { "width": 660, "height": 420 },
+        "appPosition": { "x": 165, "y": 210 },
+        "applicationFolderPosition": { "x": 495, "y": 210 }
+      }
     }
   }
 }

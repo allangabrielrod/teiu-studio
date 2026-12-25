@@ -29,6 +29,10 @@ All notable changes are listed here. The format follows
 - A **Filter objects** field above the object tree.
 - In the table editor, `json` and `jsonb` values open in a side panel to view and edit them as a
   tree or as text, with validation. Numbers keep every digit (#108).
+- macOS: the disk image opens a window that shows to drag Teiú Studio to Applications (#101).
+- Linux: the first run asks whether Teiú Studio opens `.sql` files and, for the AppImage, shows
+  in "Open with" and in the applications menu. **Settings › System integration** changes it
+  later (#102).
 - Open `.sql` files in editor tabs: from **Open file…**, by dropping them on the window, or
   from the system with the file association. Nothing runs until you press Run.
 - Every editor tab can be closed. With none open you get **New query**, **Open file…** and your

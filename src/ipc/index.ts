@@ -2,6 +2,20 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
+/** What a Linux desktop knows about the app. */
+export interface IntegrationChoices {
+  defaultApp: boolean;
+  openWith: boolean;
+  menu: boolean;
+}
+
+export interface SystemIntegration {
+  /** A package already added the menu entry and "Open with". */
+  kind: "appImage" | "package";
+  /** As the system has them now. */
+  choices: IntegrationChoices;
+}
+
 export type SslMode = "off" | "prefer" | "require" | "verify-full";
 export type Environment = "development" | "staging" | "production";
 
@@ -642,6 +656,10 @@ export const api = {
   /** Runs what was reviewed under `token`; deleting a role also takes its name. */
   applyRoleChanges: (id: string, token: string, typed: string | null) =>
     invoke<void>("apply_role_changes", { id, token, typed }),
+  /** `null` where there is nothing to set up: other systems and unpacked builds. */
+  systemIntegration: () => invoke<SystemIntegration | null>("system_integration"),
+  applySystemIntegration: (choices: IntegrationChoices) =>
+    invoke<SystemIntegration>("apply_system_integration", { choices }),
   listConnections: () => invoke<Profile[]>("list_connections"),
   testConnection: (profile: Profile, password: string | null, passphrase: string | null, sshPassword: string | null) =>
     invoke<void>("test_connection", { profile, password, passphrase, sshPassword }),

@@ -70,6 +70,16 @@ jobs:
           key: ${{ matrix.target }}
       - run: npm ci
       - run: npm run tauri build -- --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
+        env:
+          # On CI the bundler skips the step that lays out the disk image window.
+          TAURI_BUNDLER_DMG_IGNORE_CI: ${{ matrix.os == 'macos' }}
+      - name: Check the disk image window
+        if: matrix.os == 'macos'
+        run: |
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg" src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg
+          test -f "$RUNNER_TEMP/dmg/.DS_Store"
+          test -f "$RUNNER_TEMP/dmg/.background/background.tiff"
+          hdiutil detach "$RUNNER_TEMP/dmg"
       # Release assets cannot keep the accent in the app's name.
       - name: Name the installers
         shell: bash

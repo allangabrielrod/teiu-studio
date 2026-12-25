@@ -388,3 +388,16 @@ label.chip { gap: 6px; cursor: pointer; }
 .dbox.udlg.udrop { width: 520px; }
 .udrop .gsql { flex: none; }
 .urowf input[type=text], .urowf input[type=password] { flex: 1; min-width: 0; }
+/* The first run on Linux (`Integration`). */
+.integration { flex: 1; min-height: 0; overflow: auto; display: flex; padding: var(--space-16); }
+.integration-card { width: 540px; max-width: 100%; margin: auto; padding: 28px; display: flex; flex-direction: column; gap: var(--space-8); background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
+.integration-head { display: flex; align-items: center; gap: 14px; }
+.integration-head h1 { margin: 0; font-size: 18px; }
+.integration-head .mu { font-size: 12px; }
+.integration-card label { display: flex; align-items: center; gap: 14px; padding: var(--space-12) 0; border-bottom: 1px solid var(--border); }
+.integration-card label > span { flex: 1; font-size: 14px; }
+.integration-card label > span > span { display: block; }
+.integration-card label .mu { font-size: 12px; }
+.integration-card input { width: 20px; height: 20px; flex: none; }
+.integration-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px; }
+.integration-actions .btn { height: 36px; padding: 0 var(--space-16); }
