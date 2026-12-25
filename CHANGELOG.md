@@ -24,6 +24,11 @@ All notable changes are listed here. The format follows
 - PostgreSQL: clicking a table in the tree opens its tab. The table editor is one click away,
   in **Edit data**.
 
+### Fixed
+
+- SQL Server: browsing the tree, opening a table or its structure and the other reads of the
+  catalog no longer fail with a deadlock (error 1205) while tables are being changed.
+
 ## [0.4.0] - 2026-12-25
 
 AI access: assistants can work with your databases over MCP, under permissions you set.

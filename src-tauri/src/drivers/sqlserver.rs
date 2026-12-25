@@ -43,6 +43,7 @@ const READ_ONLY_STATEMENTS: &str =
     "This connection is read-only: only queries and USE statements run";
 
 mod code {
+    pub const DEADLOCK_VICTIM: u32 = 1205;
     pub const DATABASE_READ_ONLY: u32 = 3906;
     pub const CANNOT_OPEN_DATABASE: u32 = 4060;
     pub const LOGIN_FAILED: u32 = 18456;
@@ -90,6 +91,22 @@ pub(super) fn script_error(error: Error, batch: &Batch) -> DbError {
         error.line = Some(batch.line + error.line.unwrap_or(1) - 1);
     }
     error
+}
+
+/// Times a catalog read is sent before its deadlock is reported.
+const CATALOG_ATTEMPTS: u32 = 3;
+
+/// How long to wait before sending a catalog read again, after `attempt` of them.
+/// Only a deadlock is worth it: the server picked this read to end one.
+fn retry_after(error: &Error, attempt: u32) -> Option<Duration> {
+    let Error::SqlServerError { diagnostics } = error else {
+        return None;
+    };
+    let deadlock = diagnostics
+        .errors
+        .iter()
+        .any(|e| e.number == code::DEADLOCK_VICTIM);
+    (deadlock && attempt < CATALOG_ATTEMPTS).then(|| Duration::from_millis(50 * u64::from(attempt)))
 }
 
 /// What to check after a failed connection. The texts are fixed.
@@ -143,6 +160,24 @@ impl Link {
         let closed = self.client.close_query().await;
         result.and(closed)?;
         Ok(rows)
+    }
+
+    /// As [`Link::rows`], for the app's own reads of the catalog, which DDL
+    /// running meanwhile can deadlock with: they are sent again. Never for what
+    /// the user typed, nor inside a transaction, which a deadlock ends.
+    pub(super) async fn catalog_rows(&mut self, sql: &str) -> Result<Vec<Vec<Option<String>>>> {
+        let mut attempt = 1;
+        loop {
+            let error = match self.rows(sql).await {
+                Ok(rows) => return Ok(rows),
+                Err(error) => error,
+            };
+            let Some(wait) = retry_after(&error, attempt) else {
+                return Err(db_error(error));
+            };
+            tokio::time::sleep(wait).await;
+            attempt += 1;
+        }
     }
 
     pub(super) async fn run(&mut self, sql: &str) -> Result<()> {
@@ -507,14 +542,14 @@ impl SqlServerSession {
         }
     }
 
-    /// Runs a query of the app's own.
+    /// Runs a read of the app's own.
     pub(super) async fn catalog(&self, sql: &str) -> Result<Vec<Vec<Option<String>>>> {
         let mut slot = self.catalog.lock().await;
         if slot.as_ref().is_none_or(Link::is_dead) {
             *slot = Some(self.server.open(&self.server.profile.database).await?);
         }
         let link = slot.as_mut().expect("opened above");
-        link.rows(sql).await.map_err(db_error)
+        link.catalog_rows(sql).await
     }
 
     /// The database the editor is on, which `USE` may have changed.
@@ -1158,7 +1193,43 @@ impl Session for SqlServerSession {
 
 #[cfg(test)]
 mod tests {
+    use mssql_tds::error::SqlErrorInfo;
+
     use super::*;
+
+    fn server_error(number: u32) -> Error {
+        Error::from_sql_errors(vec![SqlErrorInfo {
+            number,
+            ..Default::default()
+        }])
+    }
+
+    #[test]
+    fn sends_a_deadlocked_catalog_read_again() {
+        // Act
+        let wait = retry_after(&server_error(code::DEADLOCK_VICTIM), 1);
+
+        // Assert
+        assert!(wait.is_some());
+    }
+
+    #[test]
+    fn gives_up_a_catalog_read_that_keeps_deadlocking() {
+        // Act
+        let wait = retry_after(&server_error(code::DEADLOCK_VICTIM), CATALOG_ATTEMPTS);
+
+        // Assert
+        assert_eq!(wait, None);
+    }
+
+    #[test]
+    fn reports_any_other_error_of_a_catalog_read_at_once() {
+        // Act
+        let wait = retry_after(&server_error(code::LOGIN_FAILED), 1);
+
+        // Assert
+        assert_eq!(wait, None);
+    }
 
     #[test]
     fn separates_the_instance_from_the_server() {
