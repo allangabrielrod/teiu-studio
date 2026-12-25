@@ -1,7 +1,7 @@
 # Architecture
 
 ```
-React (src/)  ──invoke──▶  commands.rs  ──▶  Session trait  ──▶  PostgreSQL, MySQL, SQL Server
+React (src/)  ──invoke──▶  commands.rs  ──▶  Session trait  ──▶  PostgreSQL, MySQL, SQL Server, Oracle
               ◀─Channel──                    (drivers/)
                            store.rs  ──▶  connections.json + system password store
                            ssh.rs    ──▶  tunnel and host key verification
@@ -10,6 +10,7 @@ React (src/)  ──invoke──▶  commands.rs  ──▶  Session trait  ─�
                            guard.rs  ──▶  destructive statement detection
                            mysql_script.rs ─▶ MySQL statements and what may run read-only
                            tsql.rs ───▶  T-SQL batches, read-only check and risks
+                           oraclesql.rs ▶ Oracle statements, read-only check and risks
                            export.rs ──▶  CSV, JSON and SQL files
                            import.rs ◀──  CSV, JSON and SQL files
                            backup.rs ──▶  pg_dump, pg_restore, mysqldump, mysql, backups.json
@@ -262,6 +263,23 @@ splits at `GO`, and works on the tokens. Read-only is described in [SPEC.md](../
 a change there needs a way out added to the tests in `tsql/tests.rs` and
 `tests/sqlserver.rs`. The driver values arrive typed, and `drivers/sqlserver_value.rs` writes
 them as text.
+
+## Oracle
+
+`drivers/oracle.rs` uses `oracledb`, Oracle's own thin driver (UPL or Apache 2.0), pinned
+while it is a beta. It blocks, so every call runs on a thread of its own. It keeps one editor
+connection and one catalog connection, read-only.
+
+The driver has no call that stops a statement and takes no stream, so a connection goes through
+`oracle_relay.rs`, a port of 127.0.0.1 that accepts one connection, forwards whole packets
+and, to cancel or at the query timeout, adds Oracle Net's interrupt marker. It also leads into
+the SSH tunnel. It cannot do either inside TLS, so a `tcps` connection is the driver's own and
+only has the driver's time limit.
+
+`oraclesql.rs` lexes scripts for the driver, `guard.rs` and `redact.rs`. Read-only is
+described in [SPEC.md](../SPEC.md#safety); a change there needs a way out added to the tests in
+`oraclesql/tests.rs` and `tests/oracle.rs`. The profile's `oracle` field holds what only Oracle
+has (connect by, role, wallet folder), and `database` the service name, SID or TNS name.
 
 ## Adding an engine
 

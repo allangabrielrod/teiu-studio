@@ -35,7 +35,8 @@ A desktop tool to connect, query and manage SQL and NoSQL databases.
 - **Tagline:** connect · query · manage.
 - **Voice:** short and plain. Buttons name the action: "Run", "Save and connect".
 - **Databases:** PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Redis and Cassandra.
-  PostgreSQL exists today, and [MySQL](#mysql) and [SQL Server](#sql-server) in part.
+  PostgreSQL exists today, and [MySQL](#mysql), [SQL Server](#sql-server) and [Oracle](#oracle)
+  in part.
 - **Account:** none. Everything stays on the user's computer.
 
 ## Platforms and window
@@ -159,7 +160,7 @@ or reads a password.
 
 ### New and edit connection
 
-**Partial**: PostgreSQL, MySQL and SQL Server.
+**Partial**: PostgreSQL, MySQL, SQL Server and Oracle.
 
 The SSH tunnel signs in with a private key (typed or picked with **Choose a key file**), with
 the keys in `ssh-agent`, or with a password; the design has none of these choices. The key's
@@ -211,6 +212,16 @@ Editing keeps the engine fixed. An empty password keeps the stored one. A stored
 only reused for the host, port, user and SSH tunnel (host, port, user, way of signing in) it
 was saved for. An SSH password is only reused for the SSH host, port and user it was saved
 for.
+
+For Oracle, **Connect by** says what the field below it holds: a service name, a SID, or a
+TNS name, which may also be a whole connect descriptor. A TNS name is looked up in the
+`tnsnames.ora` of the wallet folder, or else of `TNS_ADMIN`, and gives the host, port and
+protocol, so those fields are hidden. SSL **On** (`tcps`) always checks the server's
+certificate and host name, against the public certificate authorities and the certificates of
+the wallet's `ewallet.pem`. A wallet whose private key is encrypted (mutual TLS with a wallet
+password) is not supported yet. Over TLS a query cannot be cancelled and an SSH tunnel cannot
+be used, and the same holds for a TNS name with more than one address. The default role signs
+in normally; `SYS` needs **SYSDBA** or **SYSOPER**.
 
 For SQL Server, Optional encrypts the sign-in and, unless the server requires more, nothing
 else, without checking the certificate. Mandatory encrypts and checks the certificate unless
@@ -389,6 +400,35 @@ runs, and the grid shows the last one. It stops at the first batch with an error
 counted from the start of the script. As in the server, statements after a failed one of the
 same batch may still run. Cancel and the query timeout stop the running batch.
 
+## Oracle
+
+**Partial.** Connections by service name, SID or TNS name, with a role and an SSH tunnel, the
+object browser, the editor, history, saved queries, CSV and JSON export and safety are done.
+The table editor and structure, the ER diagram, import, SQL inserts, the formatter, the
+planner, the profiler and backup are planned, and disabled. It needs no Oracle client
+libraries. The driver, Oracle's own `oracledb`, is a beta. Tested against Oracle Database 23ai
+Free; the driver supports 12 and later, which has not been tried.
+
+The tree shows schemas and users. A schema has tables, views, materialized views, stored
+procedures, functions, packages, sequences, synonyms, types and triggers; a table has columns,
+constraints, indexes and triggers. There is one database to a connection, so the database
+selector only names it.
+
+The editor uses PL/SQL highlighting and suggests the columns of the schemas that are not
+Oracle's own, with the user's schema as the default. A script runs one statement at a time,
+split at `;` and at lines with only `/`. PL/SQL (blocks, and `CREATE` of a function,
+procedure, package, trigger or type) ends only at such a line or at the end of the script. It
+stops at the first statement that fails, with its line; an object that is created with
+compilation errors is reported as an error. `DBMS_OUTPUT` and bind variables are not supported,
+nor are SQL*Plus commands.
+
+As in Oracle's own tools, nothing is committed on its own: changes stay in the editor's
+transaction until `COMMIT` or `ROLLBACK`, and are lost when the connection closes. A
+connection with an open transaction is not closed for being idle. A query stops at the row
+limit without reading the rest. Cancel and the query timeout interrupt the running statement.
+Dates and timestamps are shown as `YYYY-MM-DD HH:MM:SS`, and types that cannot be shown, such
+as objects and nested cursors, by their type name. A time zone is not shown as written.
+
 ## Safety
 
 **Done.** A change to this section needs tests.
@@ -439,6 +479,29 @@ It guards against mistakes, not against intent.
 - Outside this are what a rollback cannot undo and a query can still reach: CLR functions with
   external access, and reads that take locks while they run. It is a guard against mistakes and
   casual attempts, not proof. The real guarantee is a login with only read permission.
+
+- While read-only, Oracle only runs queries (`SELECT` and `WITH`), and a script with anything
+  else is refused before any of it runs. `FOR UPDATE`, `NEXTVAL`, database links (`@`), PL/SQL
+  in `WITH`, any `DBMS_` or `UTL_` name and any call that is not to a listed built-in function
+  are refused. Because a function without arguments is called like a column is named, and views
+  and virtual columns can call one, the names in a query are also looked up in the dictionary,
+  through synonyms and views, and it is refused if they lead to a function, procedure or
+  package of a user, or over a database link. A column with the name of such a function is
+  refused too.
+- The server enforces it as well. On Oracle 23 and later the session is read-only
+  (`ALTER SESSION SET READ_ONLY = TRUE`), which also stops autonomous transactions and DDL,
+  including as `SYS`. Older servers have no such session: each query runs in a
+  `SET TRANSACTION READ ONLY` that is rolled back, which does **not** stop an autonomous
+  transaction and does not bind `SYS`.
+- Outside this: code a query runs without naming it, such as a row-level security policy or the
+  order method of an object type. On Oracle 23 only code that turns the read-only session off
+  itself would write there; on older servers any autonomous code would. External effects that
+  are not database writes are not stopped. The real guarantee is a database user with only read
+  privileges.
+
+For Oracle, `DROP`, `TRUNCATE`, `PURGE`, a `DELETE` or `UPDATE` without `WHERE`, a `MERGE`
+that deletes, dropping or truncating part of a table, and a PL/SQL block or `CALL` that names
+a destructive command, in code or in a string, are confirmed. Procedures are not looked into.
 
 For SQL Server, `DROP`, `TRUNCATE`, a `DELETE` or `UPDATE` without `WHERE`, a `MERGE` that
 deletes, `RESTORE`, and dynamic SQL whose text names a destructive command are confirmed. A

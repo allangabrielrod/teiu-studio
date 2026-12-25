@@ -50,3 +50,17 @@ it("offers SQL Server authentication only", async () => {
   const offered = [...document.querySelectorAll<HTMLButtonElement>('[aria-label="Authentication"] button')];
   expect(offered.filter((b) => !b.disabled).map((b) => b.textContent)).toEqual(["SQL Server"]);
 });
+
+it("asks for no host or port when an Oracle connection is made by TNS name", async () => {
+  // Arrange
+  const root = mount(document.body);
+  await act(async () => root.render(<ConnectionForm id={null} />));
+  await press("Oracle");
+
+  // Act
+  await press("TNS");
+
+  // Assert
+  const labels = [...document.querySelectorAll("label.field")].map((l) => l.textContent);
+  expect(labels).toEqual(["Connection name", "TNS name or descriptor", "Wallet folder", "User", "Password"]);
+});
