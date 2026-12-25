@@ -1335,8 +1335,9 @@ Shortcuts, Editor, Connections and safety, and About are done. Backups has the d
 ## AI access (MCP)
 
 Screens `Mcp` and `McpApproval`. **Partial.** The server, the permissions, the approval bridge,
-the activity log, the approval dialog, `describe_schema` and `run_read` work on every engine.
-The AI access screen and the other tools do not exist yet, and an unimplemented tool is not listed to assistants.
+the activity log, `describe_schema` and `run_read` work on every engine, and so do the `Mcp`
+screen and the approval dialog (`McpApproval`). The other tools do not exist yet: an
+unimplemented tool is not listed to assistants, and the screen shows it greyed.
 
 Teiú Studio runs an MCP server that assistants start with:
 
@@ -1381,6 +1382,14 @@ subqueries and set operations are refused. Composite and object columns are left
 and the server's error messages are not passed on. **Not covered:** views and functions in the
 database that expose the data under another name, copies of it in other tables or keys, and
 text that holds it without naming the column. The screen must say so.
+
+The screen has the server's switch, the assistants, the databases (every saved connection,
+each with its own switch; a denied one can still be set up), the presets, the **Tools** and
+**Limits** of the chosen assistant and database, **Revoke on all databases**, **Delete
+assistant** and the activity log, read again every few seconds. **Add assistant** asks only for
+a name, then shows the configuration with its token, once, with **Copy config**. **Copy config**
+on the screen makes a new token for the chosen assistant, after a confirmation, since the one in
+use cannot be shown again.
 
 A request that must be asked is denied when the app is not running, its window is closed or
 minimized, or the dialog is not listening. It runs only exactly as shown.

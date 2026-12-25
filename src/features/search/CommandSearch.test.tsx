@@ -211,6 +211,8 @@ describe("CommandSearch", () => {
 
   it("offers only the commands whose screen exists", async () => {
     // Arrange
+    const { screens } = await import("../../app/screens");
+    delete screens.mcp;
     await render();
     await openSearch();
 
