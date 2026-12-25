@@ -56,7 +56,7 @@ use tokio::sync::watch;
 use crate::import::{ImportData, Imported, Statement};
 
 /// The database product a connection talks to.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Engine {
     /// Profiles saved without an engine are PostgreSQL ones.

@@ -126,6 +126,15 @@ describe("AI access", () => {
     expect(container.textContent).toContain("Use a database user that cannot write.");
   });
 
+  it("shows no read-only advice where the database session enforces it", async () => {
+    // Act
+    await render();
+
+    // Assert
+    expect(container.textContent).not.toContain("Use a database user that cannot write.");
+    expect(container.textContent).not.toContain("Oracle has read-only sessions");
+  });
+
   it("says what hidden columns do not cover", async () => {
     // Arrange
     await render();

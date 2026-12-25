@@ -86,7 +86,8 @@ pub struct Overview {
     enabled: bool,
     assistants: Vec<AssistantInfo>,
     tools: Vec<ToolInfo>,
-    read_guards: BTreeMap<&'static str, ReadGuard>,
+    /// Keyed by the engine as the interface names it, such as `postgres`.
+    read_guards: BTreeMap<Engine, ReadGuard>,
 }
 
 /// An assistant and what to paste into it. The token is in the text and nowhere
@@ -163,10 +164,7 @@ impl McpState {
                         .collect(),
                 })
                 .collect(),
-            read_guards: ENGINES
-                .into_iter()
-                .map(|e| (e.name(), read_guard(e)))
-                .collect(),
+            read_guards: ENGINES.into_iter().map(|e| (e, read_guard(e))).collect(),
         })
     }
 
@@ -449,5 +447,17 @@ mod tests {
 
         // Assert
         assert_eq!(guard, ReadGuard::App);
+    }
+
+    #[test]
+    fn names_the_read_guards_as_the_interface_names_the_engines() {
+        // Arrange
+        let (_folder, state, _id) = state();
+
+        // Act
+        let overview = serde_json::to_value(state.overview().unwrap()).unwrap();
+
+        // Assert
+        assert_eq!(overview["readGuards"]["postgres"], "session");
     }
 }
