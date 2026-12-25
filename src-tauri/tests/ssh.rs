@@ -1866,7 +1866,10 @@ async fn reads_mongodb_documents_through_the_tunnel() {
     };
 
     // Act
-    let page = session.find(&users, "", 0, 1).await.unwrap();
+    let page = session
+        .find(&users, &Default::default(), 0, 1)
+        .await
+        .unwrap();
 
     // Assert
     assert_eq!(page.documents.len(), 1);

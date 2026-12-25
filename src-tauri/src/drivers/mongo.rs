@@ -4,7 +4,8 @@
 //!
 //! The server has no read-only session, so what a session can send is the guard:
 //! it has no way to run a command, an aggregation or a script of the user's, and
-//! its three writes check that writing is enabled.
+//! every write (documents, imports, indexes, the profiler's level, a restored
+//! database) checks that writing is enabled.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
@@ -19,13 +20,16 @@ use mongodb::options::{
 use mongodb::{Client, Collection};
 use tokio::sync::watch;
 
-use super::documents::{CollectionRef, DocumentPage, DocumentStore, parse, parse_filter, show};
+use super::documents::{
+    CollectionRef, CollectionStructure, DocumentPage, DocumentSink, DocumentStore, FindQuery,
+    parse, show,
+};
 use super::{
     Change, ColumnDefinition, DbError, Engine, ErrorKind, EventSink, Node, NodeRef, Profile,
     Result, RowSink, SchemaDiagram, ScriptSink, Session, SslMode, StatsSnapshot, TableColumns,
     TableData, TableRef, TableStructure,
 };
-use crate::import::{ImportData, Imported};
+use crate::import::{Format, ImportData, Imported};
 use crate::socks::Proxy;
 use crate::ssh::{Forward, SshAccess, Tunnel};
 
@@ -33,6 +37,8 @@ const APP_NAME: &str = "Teiu Studio";
 const TIMEOUT: Duration = Duration::from_secs(10);
 /// What a query may take when the user sets no timeout.
 const QUERY_TIMEOUT_SECS: u32 = 60;
+/// Databases the server keeps its own things in.
+const SYSTEM_DATABASES: [&str; 3] = ["admin", "config", "local"];
 
 /// The hosts a connection string names, to show it by. Fails on an invalid one.
 pub fn hosts_of(connection_string: &str) -> Result<String> {
@@ -57,7 +63,7 @@ fn invalid_string() -> DbError {
 }
 
 /// Removes connection strings and the secret itself from a text of the driver.
-fn scrub(text: &str, secret: &str) -> String {
+pub(crate) fn scrub(text: &str, secret: &str) -> String {
     let mut text = if secret.is_empty() {
         text.to_owned()
     } else {
@@ -74,7 +80,7 @@ fn scrub(text: &str, secret: &str) -> String {
     text
 }
 
-fn db_error(error: mongodb::error::Error, secret: &str) -> DbError {
+pub(super) fn db_error(error: mongodb::error::Error, secret: &str) -> DbError {
     let (kind, message) = match error.kind.as_ref() {
         Failure::Command(command) => (ErrorKind::Sql, command.message.clone()),
         Failure::Write(WriteFailure::WriteError(write)) => (ErrorKind::Sql, write.message.clone()),
@@ -90,14 +96,14 @@ fn unsupported<T>() -> Result<T> {
 }
 
 pub struct MongoSession {
-    client: Client,
-    profile: Profile,
+    pub(super) client: Client,
+    pub(super) profile: Profile,
     /// The password or connection string, to keep it out of errors.
     secret: String,
     writable: AtomicBool,
     timeout: AtomicU32,
     /// Carries the connections of a tunneled profile, and closes with the session.
-    _proxy: Option<Proxy>,
+    proxy: Option<Proxy>,
 }
 
 /// How the profile and its secret reach the server.
@@ -189,15 +195,15 @@ impl MongoSession {
             profile,
             secret,
             timeout: Default::default(),
-            _proxy: proxy,
+            proxy,
         })
     }
 
-    fn failed(&self, error: mongodb::error::Error) -> DbError {
+    pub(super) fn failed(&self, error: mongodb::error::Error) -> DbError {
         db_error(error, &self.secret)
     }
 
-    fn max_time(&self) -> Duration {
+    pub(super) fn max_time(&self) -> Duration {
         let seconds = match self.timeout.load(Ordering::SeqCst) {
             0 => QUERY_TIMEOUT_SECS,
             seconds => seconds,
@@ -205,20 +211,25 @@ impl MongoSession {
         Duration::from_secs(seconds.into())
     }
 
-    fn collection(&self, target: &CollectionRef) -> Collection<Document> {
+    pub(super) fn collection(&self, target: &CollectionRef) -> Collection<Document> {
         self.client
             .database(&target.database)
             .collection(&target.name)
     }
 
-    /// The collection to write to, if writing is enabled.
-    fn writing(&self, target: &CollectionRef) -> Result<Collection<Document>> {
+    pub(super) fn may_write(&self) -> Result<()> {
         if !self.writable() {
             return Err(DbError::new(
                 ErrorKind::ReadOnly,
                 "This connection is read-only",
             ));
         }
+        Ok(())
+    }
+
+    /// The collection to write to, if writing is enabled.
+    pub(super) fn writing(&self, target: &CollectionRef) -> Result<Collection<Document>> {
+        self.may_write()?;
         // Users, roles and view definitions live in these.
         if target.name.starts_with("system.") {
             return Err(DbError::new(
@@ -334,17 +345,25 @@ impl DocumentStore for MongoSession {
     async fn find(
         &self,
         target: &CollectionRef,
-        filter: &str,
+        query: &FindQuery,
         skip: u64,
         limit: u32,
     ) -> Result<DocumentPage> {
-        let filter = parse_filter(filter)?;
+        let (filter, sort, projection) = query.parse()?;
         let collection = self.collection(target);
-        let found: Vec<Document> = collection
+        let mut find = collection
             .find(filter.clone())
             .skip(skip)
             .limit(limit.into())
-            .max_time(self.max_time())
+            .max_time(self.max_time());
+        let whole = projection.is_none();
+        if let Some(sort) = sort {
+            find = find.sort(sort);
+        }
+        if let Some(projection) = projection {
+            find = find.projection(projection);
+        }
+        let found: Vec<Document> = find
             .await
             .map_err(|e| self.failed(e))?
             .try_collect()
@@ -357,9 +376,69 @@ impl DocumentStore for MongoSession {
             .await
             .ok();
         Ok(DocumentPage {
-            documents: found.iter().map(show).collect(),
+            documents: found
+                .iter()
+                .map(|document| {
+                    let mut shown = show(document);
+                    // Saving part of a document would drop the rest of it.
+                    shown.editable &= whole;
+                    shown
+                })
+                .collect(),
             total,
         })
+    }
+
+    async fn explain_documents(
+        &self,
+        target: &CollectionRef,
+        query: &FindQuery,
+    ) -> Result<serde_json::Value> {
+        self.explain_find(target, query).await
+    }
+
+    async fn read(
+        &self,
+        target: &CollectionRef,
+        query: &FindQuery,
+        sink: DocumentSink<'_>,
+        cancel: watch::Receiver<bool>,
+    ) -> Result<()> {
+        self.read_documents(target, query, sink, cancel).await
+    }
+
+    async fn add_from_file(
+        &self,
+        target: &CollectionRef,
+        format: Format,
+        text: &str,
+        cancel: watch::Receiver<bool>,
+    ) -> Result<Imported> {
+        self.import_documents(target, format, text, cancel).await
+    }
+
+    async fn structure(&self, target: &CollectionRef) -> Result<CollectionStructure> {
+        self.sample_structure(target).await
+    }
+
+    async fn create_index(&self, target: &CollectionRef, keys: &str, unique: bool) -> Result<()> {
+        self.add_index(target, keys, unique).await
+    }
+
+    async fn drop_index(&self, target: &CollectionRef, name: &str) -> Result<()> {
+        self.remove_index(target, name).await
+    }
+
+    async fn statistics(&self, database: &str) -> Result<StatsSnapshot> {
+        self.profiled(database).await
+    }
+
+    async fn profiling_level(&self, database: &str) -> Result<i32> {
+        self.level(database).await
+    }
+
+    async fn set_profiling_level(&self, database: &str, level: i32) -> Result<()> {
+        self.set_level(database, level).await
     }
 
     async fn insert(&self, target: &CollectionRef, text: &str) -> Result<()> {
@@ -529,8 +608,31 @@ impl Session for MongoSession {
         Ok(None)
     }
 
+    /// The collections and views, for the import and export screen.
     async fn completion(&self) -> Result<Vec<TableColumns>> {
-        Ok(Vec::new())
+        let databases = self
+            .client
+            .list_database_names()
+            .authorized_databases(true)
+            .await
+            .map_err(|e| self.failed(e))?;
+        let mut found = Vec::new();
+        for database in databases
+            .iter()
+            .filter(|name| !SYSTEM_DATABASES.contains(&name.as_str()))
+        {
+            for view in [false, true] {
+                // A database the user may not list is left out, not an error.
+                let names = self.collections(database, view).await.unwrap_or_default();
+                found.extend(names.into_iter().map(|table| TableColumns {
+                    schema: database.clone(),
+                    table,
+                    view,
+                    columns: Vec::new(),
+                }));
+            }
+        }
+        Ok(found)
     }
 
     async fn table_rows(&self, _: &TableRef, _: &str, _: usize) -> Result<TableData> {
@@ -598,17 +700,59 @@ impl Session for MongoSession {
         self.writable.load(Ordering::SeqCst)
     }
 
-    /// Backups are not made of MongoDB yet, so no tool needs a port.
+    /// `mongodump` and `mongorestore` take no proxy, so through a tunnel they
+    /// reach one server at a local port, where a certificate cannot be checked.
     async fn forward(&self) -> Result<Option<Forward>> {
-        Ok(None)
+        let Some(proxy) = &self.proxy else {
+            return Ok(None);
+        };
+        let mongo = self.profile.mongo.clone().unwrap_or_default();
+        if mongo.connection_string
+            || !mongo.replica_set.is_empty()
+            || self.profile.ssl != SslMode::Off
+        {
+            return Err(DbError::new(
+                ErrorKind::Ssh,
+                "Backup and restore of MongoDB work through an SSH tunnel only for one host without TLS, given in the connection's fields",
+            ));
+        }
+        proxy
+            .forward(&self.profile.host, self.profile.port)
+            .await
+            .map(Some)
     }
 
-    async fn create_database(&self, _: &str) -> Result<()> {
-        unsupported()
+    /// MongoDB creates a database with its first write; this only makes sure
+    /// that a restore does not write into one that exists.
+    async fn create_database(&self, name: &str) -> Result<()> {
+        self.may_write()?;
+        let names = self
+            .client
+            .list_database_names()
+            .await
+            .map_err(|e| self.failed(e))?;
+        if names
+            .iter()
+            .any(|existing| existing.eq_ignore_ascii_case(name))
+        {
+            return Err(DbError::other("The database {0} already exists").arg(name));
+        }
+        Ok(())
     }
 
-    async fn drop_database(&self, _: &str) -> Result<()> {
-        unsupported()
+    async fn drop_database(&self, name: &str) -> Result<()> {
+        self.may_write()?;
+        if SYSTEM_DATABASES.contains(&name) {
+            return Err(DbError::new(
+                ErrorKind::ReadOnly,
+                "System collections cannot be changed here",
+            ));
+        }
+        self.client
+            .database(name)
+            .drop()
+            .await
+            .map_err(|e| self.failed(e))
     }
 }
 

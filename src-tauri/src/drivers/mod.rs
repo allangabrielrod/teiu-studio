@@ -6,6 +6,9 @@ mod cassandra_value;
 pub mod documents;
 pub mod keys;
 pub mod mongo;
+mod mongo_insight;
+mod mongo_profile;
+mod mongo_transfer;
 pub mod mysql;
 mod mysql_diagram;
 mod mysql_edit;
@@ -517,6 +520,8 @@ pub enum StatsSnapshot {
     DigestsOff,
     /// The user may not read the statement digests.
     NoPrivilege,
+    /// MongoDB's profiler is off and holds nothing.
+    ProfilerOff,
     Ready {
         statements: Vec<StatementStats>,
         /// Statements this role is not allowed to read.

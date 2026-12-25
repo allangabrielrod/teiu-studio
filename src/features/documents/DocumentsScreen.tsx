@@ -2,13 +2,27 @@ import { useEffect, useRef, useState } from "react";
 import { errorMessage } from "../../app/errors";
 import { Modal } from "../../app/Modal";
 import { useActive, useApp, useT } from "../../app/store";
-import { api, toDbError, type DbError, type DocumentPage, type Profile, type ShownDocument } from "../../ipc";
+import { api, toDbError, type DbError, type DocumentPage, type FindQuery, type Profile, type ShownDocument } from "../../ipc";
 import { usePreferences } from "../settings/preferences";
+import { findText, noQuery } from "./find";
 import { useDocuments, type OpenCollection } from "./store";
+import { Structure } from "./Structure";
 import { cell, Fields, read } from "./values";
 
 const PAGE = 50;
-const views = ["Tree", "JSON", "Table"] as const;
+const views = ["Tree", "JSON", "Table", "Structure"] as const;
+
+/** Records when a saved query last ran, only while it is still the one saved. */
+async function markRun(id: string, text: string) {
+  try {
+    const { queries } = await api.listSaved();
+    if (queries.find((q) => q.id === id)?.sql !== text) return;
+    await api.markSavedRun(id);
+    useApp.getState().savedChanged();
+  } catch (error) {
+    useApp.getState().notifyError(error);
+  }
+}
 type View = (typeof views)[number];
 
 export function DocumentsScreen() {
@@ -19,6 +33,9 @@ export function DocumentsScreen() {
   const writable = useApp((s) => !!(active && s.writable[active.id]));
   const setWritable = useApp((s) => s.setWritable);
   const shown = connected && selected && selected.connectionId === active?.id ? selected : null;
+  // The history and saved queries do not say that a name is a view's; the list of collections does.
+  const listedView = useApp((s) => !!shown && !!s.completion[shown.connectionId]?.some((x) => x.view && x.schema === shown.database && x.table === shown.name));
+  const view = !!shown && (shown.view || listedView);
   const production = active?.environment === "production";
   const canWrite = !!active && !active.readOnly && (!production || writable);
   return (
@@ -35,7 +52,7 @@ export function DocumentsScreen() {
         )}
         {shown ? (
           // A new key forgets the filter and what was found.
-          <Collection key={JSON.stringify(shown)} profile={active!} collection={shown} canWrite={canWrite && !shown.view} />
+          <Collection key={JSON.stringify([shown.connectionId, shown.database, shown.name, shown.seq])} profile={active!} collection={{ ...shown, view }} canWrite={canWrite && !view} />
         ) : (
           <div className="state"><span className="mu">{t(connected ? "Choose a collection in the object browser." : "Not connected")}</span></div>
         )}
@@ -49,9 +66,11 @@ interface Draft { original?: string; text: string }
 
 function Collection({ profile, collection, canWrite }: { profile: Profile; collection: OpenCollection; canWrite: boolean }) {
   const t = useT();
-  const [filter, setFilter] = useState("");
-  /** The filter and page that are shown, which the box may have moved past. */
-  const [query, setQuery] = useState({ filter: "", skip: 0 });
+  const [boxes, setBoxes] = useState<FindQuery>(collection.query ?? noQuery);
+  /** What is shown, which the boxes may have moved past; `null` until a find opened from elsewhere is run. */
+  const [asked, setAsked] = useState<{ query: FindQuery; skip: number; record: boolean } | null>(
+    collection.pending ? null : { query: collection.query ?? noQuery, skip: 0, record: false },
+  );
   const [page, setPage] = useState<DocumentPage | null>(null);
   const [error, setError] = useState<DbError | null>(null);
   const [view, setView] = useState<View>("Tree");
@@ -62,30 +81,57 @@ function Collection({ profile, collection, canWrite }: { profile: Profile; colle
   const target = { database: collection.database, name: collection.name };
 
   useEffect(() => {
+    if (!asked) return;
     const number = ++latest.current;
     setError(null);
-    api.findDocuments(id, target, query.filter, query.skip, PAGE, usePreferences.getState().values.queryTimeout).then(
-      (found) => number === latest.current && setPage(found),
-      (e) => {
-        if (number !== latest.current) return;
-        setPage(null);
-        setError(toDbError(e));
-      },
-    );
+    api
+      .findDocuments(id, target, asked.query, asked.skip, PAGE, usePreferences.getState().values.queryTimeout, asked.record)
+      .then(
+        (found) => number === latest.current && setPage(found),
+        (e) => {
+          if (number !== latest.current) return;
+          setPage(null);
+          setError(toDbError(e));
+        },
+      )
+      .finally(() => asked.record && useApp.getState().historyChanged());
     // `target` is fixed for as long as this component lives.
-  }, [id, query]);
+  }, [id, asked]);
 
-  const find = () => setQuery({ filter, skip: 0 });
-  const again = () => setQuery((q) => ({ ...q }));
+  const find = () => {
+    useDocuments.getState().applied(boxes);
+    setAsked({ query: boxes, skip: 0, record: true });
+    const saved = collection.savedId;
+    if (saved) void markRun(saved, findText(collection.database, collection.name, boxes));
+  };
+  const turn = (skip: number) => setAsked((a) => a && { ...a, skip, record: false });
+  const again = () => setAsked((a) => a && { ...a, record: false });
+  const explain = () => {
+    useDocuments.getState().applied(boxes);
+    useApp.getState().show({ name: "plan" });
+  };
+  const save = () => {
+    useDocuments.getState().applied(boxes);
+    useDocuments.getState().setSaving(true);
+  };
+  const skip = asked?.skip ?? 0;
   const count = page?.total;
   const readOnly = canWrite ? undefined : t(collection.view ? "Views are read-only." : "This connection is read-only");
 
   return (
     <>
-      <form className="bar" onSubmit={(e) => { e.preventDefault(); find(); }}>
-        <input aria-label={t("Filter")} className="mono" style={{ flex: 1 }} value={filter} onChange={(e) => setFilter(e.target.value)} placeholder='{ "field": "value" }' autoComplete="off" autoCapitalize="off" spellCheck={false} />
-        <button type="button" className="btn" disabled={!canWrite} title={readOnly} onClick={() => setDraft({ text: "{\n  \n}" })}>{t("Add document")}</button>
-        <button type="submit" className="btn pri">{t("Find")}</button>
+      <form onSubmit={(e) => { e.preventDefault(); find(); }}>
+        <div className="bar">
+          <input aria-label={t("Filter")} className="mono" style={{ flex: 1 }} value={boxes.filter} onChange={(e) => setBoxes({ ...boxes, filter: e.target.value })} placeholder='{ "field": "value" }' autoComplete="off" autoCapitalize="off" spellCheck={false} />
+          <button type="button" className="btn" disabled={!canWrite} title={readOnly} onClick={() => setDraft({ text: "{\n  \n}" })}>{t("Add document")}</button>
+          <button type="submit" className="btn pri">{t("Find")}</button>
+        </div>
+        <div className="bar">
+          <input aria-label={t("Sort")} className="mono" style={{ flex: 1 }} value={boxes.sort} onChange={(e) => setBoxes({ ...boxes, sort: e.target.value })} placeholder={`${t("Sort")}: { "field": -1 }`} autoComplete="off" autoCapitalize="off" spellCheck={false} />
+          <input aria-label={t("Projection")} className="mono" style={{ flex: 1 }} value={boxes.projection} onChange={(e) => setBoxes({ ...boxes, projection: e.target.value })} placeholder={`${t("Projection")}: { "field": 1 }`} autoComplete="off" autoCapitalize="off" spellCheck={false} />
+          <button type="button" className="btn" onClick={explain}>{t("Explain")}</button>
+          <button type="button" className="btn" onClick={save}>{t("Save query")}</button>
+        </div>
       </form>
       <div className="bar">
         <div role="tablist" style={{ display: "contents" }}>
@@ -97,17 +143,19 @@ function Collection({ profile, collection, canWrite }: { profile: Profile; colle
           {collection.database}.{collection.name}
           {count != null && ` · ${count === 1 ? t("1 document") : t("{0} documents", count)}`}
         </span>
-        <button type="button" className="btn" disabled={query.skip === 0} onClick={() => setQuery((q) => ({ ...q, skip: Math.max(0, q.skip - PAGE) }))}>{t("Previous")}</button>
-        <button type="button" className="btn" disabled={!page || page.documents.length < PAGE} onClick={() => setQuery((q) => ({ ...q, skip: q.skip + PAGE }))}>{t("Next")}</button>
+        <button type="button" className="btn" disabled={skip === 0} onClick={() => turn(Math.max(0, skip - PAGE))}>{t("Previous")}</button>
+        <button type="button" className="btn" disabled={!page || page.documents.length < PAGE} onClick={() => turn(skip + PAGE)}>{t("Next")}</button>
       </div>
       <div style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
+        {view === "Structure" ? <Structure profile={profile} collection={target} canWrite={canWrite} readOnly={readOnly} /> : <>
+        {!asked && <div className="state"><span className="mu">{t("Press Find to run this query.")}</span></div>}
         {error && (
           <div role="alert" className="state">
             <b>{errorMessage(t, error)}</b>
             {error.detail && <span className="mu mono">{error.detail}</span>}
           </div>
         )}
-        {!error && !page && <div className="state"><span className="mu">…</span></div>}
+        {asked && !error && !page && <div className="state"><span className="mu">…</span></div>}
         {page && page.documents.length === 0 && <div className="state"><span className="mu">{t("No documents match.")}</span></div>}
         {page && page.documents.length > 0 && (
           view === "Table"
@@ -120,6 +168,7 @@ function Collection({ profile, collection, canWrite }: { profile: Profile; colle
               </div>
             )
         )}
+        </>}
       </div>
       {draft && <Editor profile={profile} collection={collection} draft={draft} onClose={() => setDraft(null)} onDone={() => { setDraft(null); again(); }} />}
     </>

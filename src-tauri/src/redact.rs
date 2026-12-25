@@ -58,6 +58,35 @@ fn is_comment(token: &Token) -> bool {
     )
 }
 
+/// `text` with every JSON string that is a value masked; field names stay. A
+/// string left open is masked to the end.
+fn masked_json(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find('"') {
+        out.push_str(&rest[..start]);
+        let mut escaped = false;
+        let end = rest[start + 1..].char_indices().find(|&(_, c)| {
+            let closes = c == '"' && !escaped;
+            escaped = c == '\\' && !escaped;
+            closes
+        });
+        let Some((length, _)) = end else {
+            out.push_str(MASK);
+            return out;
+        };
+        let after = start + 1 + length + 1;
+        if rest[after..].trim_start().starts_with(':') {
+            out.push_str(&rest[start..after]);
+        } else {
+            out.push_str(MASK);
+        }
+        rest = &rest[after..];
+    }
+    out.push_str(rest);
+    out
+}
+
 /// As [`redact_for`], for a PostgreSQL script.
 pub fn redact(sql: &str) -> String {
     redact_for(Engine::Postgres, sql)
@@ -68,6 +97,10 @@ pub fn redact(sql: &str) -> String {
 pub fn redact_for(engine: Engine, sql: &str) -> String {
     if !mentions_secret(engine, sql) {
         return sql.to_owned();
+    }
+    // MongoDB's finds are JSON, whose double quotes are strings.
+    if engine == Engine::MongoDb {
+        return masked_json(sql);
     }
     if engine == Engine::Cassandra {
         return cql::masked(sql, MASK, |text| mentions_secret(engine, text));
@@ -281,5 +314,20 @@ mod tests {
 
         // Assert
         assert_eq!(stored, "CREATE USER ana IDENTIFIED BY <redacted>");
+    }
+
+    #[test]
+    fn masks_the_values_of_a_find_that_names_a_password() {
+        // Act
+        let text = redact_for(
+            Engine::MongoDb,
+            "find app.users\nfilter {\"password\": \"hun\\\"ter2\", \"name\": {\"$in\": [\"ana\"]}}",
+        );
+
+        // Assert
+        assert_eq!(
+            text,
+            "find app.users\nfilter {\"password\": <redacted>, \"name\": {\"$in\": [<redacted>]}}"
+        );
     }
 }

@@ -11,6 +11,7 @@ use tokio::sync::{Mutex, oneshot, watch};
 
 use crate::backup_commands::BackupState;
 use crate::drivers;
+use crate::drivers::documents::CollectionRef;
 use crate::drivers::keys::{KeyDetails, KeyPage, KeyStore, KeyValue, SaveOutcome};
 use crate::drivers::mysql_import;
 use crate::drivers::sqlserver_import;
@@ -471,14 +472,14 @@ pub enum ExplainOutcome {
 }
 
 /// A script on its way to the server, timed for the history.
-struct Sent {
+pub(crate) struct Sent {
     sql: String,
     started_at: u64,
     clock: Instant,
 }
 
 impl Sent {
-    fn now(sql: &str) -> Self {
+    pub(crate) fn now(sql: &str) -> Self {
         Self {
             sql: sql.to_owned(),
             started_at: SystemTime::now()
@@ -492,7 +493,13 @@ impl Sent {
 
 impl AppState {
     /// Records what was sent to the server, if anything was, once it has ended.
-    fn remember<T>(&self, id: &str, name: String, sent: Option<Sent>, outcome: &Result<T>) {
+    pub(crate) fn remember<T>(
+        &self,
+        id: &str,
+        name: String,
+        sent: Option<Sent>,
+        outcome: &Result<T>,
+    ) {
         let Some(sent) = sent else {
             return;
         };
@@ -621,6 +628,10 @@ pub fn save_query(
     if let Ok(profile) = state.store.get(&query.connection_id) {
         query.connection_name = profile.name;
         engine = profile.engine;
+    }
+    // A MongoDB find stays one when its connection is gone, and is masked as one.
+    if query.sql.starts_with("find ") {
+        engine = Engine::MongoDb;
     }
     saved.save_for(engine, query)
 }
@@ -753,7 +764,9 @@ pub async fn export_data(
     options.engine = state.store.get(&id)?.engine;
     // Rows already on screen can be saved after the session is gone.
     let session = match source {
-        ExportSource::Table { .. } => Some(state.session(&id).await?),
+        ExportSource::Table { .. } | ExportSource::Documents { .. } => {
+            Some(state.session(&id).await?)
+        }
         ExportSource::Results { .. } => None,
     };
     let (chosen, choice) = oneshot::channel();
@@ -965,6 +978,19 @@ async fn import_picked(
         None => import::read_text(&path)?,
     };
     let format = Format::of(&path);
+    if let Some(documents) = session.documents() {
+        let Target { schema, table } =
+            target.ok_or_else(|| DbError::other("Choose a table to import into"))?;
+        let collection = CollectionRef {
+            database: schema,
+            name: table,
+        };
+        let format = format.ok_or_else(|| DbError::other("Choose the file again"))?;
+        let Imported { rows, statements } = documents
+            .add_from_file(&collection, format, &text, cancel)
+            .await?;
+        return Ok(ImportOutcome::Done { rows, statements });
+    }
     let data = if format == Some(Format::Sql) {
         let statements = if session.engine() == Engine::Mysql {
             mysql_import::statements(&text)?

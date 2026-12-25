@@ -184,7 +184,7 @@ pub async fn choose_restore_file(
     let (chosen, choice) = oneshot::channel();
     app.dialog()
         .file()
-        .add_filter("Backup", &["dump", "age", "backup", "sql", "gz"])
+        .add_filter("Backup", &["dump", "age", "backup", "sql", "gz", "archive"])
         .pick_file(move |path| {
             let _ = chosen.send(path);
         });

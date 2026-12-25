@@ -3,6 +3,9 @@ import { clockTime } from "../../app/dates";
 import { engineOf, worksWith } from "../../app/engines";
 import { useActive, useApp, useDatabaseName, useT } from "../../app/store";
 import type { StatementStats } from "../../ipc";
+import { useDocuments } from "../documents/store";
+import { parseFind } from "../documents/find";
+import { DocumentProfiler } from "./DocumentProfiler";
 import { Failure, Waiting } from "../results/ResultsPanel";
 import { CHART_MINUTES, SLOW_MS, explainable, formatMs, lastMinute, meanMs, minuteMeans, runnable, since, slowCount, slowMinutes, slowest } from "./profiler";
 import { POLL_MS, useProfiler } from "./store";
@@ -45,6 +48,7 @@ export function ProfilerScreen() {
       </main>
     );
   }
+  if (engineOf(active).documents) return <DocumentProfiler id={active.id} />;
   return <Profile id={active.id} target={`${active.id}/${active.host}:${active.port}/${database}`} />;
 }
 
@@ -83,7 +87,7 @@ function Profile({ id, target }: { id: string; target: string }) {
     return <Unavailable installed={snapshot.status === "notLoaded"} id={id} />;
   }
   if (snapshot.status === "noPrivilege" && engine === "sqlserver") return <NoServerState id={id} />;
-  if (snapshot.status !== "ready") return <NoDigests reason={snapshot.status} id={id} />;
+  if (snapshot.status !== "ready" && snapshot.status !== "profilerOff") return <NoDigests reason={snapshot.status} id={id} />;
 
   return (
     <main className="main">
@@ -188,10 +192,11 @@ function Card({ label, value, note, bad }: { label: string; value: string | numb
   );
 }
 
-function Cards() {
+export function Cards() {
   const t = useT();
   const { snapshot, samples, paused } = useProfiler();
-  const cached = engineOf(useActive()).id === "sqlserver";
+  const engine = engineOf(useActive()).id;
+  const sinceNote = engine === "sqlserver" ? "by mean, of cached plans" : engine === "mongodb" ? "by mean, of profiled operations" : "by mean, since reset";
   if (snapshot?.status !== "ready") return null;
   const recent = lastMinute(samples, Date.now());
   const window = t(paused ? "paused" : recent ? "last minute" : "measuring…");
@@ -200,13 +205,13 @@ function Cards() {
     <div style={{ display: "flex", gap: 10 }}>
       <Card label={t("Queries / min")} value={recent?.perMinute ?? "—"} note={window} />
       <Card label={t("Mean latency")} value={recent?.meanMs != null ? formatMs(recent.meanMs) : "—"} note={window} />
-      <Card label={t("Slow queries (> 40 ms)")} value={slow} bad={slow > 0} note={t(cached ? "by mean, of cached plans" : "by mean, since reset")} />
+      <Card label={t("Slow queries (> 40 ms)")} value={slow} bad={slow > 0} note={t(sinceNote)} />
       <Card label={t("Connections")} value={`${snapshot.connections} / ${snapshot.maxConnections}`} note={t("whole server")} />
     </div>
   );
 }
 
-function Chart({ id }: { id: string }) {
+export function Chart({ id }: { id: string }) {
   const t = useT();
   const { samples, paused, recording, setPaused, record, stop } = useProfiler();
   const means = minuteMeans(samples, Date.now());
@@ -260,7 +265,7 @@ function Chart({ id }: { id: string }) {
   );
 }
 
-function Slowest() {
+export function Slowest() {
   const t = useT();
   const { snapshot, previous, recording, discard } = useProfiler();
   const language = useApp((s) => s.language);
@@ -272,7 +277,7 @@ function Slowest() {
     : snapshot.statements;
   const time = (at: number) => clockTime(at, language);
   const note = !recording
-    ? t(engine === "sqlserver" ? "of the plans still in the server's cache" : "since the server's statistics were reset")
+    ? t(engine === "sqlserver" ? "of the plans still in the server's cache" : engine === "mongodb" ? "of the operations still in system.profile" : "since the server's statistics were reset")
     : recording.end
       ? t("recorded from {0} to {1}", time(recording.start.at), time(recording.end.at))
       : t("recording since {0}", time(recording.start.at));
@@ -343,6 +348,12 @@ function ExplainLink({ query }: { query: string }) {
   if (!kind || !worksWith(engine, "plan")) return null;
   const explain = () => {
     const app = useApp.getState();
+    const find = engine.documents && parseFind(query);
+    if (find) {
+      useDocuments.getState().select({ connectionId: app.activeId!, database: find.database, name: find.name, view: false, query: find.query, pending: true });
+      app.show({ name: "plan" });
+      return;
+    }
     app.copyToEditor(runnable(query, engine.id));
     if (kind === "ready") app.show({ name: "plan" });
     else app.notify(placeholders[engine.id] ?? "Replace $1, $2… with values, then explain.");

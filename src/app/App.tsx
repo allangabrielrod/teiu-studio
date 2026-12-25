@@ -5,6 +5,7 @@ import { useTableTitle } from "../features/table/views";
 import { Welcome } from "../features/connections/Welcome";
 import { HomeScreen } from "../features/home/HomeScreen";
 import { SaveDialog } from "../features/saved/SaveDialog";
+import { useDocuments } from "../features/documents/store";
 import { CommandSearch } from "../features/search/CommandSearch";
 import { Rail, StatusBar, TopBar } from "./Chrome";
 import { useIdleDisconnect } from "./idle";
@@ -89,9 +90,10 @@ export function App() {
       // The webview would otherwise offer to save the page.
       e.preventDefault();
       const { connections, activeId, screen, deleting, askSave } = useApp.getState();
-      // Only the SQL editor has a query to save.
       const { documents, keyValue } = engineOf(connections.find((c) => c.id === activeId));
-      if (connections.length > 0 && screen.name === "workspace" && !deleting && !documents && !keyValue) askSave(true);
+      if (connections.length === 0 || screen.name !== "workspace" || deleting || keyValue) return;
+      if (!documents) askSave(true);
+      else if (useDocuments.getState().selected?.connectionId === activeId) useDocuments.getState().setSaving(true);
     };
     window.addEventListener("keydown", save);
     return () => window.removeEventListener("keydown", save);

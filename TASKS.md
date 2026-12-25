@@ -97,7 +97,10 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [ ] Oracle: formatter, query planner and profiler (#28)
 - [ ] Oracle: wallet password, cancel over TLS, `DBMS_OUTPUT`; test against 19c and a TLS server (#28)
 - [x] MongoDB: connection, object browser, documents screen, safety (#29)
-- [ ] MongoDB: import and export, sorting and projection, private certificate authorities (#29)
+- [x] MongoDB: sort and projection, history, saved queries, import and export, structure and
+  indexes, query planner, profiler, backup and restore (#153)
+- [ ] MongoDB: private certificate authorities (#29)
+- [ ] MongoDB: try the screens in the native window, and backup through an SSH tunnel (#153)
 - [x] Redis: standalone connection, TLS, SSH tunnel, key tree, keys screen and safety (#30)
 - [ ] Redis: Sentinel and Cluster modes (#30)
 - [x] Cassandra: connection, tree, CQL editor with the table's keys, safety (#31)

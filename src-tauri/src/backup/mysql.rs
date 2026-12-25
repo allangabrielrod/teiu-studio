@@ -176,7 +176,7 @@ pub(super) fn check_tools(server: u32, dirs: &[PathBuf]) -> Result<()> {
 pub(super) struct Private(PathBuf);
 
 impl Private {
-    fn new() -> Result<Self> {
+    pub(super) fn new() -> Result<Self> {
         let path = std::env::temp_dir().join(format!("{PRIVATE_PREFIX}{}", uuid::Uuid::new_v4()));
         let mut builder = DirBuilder::new();
         #[cfg(unix)]
@@ -185,7 +185,11 @@ impl Private {
         Ok(Self(path))
     }
 
-    fn file(&self, name: &str, contents: &str) -> Result<PathBuf> {
+    pub(super) fn path(&self, name: &str) -> PathBuf {
+        self.0.join(name)
+    }
+
+    pub(super) fn file(&self, name: &str, contents: &str) -> Result<PathBuf> {
         let path = self.0.join(name);
         let mut options = OpenOptions::new();
         options.write(true).create_new(true);
@@ -364,9 +368,9 @@ pub(super) fn connecting(
 
 /// What the tool writes, removing the password's file once it starts to: the
 /// tool has read it by then.
-struct SignedIn<R> {
-    from: R,
-    options: Option<PathBuf>,
+pub(super) struct SignedIn<R> {
+    pub(super) from: R,
+    pub(super) options: Option<PathBuf>,
 }
 
 impl<R: Read> Read for SignedIn<R> {

@@ -172,12 +172,12 @@ describe("switchEngine to and from Cassandra", () => {
 });
 
 describe("worksWith", () => {
-  it("offers no import and export to an engine that stores documents", () => {
+  it("offers no import and export to an engine that stores keys", () => {
     // Arrange
-    const mongo = engines.find((e) => e.id === "mongodb")!;
+    const redis = engines.find((e) => e.id === "redis")!;
 
     // Act
-    const works = worksWith(mongo, "transfer");
+    const works = worksWith(redis, "transfer");
 
     // Assert
     expect(works).toBe(false);

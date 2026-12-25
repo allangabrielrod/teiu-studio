@@ -5,7 +5,10 @@ use async_trait::async_trait;
 use mongodb::bson::{Bson, Document};
 use serde::{Deserialize, Serialize};
 
-use super::{DbError, ErrorKind, Result};
+use tokio::sync::watch;
+
+use super::{DbError, ErrorKind, Result, StatsSnapshot};
+use crate::import::{Format, Imported};
 
 /// Operators that run JavaScript on the server, or write what a query reads.
 const FORBIDDEN: [&str; 5] = ["$where", "$function", "$accumulator", "$out", "$merge"];
@@ -35,6 +38,84 @@ pub struct DocumentPage {
     pub total: Option<u64>,
 }
 
+/// What a find asks for, each as extended JSON; an empty one is left out.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct FindQuery {
+    #[serde(default)]
+    pub filter: String,
+    #[serde(default)]
+    pub sort: String,
+    #[serde(default)]
+    pub projection: String,
+}
+
+impl FindQuery {
+    pub fn filtered(filter: &str) -> Self {
+        Self {
+            filter: filter.to_owned(),
+            ..Self::default()
+        }
+    }
+
+    /// The filter, sort and projection, checked.
+    pub fn parse(&self) -> Result<(Document, Option<Document>, Option<Document>)> {
+        Ok((
+            parse_filter(&self.filter)?,
+            parse_sort(&self.sort)?,
+            parse_projection(&self.projection)?,
+        ))
+    }
+
+    /// The text the history and the saved queries keep. `src/features/documents/find.ts`
+    /// reads it back.
+    pub fn text(&self, collection: &CollectionRef) -> String {
+        let mut text = format!("find {}.{}", collection.database, collection.name);
+        for (name, value) in [
+            ("filter", &self.filter),
+            ("sort", &self.sort),
+            ("projection", &self.projection),
+        ] {
+            // One line each.
+            let value = value.replace(['\r', '\n'], " ");
+            if !value.trim().is_empty() {
+                text.push_str(&format!("\n{name} {}", value.trim()));
+            }
+        }
+        text
+    }
+}
+
+/// A field of the documents sampled from a collection.
+#[derive(Debug, Clone, Serialize)]
+pub struct Field {
+    /// Dot notation, as a filter names it.
+    pub path: String,
+    pub types: Vec<String>,
+    /// Sampled documents that have it.
+    pub count: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CollectionIndex {
+    pub name: String,
+    /// The key document, as extended JSON.
+    pub keys: String,
+    pub unique: bool,
+    /// The other options, such as `sparse`, as extended JSON; empty without any.
+    pub options: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CollectionStructure {
+    /// Documents looked at.
+    pub sampled: u64,
+    pub fields: Vec<Field>,
+    pub indexes: Vec<CollectionIndex>,
+}
+
+/// Told each document of an export, in order. An error stops the read.
+pub type DocumentSink<'a> = &'a mut (dyn FnMut(&Document) -> Result<()> + Send);
+
 /// `original` is always the text of a document as it was found: the write is
 /// refused if the stored document no longer matches it.
 #[async_trait]
@@ -42,10 +123,45 @@ pub trait DocumentStore: Send + Sync {
     async fn find(
         &self,
         collection: &CollectionRef,
-        filter: &str,
+        query: &FindQuery,
         skip: u64,
         limit: u32,
     ) -> Result<DocumentPage>;
+    /// Runs the find under `explain`, which reads but writes nothing.
+    async fn explain_documents(
+        &self,
+        collection: &CollectionRef,
+        query: &FindQuery,
+    ) -> Result<serde_json::Value>;
+    /// Reads every document that matches, whole. Stops when `cancel` becomes true.
+    async fn read(
+        &self,
+        collection: &CollectionRef,
+        query: &FindQuery,
+        sink: DocumentSink<'_>,
+        cancel: watch::Receiver<bool>,
+    ) -> Result<()>;
+    /// Adds the documents of a CSV or JSON file.
+    async fn add_from_file(
+        &self,
+        collection: &CollectionRef,
+        format: Format,
+        text: &str,
+        cancel: watch::Receiver<bool>,
+    ) -> Result<Imported>;
+    /// The fields of a sample of the documents, and the indexes.
+    async fn structure(&self, collection: &CollectionRef) -> Result<CollectionStructure>;
+    async fn create_index(
+        &self,
+        collection: &CollectionRef,
+        keys: &str,
+        unique: bool,
+    ) -> Result<()>;
+    async fn drop_index(&self, collection: &CollectionRef, name: &str) -> Result<()>;
+    /// What the database's profiler holds.
+    async fn statistics(&self, database: &str) -> Result<StatsSnapshot>;
+    async fn profiling_level(&self, database: &str) -> Result<i32>;
+    async fn set_profiling_level(&self, database: &str, level: i32) -> Result<()>;
     async fn insert(&self, collection: &CollectionRef, text: &str) -> Result<()>;
     async fn replace(&self, collection: &CollectionRef, original: &str, text: &str) -> Result<()>;
     async fn delete(&self, collection: &CollectionRef, original: &str) -> Result<()>;
@@ -79,6 +195,43 @@ pub fn parse_filter(text: &str) -> Result<Document> {
     }
 }
 
+/// The order of a find: each field is 1, -1 or a text score.
+pub fn parse_sort(text: &str) -> Result<Option<Document>> {
+    if text.trim().is_empty() {
+        return Ok(None);
+    }
+    let sort = parse(text)?;
+    let ordered = |value: &Bson| match value {
+        Bson::Int32(n) => n.unsigned_abs() == 1,
+        Bson::Int64(n) => n.unsigned_abs() == 1,
+        Bson::Double(n) => n.abs() == 1.0,
+        Bson::Document(score) => {
+            score.get_str("$meta").ok() == Some("textScore") && score.len() == 1
+        }
+        _ => false,
+    };
+    if !sort.values().all(ordered) {
+        return Err(DbError::new(
+            ErrorKind::Sql,
+            "Sort each field by 1, ascending, or -1, descending",
+        ));
+    }
+    Ok((!sort.is_empty()).then_some(sort))
+}
+
+/// The fields a find returns. It can hold expressions, so it is checked as a
+/// filter is.
+pub fn parse_projection(text: &str) -> Result<Option<Document>> {
+    if text.trim().is_empty() {
+        return Ok(None);
+    }
+    let projection = parse(text)?;
+    if let Some(operator) = forbidden(&projection) {
+        return Err(DbError::new(ErrorKind::ReadOnly, "A projection cannot use {0}").arg(operator));
+    }
+    Ok((!projection.is_empty()).then_some(projection))
+}
+
 fn forbidden(document: &Document) -> Option<&str> {
     fn within(value: &Bson) -> Option<&str> {
         match value {
@@ -96,9 +249,34 @@ fn forbidden(document: &Document) -> Option<&str> {
     })
 }
 
-pub fn show(document: &Document) -> Shown {
+/// The whole document as extended JSON that keeps its types.
+pub fn extended(document: &Document) -> String {
     let mut text = String::new();
     write_document(document, 0, &mut text);
+    text
+}
+
+/// As [`extended`], for one value on one line.
+pub fn extended_value(value: &Bson) -> String {
+    match value {
+        Bson::Int64(number) => format!("{{\"$numberLong\":\"{number}\"}}"),
+        Bson::Document(document) => {
+            let fields: Vec<_> = document
+                .iter()
+                .map(|(key, value)| format!("{}:{}", quoted(key), extended_value(value)))
+                .collect();
+            format!("{{{}}}", fields.join(","))
+        }
+        Bson::Array(values) => {
+            let items: Vec<_> = values.iter().map(extended_value).collect();
+            format!("[{}]", items.join(","))
+        }
+        other => other.clone().into_relaxed_extjson().to_string(),
+    }
+}
+
+pub fn show(document: &Document) -> Shown {
+    let mut text = extended(document);
     if text.len() > SHOWN {
         let end = (0..=SHOWN).rev().find(|&i| text.is_char_boundary(i));
         text.truncate(end.unwrap_or(0));
@@ -251,6 +429,57 @@ mod tests {
 
         // Assert
         assert!(filter.is_empty());
+    }
+
+    #[test]
+    fn refuses_a_sort_that_is_not_a_direction() {
+        // Act
+        let result = parse_sort(r#"{"name": "up"}"#);
+
+        // Assert
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn reads_a_descending_sort() {
+        // Act
+        let sort = parse_sort(r#"{"stock": -1}"#).unwrap();
+
+        // Assert
+        assert_eq!(sort, Some(doc! { "stock": -1_i64 }));
+    }
+
+    #[test]
+    fn refuses_a_projection_that_runs_javascript() {
+        // Act
+        let result =
+            parse_projection(r#"{"x": {"$function": {"body": "1", "args": [], "lang": "js"}}}"#);
+
+        // Assert
+        assert_eq!(result.unwrap_err().values.args, ["$function"]);
+    }
+
+    #[test]
+    fn writes_a_find_as_one_line_per_part() {
+        // Arrange
+        let collection = CollectionRef {
+            database: "shop".into(),
+            name: "a.b".into(),
+        };
+        let query = FindQuery {
+            filter: r#"{"a": 1}"#.into(),
+            sort: String::new(),
+            projection: r#"{"a": 1}"#.into(),
+        };
+
+        // Act
+        let text = query.text(&collection);
+
+        // Assert
+        assert_eq!(
+            text,
+            "find shop.a.b\nfilter {\"a\": 1}\nprojection {\"a\": 1}"
+        );
     }
 
     #[test]

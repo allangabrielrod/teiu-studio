@@ -8,6 +8,12 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- MongoDB: sort and projection, history and saved queries, a structure view with the fields of
+  a sample and the indexes (create and drop), a query planner over `explain`, a profiler with
+  its level, export to JSON and CSV, import of both, and backup and restore with `mongodump`
+  and `mongorestore`. Read-only and production connections cannot import, restore, change
+  indexes or change the profiler's level.
+
 - MongoDB connections, by fields or a connection string, with TLS and SSH tunnel, an object
   browser, and a documents screen with a JSON filter, tree, JSON and table views, and adding,
   editing and deleting one document. Read-only and production connections cannot write.

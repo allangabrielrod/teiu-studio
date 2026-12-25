@@ -18,6 +18,7 @@ export function BackupScreen() {
   const version = useApp((s) => (s.activeId ? (s.treeVersion[s.activeId] ?? 0) : 0));
   const { problem, failure, restored, running, startedAt, picked } = useBackup();
   const id = active?.id;
+  const documents = !!engineOf(active).documents;
   const [databases, setDatabases] = useState<string[]>([]);
 
   useEffect(() => void useBackup.getState().load(), []);
@@ -27,10 +28,11 @@ export function BackupScreen() {
   useEffect(() => {
     if (!id || !connected) return setDatabases([]);
     api.treeChildren(id, { kind: "databases" }).then(
-      (nodes) => setDatabases(nodes.map((n) => n.label)),
+      // MongoDB's own databases hold users and replication, which are not backed up.
+      (nodes) => setDatabases(nodes.map((n) => n.label).filter((name) => !documents || !["admin", "config", "local"].includes(name))),
       () => setDatabases([]),
     );
-  }, [id, connected, version]);
+  }, [id, connected, version, documents]);
 
   return (
     <main className="main" style={{ overflow: "auto" }}>
@@ -65,11 +67,17 @@ function Problem({ error }: { error: DbError }) {
   );
 }
 
+/** The database to start with: MongoDB's sessions are on the one they sign in to, which is not one to back up. */
+function useStartingDatabase(databases: string[]) {
+  const current = useDatabaseName();
+  return engineOf(useActive()).documents && !databases.includes(current) ? (databases[0] ?? current) : current;
+}
+
 function BackUpPanel({ databases }: { databases: string[] }) {
   const t = useT();
   const active = useActive();
   const connected = useApp((s) => !!s.activeId && !!s.connected[s.activeId]);
-  const current = useDatabaseName();
+  const current = useStartingDatabase(databases);
   const { folder, running } = useBackup();
   const [picked, setPicked] = useState<string | null>(null);
   const [contents, setContents] = useState<BackupContents>("full");
@@ -79,6 +87,7 @@ function BackUpPanel({ databases }: { databases: string[] }) {
   const [repeated, setRepeated] = useState("");
   const database = picked && databases.includes(picked) ? picked : current;
   const unmatched = encrypt && (!password || password !== repeated);
+  const documents = !!engineOf(active).documents;
 
   const backUp = () => {
     // Kept here no longer than the request needs it.
@@ -101,7 +110,7 @@ function BackUpPanel({ databases }: { databases: string[] }) {
         <label className="field">
           {t("Contents")}
           <select value={contents} onChange={(e) => setContents(e.target.value as BackupContents)}>
-            {Object.entries(contentsNames).map(([value, name]) => <option key={value} value={value}>{t(name)}</option>)}
+            {Object.entries(contentsNames).filter(([value]) => !documents || value === "full").map(([value, name]) => <option key={value} value={value}>{t(documents ? "Documents and indexes" : name)}</option>)}
           </select>
         </label>
         <div className="field" style={{ gridColumn: "1 / -1" }}>
@@ -135,6 +144,7 @@ function BackUpPanel({ databases }: { databases: string[] }) {
           </>
         )}
         {engineOf(active).id === "mysql" && <span className="mu wide">{t("Only InnoDB tables are copied as they were at one moment.")}</span>}
+        {documents && <span className="mu wide">{t("Writes made during the backup may be in it only in part.")}</span>}
         <button className="btn pri wide" style={{ justifyContent: "center" }} disabled={!connected || !!running || unmatched} onClick={backUp}>
           {t("Back up {0}", database)}
         </button>
@@ -147,7 +157,7 @@ function SchedulePanel({ databases }: { databases: string[] }) {
   const t = useT();
   const active = useActive();
   const language = useApp((s) => s.language);
-  const current = useDatabaseName();
+  const current = useStartingDatabase(databases);
   const saved = useBackup((s) => s.schedules.find((x) => x.connectionId === active?.id));
   const defaults = usePreferences((s) => s.values);
   /** What is chosen while the schedule is off. */
@@ -212,8 +222,8 @@ function BackupList() {
   const current = useDatabaseName();
   const { backups, running } = useBackup();
   const own = backups.filter((b) => b.connectionId === active?.id);
-  /** MySQL has no tool that reads a dump back, so less is checked. */
-  const mysql = engineOf(active).id === "mysql";
+  /** MySQL and MongoDB have no tool that reads a backup back without restoring it, so less is checked. */
+  const mysql = ["mysql", "mongodb"].includes(engineOf(active).id);
 
   return (
     <section className="panel" style={{ flex: 1, minHeight: 160 }} aria-label={t("Backups")}>

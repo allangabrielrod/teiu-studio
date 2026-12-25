@@ -1,5 +1,6 @@
 /** Turns cumulative statement statistics snapshots into figures over time. */
 import type { Engine, StatementStats } from "../../ipc";
+import { parseFind } from "../documents/find";
 
 export const SLOW_MS = 40;
 export const CHART_MINUTES = 24;
@@ -78,6 +79,7 @@ export const formatMs = (ms: number) => `${ms.toFixed(ms >= 10 ? 0 : ms >= 1 ? 1
 const declarations = /^\((?=@)(?:[^()]|\([^()]*\))*\)/;
 
 export function explainable(query: string, engine: Engine = "postgres"): "ready" | "needsValues" | null {
+  if (engine === "mongodb") return wholeFind(query) ? "ready" : null;
   const sent = engine === "sqlserver" ? query.replace(declarations, "") : query;
   const text = sent.replace(/^(\s|\/\*[\s\S]*?\*\/|--[^\n]*\n)+/, "");
   const mysql = engine === "mysql";
@@ -87,6 +89,18 @@ export function explainable(query: string, engine: Engine = "postgres"): "ready"
   if (engine === "sqlserver") return /(^|[^@\w])@\w/.test(text) ? "needsValues" : "ready";
   // The statistics replace constants with $1, $2… (MySQL: ? and ...), which have no value to run with.
   return (mysql ? /\?|\(\.\.\.\)/ : /\$\d/).test(text) ? "needsValues" : "ready";
+}
+
+/** A find whose parts are all there to be read: one cut short is not. */
+function wholeFind(text: string) {
+  const find = parseFind(text);
+  if (!find) return false;
+  try {
+    Object.values(find.query).forEach((part) => part && JSON.parse(part));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** A MySQL digest writes `COUNT ( * )`, which the server refuses with that space. */

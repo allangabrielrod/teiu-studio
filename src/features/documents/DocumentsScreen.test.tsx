@@ -7,7 +7,10 @@ import type { Profile } from "../../ipc";
 const text = '{"_id": {"$oid": "65a0f1c2e4b0f1c2e4b0f1c2"}, "name": "Desk lamp"}';
 const findDocuments = vi.fn(async () => ({ documents: [{ text, editable: true }], total: 1 }));
 const deleteDocument = vi.fn(async () => {});
-vi.mock("../../ipc", () => ({ api: { findDocuments, deleteDocument }, toDbError: (e: unknown) => e }));
+const collectionStructure = vi.fn(async () => ({ sampled: 1, fields: [], indexes: [{ name: "name_1", keys: '{"name":1}', unique: false, options: "" }] }));
+const dropIndex = vi.fn(async () => {});
+const listHistory = vi.fn(async () => []);
+vi.mock("../../ipc", () => ({ api: { findDocuments, deleteDocument, collectionStructure, dropIndex, listHistory }, toDbError: (e: unknown) => e }));
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -101,5 +104,56 @@ describe("documents screen", () => {
 
     // Assert
     expect(button("Delete").disabled).toBe(true);
+  });
+
+  it("waits for Find before running a find opened from the history", async () => {
+    // Arrange
+    useApp.setState({ connections: [profile], activeId: "m", connected: { m: true } });
+    useDocuments.getState().select({ connectionId: "m", database: "catalog", name: "products", view: false, pending: true });
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+
+    // Act
+    await act(async () => root.render(<DocumentsScreen />));
+
+    // Assert
+    expect(findDocuments).not.toHaveBeenCalled();
+  });
+
+  it("sends the sort and the projection, and records the find", async () => {
+    // Arrange
+    useApp.setState({ connections: [profile], activeId: "m", connected: { m: true } });
+    const query = { filter: "", sort: '{"name": 1}', projection: '{"name": 1}' };
+    useDocuments.getState().select({ connectionId: "m", database: "catalog", name: "products", view: false, pending: true, query });
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    await act(async () => root.render(<DocumentsScreen />));
+
+    // Act
+    await press("Find");
+
+    // Assert
+    expect(findDocuments).toHaveBeenCalledWith("m", { database: "catalog", name: "products" }, query, 0, 50, expect.anything(), true);
+  });
+
+  it("drops no index before it is confirmed", async () => {
+    // Arrange
+    await mount();
+    await press("Structure");
+
+    // Act
+    await press("Drop");
+
+    // Assert
+    expect(dropIndex).not.toHaveBeenCalled();
+  });
+
+  it("drops no index on a read-only connection", async () => {
+    // Arrange
+    await mount({ readOnly: true });
+
+    // Act
+    await press("Structure");
+
+    // Assert
+    expect(button("Drop").disabled).toBe(true);
   });
 });
