@@ -30,11 +30,16 @@ use scylla::policies::host_filter::HostFilter;
 use scylla::response::{PagingState, PagingStateResponse};
 use scylla::statement::Consistency;
 use scylla::statement::unprepared::Statement;
-use scylla::value::Row;
+use scylla::value::{CqlValue, Row};
 use tokio::sync::{Mutex, watch};
 use uuid::Uuid;
 
-use super::cassandra_value::cell;
+mod edit;
+pub mod import;
+mod schema;
+mod trace;
+
+use super::cassandra_value::{cell, literal};
 use super::postgres::{ROWS_PER_EVENT, clip};
 use super::{
     Change, ClusteringKey, ColumnDefinition, ColumnType, DbError, Engine, ErrorKind, EventSink,
@@ -236,6 +241,8 @@ pub struct CassandraSession {
     writable: AtomicBool,
     timeout: StdMutex<Option<u32>>,
     version: u32,
+    /// The columns of the tables the table editor loaded, by keyspace and name.
+    loaded: StdMutex<edit::Loaded>,
     /// The tunnel and its local port last as long as the session.
     _tunnel: Option<(Tunnel, Forward)>,
 }
@@ -270,6 +277,9 @@ impl CassandraSession {
             .default_execution_profile_handle(execution)
             .connection_timeout(CONNECT_TIMEOUT)
             .pool_size(PoolSize::PerHost(NonZeroUsize::MIN))
+            // A trace is written after the answer it belongs to.
+            .tracing_info_fetch_attempts(trace::FETCH_ATTEMPTS)
+            .tracing_info_fetch_interval(trace::FETCH_INTERVAL)
             // The tree reads the schema itself.
             .fetch_schema_metadata(false);
         builder = match &tunnel {
@@ -331,6 +341,7 @@ impl CassandraSession {
             writable,
             timeout: Default::default(),
             version: 0,
+            loaded: Default::default(),
             _tunnel: None,
         };
         // Also tells that the pool can serve queries.
@@ -536,6 +547,104 @@ impl CassandraSession {
     }
 }
 
+impl CassandraSession {
+    /// Every row of a table or view, each value written by `text`, which is told
+    /// the position of its column.
+    async fn read_all(
+        &self,
+        schema: &str,
+        table: &str,
+        sink: RowSink<'_>,
+        cancel: watch::Receiver<bool>,
+        text: impl Fn(usize, &CqlValue) -> String + Send,
+    ) -> Result<()> {
+        let mut statement =
+            Statement::new(format!("SELECT * FROM {}.{}", quote(schema), quote(table)));
+        statement.set_page_size(1_000);
+        let mut state = PagingState::start();
+        let mut first = true;
+        loop {
+            if *cancel.borrow() {
+                return Err(DbError::new(ErrorKind::Cancelled, "Export cancelled"));
+            }
+            let request = self
+                .driver
+                .query_single_page(statement.clone(), (), state.clone());
+            let (result, next) = tokio::time::timeout(CATALOG_TIMEOUT, request)
+                .await
+                .map_err(|_| connection_error("The server did not answer in time".into()))?
+                .map_err(request_error)?;
+            let result = result.into_rows_result().map_err(DbError::other)?;
+            if first {
+                first = false;
+                sink(ReadItem::Columns(
+                    result
+                        .column_specs()
+                        .iter()
+                        .map(|c| c.name().to_owned())
+                        .collect(),
+                ))?;
+            }
+            for row in result.rows::<Row>().map_err(DbError::other)? {
+                let row = row.map_err(DbError::other)?;
+                sink(ReadItem::Row(
+                    row.columns
+                        .iter()
+                        .enumerate()
+                        .map(|(at, v)| v.as_ref().map(|v| text(at, v)))
+                        .collect(),
+                ))?;
+            }
+            match next {
+                PagingStateResponse::HasMorePages { state: more } => state = more,
+                PagingStateResponse::NoMorePages => return Ok(()),
+            }
+        }
+    }
+
+    /// The rows of a table as the literals of its `INSERT`s. A view takes none,
+    /// and a counter can only be added to, so neither is exported.
+    async fn read_literals(
+        &self,
+        keyspace: &str,
+        table: &str,
+        sink: RowSink<'_>,
+        cancel: watch::Receiver<bool>,
+    ) -> Result<()> {
+        let mut tables = self.columns(keyspace, Some(table)).await?;
+        let columns = tables.remove(table).unwrap_or_default();
+        if columns.iter().any(|c| c.data_type == "counter") {
+            return Err(DbError::other(
+                "A counter table cannot be exported as inserts: a counter can only be added to",
+            ));
+        }
+        let views = self
+            .names(
+                "SELECT view_name FROM system_schema.views WHERE keyspace_name = ?",
+                (keyspace,),
+            )
+            .await?;
+        if views.iter().any(|view| view == table) {
+            return Err(DbError::other(
+                "A materialized view takes no inserts: export its table",
+            ));
+        }
+        // `SELECT *` puts the keys first, then the other columns by name, static
+        // ones before the rest.
+        let mut ordered: Vec<&SchemaColumn> = columns.iter().collect();
+        ordered.sort_by_key(|c| (c.rank(), c.kind != "static", c.name.clone()));
+        let types: Vec<String> = ordered.iter().map(|c| c.data_type.clone()).collect();
+        self.read_all(keyspace, table, sink, cancel, move |at, value| {
+            match (value, types.get(at)) {
+                // A value of no bytes has no literal of its own.
+                (CqlValue::Empty, Some(kind)) => format!("blobAs{kind}(0x)"),
+                _ => literal(value),
+            }
+        })
+        .await
+    }
+}
+
 #[async_trait]
 impl Session for CassandraSession {
     fn engine(&self) -> Engine {
@@ -598,6 +707,8 @@ impl Session for CassandraSession {
                     .map(|table| Node {
                         node: NodeRef {
                             kind: kind.into(),
+                            // The table screens take the keyspace from here.
+                            schema: at.database.clone(),
                             name: Some(table.clone()),
                             ..at.clone()
                         },
@@ -682,8 +793,8 @@ impl Session for CassandraSession {
         Ok(())
     }
 
-    async fn explain(&self, _: &str, _: ScriptSink<'_>) -> Result<serde_json::Value> {
-        Err(unavailable())
+    async fn explain(&self, sql: &str, sent: ScriptSink<'_>) -> Result<serde_json::Value> {
+        self.trace(sql, sent).await
     }
 
     async fn statement_stats(&self) -> Result<StatsSnapshot> {
@@ -780,37 +891,46 @@ impl Session for CassandraSession {
         Ok(Some(keys))
     }
 
-    async fn table_rows(&self, _: &TableRef, _: &str, _: usize) -> Result<TableData> {
-        Err(unavailable())
+    async fn table_rows(&self, table: &TableRef, filter: &str, limit: usize) -> Result<TableData> {
+        self.load_rows(table, filter, limit).await
     }
 
-    fn change_statements(&self, _: &TableRef, _: &[Change]) -> Result<Vec<String>> {
-        Err(unavailable())
+    fn change_statements(&self, table: &TableRef, changes: &[Change]) -> Result<Vec<String>> {
+        Ok(self
+            .planned(table, changes)?
+            .into_iter()
+            .map(|change| format!("{};", change.sql))
+            .collect())
     }
 
-    async fn apply_changes(&self, _: &TableRef, _: &[Change], _: ScriptSink<'_>) -> Result<()> {
-        Err(unavailable())
+    async fn apply_changes(
+        &self,
+        table: &TableRef,
+        changes: &[Change],
+        sent: ScriptSink<'_>,
+    ) -> Result<()> {
+        self.apply(table, changes, sent).await
     }
 
-    async fn table_structure(&self, _: &TableRef) -> Result<TableStructure> {
-        Err(unavailable())
+    async fn table_structure(&self, table: &TableRef) -> Result<TableStructure> {
+        self.structure(table).await
     }
 
-    async fn schema_diagram(&self, _: &str, _: &str) -> Result<SchemaDiagram> {
-        Err(unavailable())
+    async fn schema_diagram(&self, _: &str, keyspace: &str) -> Result<SchemaDiagram> {
+        self.diagram(keyspace).await
     }
 
-    fn add_column_statement(&self, _: &TableRef, _: &ColumnDefinition) -> Result<String> {
-        Err(unavailable())
+    fn add_column_statement(&self, table: &TableRef, column: &ColumnDefinition) -> Result<String> {
+        schema::add_column_statement(table, column)
     }
 
     async fn add_column(
         &self,
-        _: &TableRef,
-        _: &ColumnDefinition,
-        _: ScriptSink<'_>,
+        table: &TableRef,
+        column: &ColumnDefinition,
+        sent: ScriptSink<'_>,
     ) -> Result<()> {
-        Err(unavailable())
+        self.alter_add(table, column, sent).await
     }
 
     async fn read_table(
@@ -820,48 +940,33 @@ impl Session for CassandraSession {
         sink: RowSink<'_>,
         cancel: watch::Receiver<bool>,
     ) -> Result<()> {
-        let mut statement =
-            Statement::new(format!("SELECT * FROM {}.{}", quote(schema), quote(table)));
-        statement.set_page_size(1_000);
-        let mut state = PagingState::start();
-        let mut first = true;
-        loop {
-            if *cancel.borrow() {
-                return Err(DbError::new(ErrorKind::Cancelled, "Export cancelled"));
-            }
-            let request = self
-                .driver
-                .query_single_page(statement.clone(), (), state.clone());
-            let (result, next) = tokio::time::timeout(CATALOG_TIMEOUT, request)
-                .await
-                .map_err(|_| connection_error("The server did not answer in time".into()))?
-                .map_err(request_error)?;
-            let result = result.into_rows_result().map_err(DbError::other)?;
-            if first {
-                first = false;
-                sink(ReadItem::Columns(
-                    result
-                        .column_specs()
-                        .iter()
-                        .map(|c| c.name().to_owned())
-                        .collect(),
-                ))?;
-            }
-            for row in result.rows::<Row>().map_err(DbError::other)? {
-                let row = row.map_err(DbError::other)?;
-                sink(ReadItem::Row(
-                    row.columns.iter().map(|v| v.as_ref().map(cell)).collect(),
-                ))?;
-            }
-            match next {
-                PagingStateResponse::HasMorePages { state: more } => state = more,
-                PagingStateResponse::NoMorePages => return Ok(()),
-            }
-        }
+        self.read_all(schema, table, sink, cancel, |_, value| cell(value))
+            .await
     }
 
-    async fn import(&self, _: &ImportData, _: watch::Receiver<bool>) -> Result<Imported> {
-        Err(unavailable())
+    /// The values are written as CQL literals.
+    async fn read_table_for_inserts(
+        &self,
+        schema: &str,
+        table: &str,
+        sink: RowSink<'_>,
+        cancel: watch::Receiver<bool>,
+    ) -> Result<()> {
+        self.read_literals(schema, table, sink, cancel).await
+    }
+
+    /// No statement that writes can be undone, so each one is confirmed.
+    async fn irreversible(&self, statements: &[crate::import::Statement]) -> Result<Vec<usize>> {
+        Ok(statements
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| !cql::reads_only(&s.sql))
+            .map(|(at, _)| at)
+            .collect())
+    }
+
+    async fn import(&self, data: &ImportData, cancel: watch::Receiver<bool>) -> Result<Imported> {
+        self.import_data(data, cancel).await
     }
 
     async fn server_version(&self) -> Result<u32> {

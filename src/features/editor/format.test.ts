@@ -145,7 +145,7 @@ describe("formatSql for MySQL", () => {
 describe("formatSql for an engine without a dialect", () => {
   it("refuses the script", () => {
     // Act
-    const result = formatSql("select 1", { engine: "cassandra" });
+    const result = formatSql("select 1", { engine: "redis" });
 
     // Assert
     expect(result).toBeNull();
@@ -313,6 +313,43 @@ describe("formatSql for SQL Server", () => {
   it("never moves a column alias named go onto a line of its own", () => {
     // Act
     const result = tsql("select a as x, go from t");
+
+    // Assert
+    expect(result).toBeNull();
+  });
+});
+
+describe("formatSql for CQL", () => {
+  const cql = (script: string) => formatSql(script, { engine: "cassandra" });
+
+  it("puts ALLOW FILTERING on a line of its own", () => {
+    // Act
+    const result = cql("select * from t where a = 1 allow filtering");
+
+    // Assert
+    expect(result).toBe("SELECT\n  *\nFROM\n  t\nWHERE\n  a = 1\nALLOW FILTERING");
+  });
+
+  it("keeps a UUID and a duration whole", () => {
+    // Act
+    const result = cql("select * from t where k = 550e8400-e29b-41d4-a716-446655440000 and d = -1mo2d");
+
+    // Assert
+    expect(result).toContain("k = 550e8400-e29b-41d4-a716-446655440000\n  AND d = -1mo2d");
+  });
+
+  it("keeps a collection type and a map literal as written", () => {
+    // Act
+    const result = cql("alter table t add m frozen<list<int>>; update t set n = {'a': 1} where k = 1");
+
+    // Assert
+    expect(result).toContain("frozen<list<int>>");
+    expect(result).toContain("{'a': 1}");
+  });
+
+  it("leaves a script with an unclosed comment alone", () => {
+    // Act
+    const result = cql("select 1 /* open");
 
     // Assert
     expect(result).toBeNull();

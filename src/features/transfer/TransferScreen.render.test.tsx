@@ -53,3 +53,37 @@ describe("TransferScreen", () => {
     expect(host.textContent).toContain("SQL inserts");
   });
 });
+
+describe("TransferScreen on Cassandra", () => {
+  const profile = { id: "c", name: "c", engine: "cassandra" as const, host: "h", port: 9042, database: "d", user: "u", ssl: "off" as const, environment: "development" as const, readOnly: false };
+
+  const show = async () => {
+    useApp.setState({ connections: [profile], activeId: "c", connected: { c: true }, completion: { c: [{ schema: "d", table: "t", view: false, columns: [] }] } });
+    const host = document.body.appendChild(document.createElement("div"));
+    await act(async () => mount(host).render(<TransferScreen />));
+    return host;
+  };
+
+  it("offers CQL inserts for a table", async () => {
+    // Act
+    const host = await show();
+
+    // Assert
+    expect(host.textContent).toContain("CQL inserts");
+  });
+
+  it("says the inserts are not a backup", async () => {
+    // Arrange
+    const host = await show();
+    const format = [...host.querySelectorAll("select")].find((s) => s.querySelector('option[value="sql"]'))!;
+
+    // Act
+    await act(async () => {
+      format.value = "sql";
+      format.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+
+    // Assert
+    expect(host.textContent).toContain("This is not a backup");
+  });
+});

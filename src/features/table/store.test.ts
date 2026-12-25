@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({ tableRows: vi.fn(), previewChanges: vi.fn(), applyChanges: vi.fn() }));
-vi.mock("../../ipc", () => ({ api, toDbError: (e: unknown) => ({ kind: "sql", message: String(e) }) }));
+vi.mock("../../ipc", () => ({ api, toDbError: (e: unknown) => (typeof e === "object" ? e : { kind: "sql", message: String(e) }) }));
 
 const { useTables, tableKey } = await import("./store");
 
@@ -78,5 +78,21 @@ describe("forget", () => {
 
     // Assert
     expect(state()).toBeUndefined();
+  });
+});
+
+describe("a failure after some changes went in", () => {
+  it("keeps only the changes that were not applied", async () => {
+    // Arrange
+    useTables.getState().addRow(table);
+    await useTables.getState().openReview(table);
+    const left = state().added[1];
+    api.applyChanges.mockImplementation(() => Promise.reject({ kind: "other", message: "no", partial: true, detailArgs: ["1", "2"] }));
+
+    // Act
+    await useTables.getState().apply(table);
+
+    // Assert
+    expect(state().added).toEqual([left]);
   });
 });

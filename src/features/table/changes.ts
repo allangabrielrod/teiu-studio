@@ -95,6 +95,15 @@ export function removeAdded(pending: Pending, id: number): Pending {
 
 export const countChanges = (pending: Pending) => Object.keys(pending.changed).length + pending.added.length;
 
+/** What is left to apply once the first `applied` of `toChanges` are in the database. */
+export function dropApplied(pending: Pending, applied: number): Pending {
+  const changed = Object.entries(pending.changed);
+  return {
+    changed: Object.fromEntries(changed.slice(applied)),
+    added: pending.added.slice(Math.max(0, applied - changed.length)),
+  };
+}
+
 const columnValues = (values: Record<string, Cell>) =>
   Object.entries(values).map(([column, value]) => ({ column, value }));
 

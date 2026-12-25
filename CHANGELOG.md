@@ -37,6 +37,10 @@ All notable changes are listed here. The format follows
   first; a query planner that measures queries and only estimates the plan of statements that
   write; and a profiler over the statements in the shared pool. Backup and restore are not
   offered for Oracle: Data Pump and RMAN run on the server, and the app says so.
+- Cassandra: a table editor whose changes never overwrite newer data, table structure with Add
+  column, a diagram of the tables of a keyspace, CSV, JSON and CQL import, CQL inserts of a
+  table, Format query and, as the query planner, the trace of a `SELECT`. Cassandra has no
+  transaction: a failure says what stays applied. There is no profiler or backup.
 - Cassandra connections with contact points, local datacenter, keyspace, TLS and SSH tunnel,
   a tree of keyspaces, tables, materialized views, user types, functions and roles, and a CQL
   editor with completion that shows the partition and clustering keys of the table queried.
