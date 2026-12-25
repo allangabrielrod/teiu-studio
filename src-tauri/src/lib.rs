@@ -67,6 +67,8 @@ pub fn run() {
             commands::disconnect,
             commands::disconnect_if_idle,
             commands::tree_children,
+            commands::object_definition,
+            commands::drop_object,
             document_commands::find_documents,
             document_commands::insert_document,
             document_commands::replace_document,

@@ -3,6 +3,7 @@ import { api, toDbError, type DbError, type HostKey, type Profile, type Risk, ty
 import { translate, type Language } from "../i18n";
 import { applyEvent, startRun, type Run } from "../features/results/run";
 import { useTables, type OpenTable } from "../features/table/store";
+import { useObjects } from "../features/objects/store";
 import { usePreferences } from "../features/settings/preferences";
 import { forgetUsed, markUsed } from "../features/home/lastUsed";
 import { readDatabases, useTreeMemory, writeDatabases } from "../features/tree/memory";
@@ -246,6 +247,8 @@ export const useApp = create<State>()((set, get) => {
     },
 
     async open(id) {
+      // Another connection is shown with its editor, not the object left on screen.
+      if (get().activeId !== id) useObjects.getState().deselect();
       set({ activeId: id, screen: { name: "workspace" }, connectError: null });
       if (get().connected[id]) markUsed(id);
       if (get().connected[id] || get().connecting === id) return;
@@ -346,6 +349,7 @@ export const useApp = create<State>()((set, get) => {
       dropSession(profile.id);
       // It may point at another server now, where the pending edits do not belong.
       useTables.getState().forget(profile.id);
+      useObjects.getState().forget(profile.id);
       set((s) => ({ databases: without(s.databases, profile.id) }));
       await get().load();
       await get().open(profile.id);
@@ -361,6 +365,7 @@ export const useApp = create<State>()((set, get) => {
         await api.deleteConnection(id);
         dropSession(id);
         useTables.getState().forget(id);
+        useObjects.getState().forget(id);
         useTreeMemory.getState().forget(id);
         forgetUsed(id);
         set((s) => ({
@@ -377,6 +382,7 @@ export const useApp = create<State>()((set, get) => {
 
     newTab() {
       const id = ++tabSeq;
+      useObjects.getState().deselect();
       set((s) => ({ tabs: [...s.tabs, { id, label: `query_${id}.sql`, sql: "" }], tabId: id, selection: "", keyConsole: true }));
     },
     async openQuery(sql, connectionId) {
@@ -398,6 +404,8 @@ export const useApp = create<State>()((set, get) => {
     savedChanged,
     askSave(open) {
       if (!open) return set({ saving: null });
+      // An object tab hides the editor: there is nothing on screen to save.
+      if (useObjects.getState().activeId) return;
       const { tabs, tabId } = get();
       if (tabs.find((t) => t.id === tabId)?.sql.trim()) set({ saving: tabId });
       else get().notify("Write a query before saving");
@@ -495,7 +503,10 @@ export const useApp = create<State>()((set, get) => {
         return { tabs, tabId: s.tabId === id ? tabs[Math.max(0, index - 1)].id : s.tabId };
       });
     },
-    pickTab: (tabId) => set({ tabId }),
+    pickTab(tabId) {
+      useObjects.getState().deselect();
+      set({ tabId });
+    },
     setSql: (tabId, sql) => set((s) => ({ tabs: s.tabs.map((t) => (t.id === tabId ? { ...t, sql } : t)) })),
 
     async run(sql, confirmed = false) {

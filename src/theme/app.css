@@ -327,3 +327,6 @@ dialog.approval::backdrop { background: transparent; }
 .jpath > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text; -webkit-user-select: text; }
 .jhint { font-size: 12px; }
 .jfoot { padding: 0 var(--space-12) var(--space-8); font-size: 12px; }
+.definition { flex: 1; min-height: 0; overflow: auto; padding: 10px 14px; background: var(--bg); }
+.definition pre { margin: 0; font-size: 13px; line-height: 22px; user-select: text; }
+.tree-filter { flex: none; width: 100%; height: 28px; margin: 0 0 6px; box-sizing: border-box; }

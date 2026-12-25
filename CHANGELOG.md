@@ -10,6 +10,11 @@ All notable changes are listed here. The format follows
 
 - Cells of query results and of the table editor can be selected with the mouse or the
   keyboard and copied as tab-separated text, with column names, as CSV or as JSON (#178).
+- PostgreSQL: tables, views, materialized views, functions, sequences and types open in tabs,
+  with their data, columns, indexes and definition.
+- PostgreSQL: a menu on each object, with **New query**, **Copy name** and **Drop…**, which
+  asks for confirmation.
+- A **Filter objects** field above the object tree.
 - In the table editor, `json` and `jsonb` values open in a side panel to view and edit them as a
   tree or as text, with validation. Numbers keep every digit (#108).
 
@@ -18,6 +23,13 @@ All notable changes are listed here. The format follows
 - **Review changes** shows a diff by row, unified or side by side, with long lines wrapped and
   each row collapsible. The statements that **Apply** runs are in a **SQL** tab, and the review
   covers the table while it is open (#109).
+- PostgreSQL: clicking a table in the tree opens its tab. The table editor is one click away,
+  in **Edit data**.
+
+### Fixed
+
+- SQL Server: browsing the tree, opening a table or its structure and the other reads of the
+  catalog no longer fail with a deadlock (error 1205) while tables are being changed.
 
 ## [0.4.0] - 2026-12-25
 
