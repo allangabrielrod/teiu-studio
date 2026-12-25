@@ -385,8 +385,9 @@ statement, and is enforced by asking the server to stop it.
 **Partial.** Connections with SQL Server authentication, the object browser, the editor,
 history, saved queries, export (CSV, JSON and SQL inserts),
 [table editor and structure](#table-editor-and-structure-table-structure), the ER diagram, the
-formatter and safety are done. Import, the planner, the profiler and backup are planned, and
-disabled.
+formatter, safety, [import](#import-and-export-transfer), the
+[query planner](#query-planner-plan) and the [profiler](#profiler-profiler) are done. Backup is
+planned, and disabled.
 
 The tree shows the server's databases (system ones only when connected to) and logins; a
 database has its schemas and users; a schema has tables, views, stored procedures, functions,
@@ -545,6 +546,20 @@ uncommitted changes, temporary tables or session settings.
 - The index suggestion is for a measured table scan whose filter discards at least 1,000 rows
   and 90% of them, with the same kinds of filter.
 
+With SQL Server the button reads **Show execution plan**, and the plan is the server's XML
+showplan, read on a connection of its own, in the database the editor uses. It does not see the
+editor's uncommitted changes, temporary tables or session settings. The user needs `SHOWPLAN`
+on the database, and the screen says so.
+
+- Every statement is first compiled under `SET SHOWPLAN_XML ON`, which runs nothing.
+- It is measured, with `SET STATISTICS XML ON` in a transaction that is rolled back, only if
+  the plan is one `SELECT` that a read-only connection could send.
+- Anything else (`INSERT`, `UPDATE`, `DELETE`, `MERGE`, `SELECT … INTO`, a query that takes a
+  sequence number) keeps the estimated plan, and says it was not run. This works on read-only
+  connections too, since nothing runs. Destructive statements are still confirmed.
+- The index suggestion is the one SQL Server itself reports as missing, on measured and
+  estimated plans alike.
+
 ### Profiler (`Profiler`)
 
 **Done**, not yet tried in the native window. Numbers come from `pg_stat_statements`, for the
@@ -580,6 +595,16 @@ current database. When the server does not have it, the screen says so and how t
     `max_digest_length`, ending in `...`.
   - **Explain** appears once the MySQL query planner exists. The **Profile** tab and the slow
     queries of the home screen do not depend on it.
+- **SQL Server** numbers come from `sys.dm_exec_query_stats`, grouped by query hash, for the
+  current database. It needs `VIEW SERVER STATE`, or `VIEW SERVER PERFORMANCE STATE` since
+  SQL Server 2022 (`VIEW DATABASE STATE` on Azure SQL Database); without it the screen says
+  what to run.
+  - The counters are those of the plans still in the server's cache: a plan that is evicted or
+    recompiled, or a restart, takes its figures with it. Only finished executions count.
+  - Statements the server does not cache are not listed. At most 5,000 statements, those with
+    the most total time, are read.
+  - **Explain** strips the parameter declarations; a statement with `@` parameters stays in the
+    editor to be completed.
 
 ### Table editor and structure (`Table`, `Structure`)
 
@@ -679,6 +704,18 @@ On SQL Server the schema selector starts at `dbo`.
     part of the file stayed, and up to which statement was committed. CSV and JSON are refused
     for a table without transactions; `true` and `false` go into boolean columns as 1 and 0,
     and binary and bit columns take hexadecimal (`0x…`).
+  - SQL Server: a script runs batch by batch, split at `GO` (`GO 5` repeats), with
+    `XACT_ABORT` on. Transaction control, `SET XACT_ABORT OFF`, `IMPLICIT_TRANSACTIONS`,
+    `NOEXEC`, `PARSEONLY`, `FMTONLY`, `SHOWPLAN` and `sqlcmd` commands are refused; the body of
+    a procedure, function or trigger being created is not checked for them. DDL is rolled back
+    with the rest. Batches that call a procedure or run text, reach another server, run `DBCC`
+    or take a sequence number are confirmed first, since a rollback may not undo them. If the
+    file ends the transaction anyway, from inside dynamic text, the import stops and says that
+    part may have been kept. Sequence and identity numbers taken are never returned. CSV and
+    JSON values are converted by the server, with dates read as year-month-day; binary columns
+    take hexadecimal (`0x…`); identity columns named by the file get its values; empty text
+    is refused for columns that are not text, and so are characters a `varchar` column cannot
+    store.
   - Read-only connections cannot import; production needs **Enable writing**.
   - Imports are not recorded in the history. Column mapping and preview are not designed.
 - **Export** query results or a table as CSV, JSON or SQL inserts, with optional column

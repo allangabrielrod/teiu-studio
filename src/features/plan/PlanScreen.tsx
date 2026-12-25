@@ -5,10 +5,17 @@ import { ConfirmDialog } from "../results/ConfirmDialog";
 import { Failure, Running, Waiting } from "../results/ResultsPanel";
 import { isMysqlPlan, parseMysqlPlan } from "./mysqlPlan";
 import { parsePlan, suggestIndex, type Plan } from "./plan";
+import { isSqlServerPlan, parseSqlServerPlan } from "./sqlserverPlan";
 
+const sqlServerReason = "SQL Server measures only queries here. This plan is estimated, and the statement was not run.";
 const reasons = {
   write: "MySQL measures only statements that read. This plan is estimated, and the statement was not run.",
   refused: "The statement writes while it runs, so it was not measured. This plan is estimated, and nothing was kept.",
+};
+
+const confirmNotes: Partial<Record<string, string>> = {
+  mysql: "MySQL only estimates the plan of a statement that writes: it is not run.",
+  sqlserver: "SQL Server only estimates the plan of a statement that writes: it is not run.",
 };
 
 export function PlanScreen() {
@@ -21,8 +28,8 @@ export function PlanScreen() {
   const sql = selection || tab.sql;
   // A plan of another query or connection is not this query's plan.
   const plan = stored && stored.connectionId === active?.id && stored.sql === sql ? stored : undefined;
-  const parsed = useMemo(() => (plan?.status !== "done" ? null : isMysqlPlan(plan.plan) ? parseMysqlPlan(plan.plan, t) : parsePlan(plan.plan, t)), [plan, language]);
-  const mysql = engineOf(active).id === "mysql";
+  const parsed = useMemo(() => (plan?.status !== "done" ? null : isMysqlPlan(plan.plan) ? parseMysqlPlan(plan.plan, t) : isSqlServerPlan(plan.plan) ? parseSqlServerPlan(plan.plan, t) : parsePlan(plan.plan, t)), [plan, language]);
+  const engine = engineOf(active).id;
   const isConnected = !!(active && connected[active.id]);
 
   return (
@@ -33,10 +40,10 @@ export function PlanScreen() {
           {parsed && <span className="chip sp">{parsed.estimated ? t("Estimated plan") : t("{0} ms total", parsed.totalMs.toFixed(1))}</span>}
           <button className={`btn ${parsed ? "" : "sp"}`} onClick={() => show({ name: "workspace" })}>{t("Back to query")}</button>
           <button className="btn pri" disabled={!isConnected || !sql.trim() || plan?.status === "running"} onClick={() => void explain(sql)}>
-            {t("Run EXPLAIN ANALYZE")}
+            {t(engine === "sqlserver" ? "Show execution plan" : "Run EXPLAIN ANALYZE")}
           </button>
         </div>
-        {parsed?.estimated && <div className="mu" style={{ padding: "0 12px 10px" }}>{t(reasons[parsed.estimated])}</div>}
+        {parsed?.estimated && <div className="mu" style={{ padding: "0 12px 10px" }}>{t(engine === "sqlserver" ? sqlServerReason : reasons[parsed.estimated])}</div>}
       </section>
       {parsed ? (
         <Steps key={plan!.seq} plan={parsed} />
@@ -52,19 +59,19 @@ export function PlanScreen() {
               </div>
             )
           ) : (
-            <Pending plan={plan} sql={sql} mysql={mysql} />
+            <Pending plan={plan} sql={sql} engine={engine} />
           )}
         </section>
       )}
       {plan?.status === "confirm" && (
-        <ConfirmDialog sql={plan.sql} risks={plan.risks!} note={t(mysql ? "MySQL only estimates the plan of a statement that writes: it is not run." : "The statement runs to be measured, and its changes are rolled back.")} onConfirm={() => void explain(plan.sql, true)} onCancel={declineExplain} />
+        <ConfirmDialog sql={plan.sql} risks={plan.risks!} note={t(confirmNotes[engine] ?? "The statement runs to be measured, and its changes are rolled back.")} onConfirm={() => void explain(plan.sql, true)} onCancel={declineExplain} />
       )}
     </main>
   );
 }
 
 /** Everything shown before there is a plan. */
-function Pending({ plan, sql, mysql }: { plan: Explain | undefined; sql: string; mysql: boolean }) {
+function Pending({ plan, sql, engine }: { plan: Explain | undefined; sql: string; engine: string }) {
   const t = useT();
   const cancel = useApp((s) => s.cancelExplain);
   if (plan?.status === "running") return <Running startedAt={plan.startedAt} onCancel={() => void cancel()} />;
@@ -75,7 +82,7 @@ function Pending({ plan, sql, mysql }: { plan: Explain | undefined; sql: string;
       {sql.trim() ? (
         <>
           <pre className="mono" style={{ margin: 0, maxWidth: "100%", maxHeight: 200, overflow: "auto", textAlign: "left", border: "1px solid var(--border)", borderRadius: 8, padding: "8px 14px" }}>{sql}</pre>
-          <span className="mu">{t(mysql ? "A statement that only reads is run to be measured. One that writes is not run: its plan is estimated." : "EXPLAIN ANALYZE executes the statement: a write really changes your data.")}</span>
+          <span className="mu">{t(engine === "postgres" ? "EXPLAIN ANALYZE executes the statement: a write really changes your data." : "A statement that only reads is run to be measured. One that writes is not run: its plan is estimated.")}</span>
         </>
       ) : (
         <span className="mu">{t("Write a query in the editor to see its plan.")}</span>

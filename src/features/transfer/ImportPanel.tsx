@@ -8,6 +8,8 @@ import { useImport, type ImportResult } from "./import";
 import { Waiting } from "./Waiting";
 import { errorDetail, errorMessage } from "../../app/errors";
 
+const sqlServerIrreversible = "Some of these batches may not be undone: they call procedures, run text, reach another server or take sequence numbers. If the import stops, what they did may stay.";
+
 export function ImportPanel() {
   const t = useT();
   const active = useActive();
@@ -53,6 +55,9 @@ export function ImportPanel() {
         {script && engine.id === "mysql" && (
           <span className="mu">{t("MySQL commits statements such as CREATE, ALTER and DROP right away: a script that fails keeps them.")}</span>
         )}
+        {script && engine.id === "sqlserver" && (
+          <span className="mu">{t("The script runs batch by batch, at each GO, in one transaction. Sequence and identity numbers it takes are not returned if it fails.")}</span>
+        )}
         <button className="btn" style={{ justifyContent: "center" }} disabled={!connected || running || !works} onClick={() => void choose()}>
           {t("Choose file")}
         </button>
@@ -82,7 +87,7 @@ export function ImportPanel() {
           sql={pending.sql}
           risks={pending.risks}
           more={pending.more}
-          note={pending.irreversible ? t("Some of these statements cannot be undone: MySQL commits them right away, or their tables cannot roll back. If the import stops, what they did stays.") : undefined}
+          note={pending.irreversible ? t(engine.id === "sqlserver" ? sqlServerIrreversible : "Some of these statements cannot be undone: MySQL commits them right away, or their tables cannot roll back. If the import stops, what they did stays.") : undefined}
           onConfirm={() => void start(pending.connectionId, pending.target, true)}
           onCancel={decline}
         />
