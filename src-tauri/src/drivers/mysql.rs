@@ -3,6 +3,7 @@
 //! A script is split here and sent one statement at a time, so `DELIMITER` works
 //! and a read-only connection can look at each statement before the server does.
 
+use crate::versions::{Feature, Product, Release, Version};
 use std::io::ErrorKind as IoErrorKind;
 use std::pin::pin;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -754,6 +755,22 @@ impl MySqlSession {
     }
 }
 
+fn unknown_version() -> DbError {
+    DbError::other("The server did not say its version")
+}
+
+/// What `VERSION()` answers, which MariaDB signs with its name.
+pub(super) fn release_of(text: &str) -> Option<Release> {
+    Some(Release {
+        version: Version::parse(text)?,
+        product: if text.contains("MariaDB") {
+            Product::MariaDb
+        } else {
+            Product::Own
+        },
+    })
+}
+
 #[async_trait]
 impl Session for MySqlSession {
     fn engine(&self) -> Engine {
@@ -960,6 +977,7 @@ impl Session for MySqlSession {
             ));
         }
         self.cancel_asked.store(false, Ordering::SeqCst);
+        self.require(Feature::Plan).await?;
         // `USE` in the editor may have moved it to another database.
         let database: Option<Option<String>> = editor
             .conn
@@ -1238,9 +1256,14 @@ impl Session for MySqlSession {
         mysql_import::import(&mut link.conn, data, cancel, stop).await
     }
 
-    async fn server_version(&self) -> Result<u32> {
-        let link = self.query.lock().await;
-        Ok(link.conn.server_version().0.into())
+    async fn release(&self) -> Result<Release> {
+        let rows = self.catalog("SELECT VERSION()", &[]).await?;
+        let text: String = rows
+            .first()
+            .and_then(|row| row.get_opt(0))
+            .and_then(|value| value.ok())
+            .ok_or_else(unknown_version)?;
+        release_of(&text).ok_or_else(unknown_version)
     }
 
     fn writable(&self) -> bool {
@@ -1279,5 +1302,28 @@ mod tests {
 
         // Assert
         assert_eq!(parts, (Some("my.db".into()), "order items".into()));
+    }
+}
+
+#[cfg(test)]
+mod version_tests {
+    use super::*;
+
+    #[test]
+    fn tells_mariadb_by_its_name_in_the_version() {
+        // Act
+        let release = release_of("11.8.2-MariaDB-ubu2404");
+
+        // Assert
+        assert_eq!(release.map(|r| r.product), Some(Product::MariaDb));
+    }
+
+    #[test]
+    fn reads_a_mysql_version_as_its_own_product() {
+        // Act
+        let release = release_of("8.4.3");
+
+        // Assert
+        assert_eq!(release.map(|r| r.product), Some(Product::Own));
     }
 }

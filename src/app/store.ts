@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { api, toDbError, type DbError, type HostKey, type OpenedFile, type Profile, type Risk, type SavedQuery, type TableColumns } from "../ipc";
+import { api, toDbError, type DbError, type HostKey, type OpenedFile, type Profile, type Risk, type ServerInfo, type SavedQuery, type TableColumns } from "../ipc";
 import { translate, type Language } from "../i18n";
 import { applyEvent, startRun, type Run } from "../features/results/run";
 import { useTables, type OpenTable } from "../features/table/store";
@@ -11,6 +11,7 @@ import { loadArt } from "../theme";
 import { parseFind } from "../features/documents/find";
 import { useDocuments } from "../features/documents/store";
 import { engineOf } from "./engines";
+import { serverWarning } from "./server";
 
 export type ToolName =
   | "workspace" | "saved" | "history" | "plan" | "profiler"
@@ -39,6 +40,8 @@ interface State {
   activeId: string | null;
   connected: Record<string, boolean>;
   connecting: string | null;
+  /** The server each open session is on. */
+  servers: Record<string, ServerInfo>;
   connectError: DbError | null;
   writable: Record<string, boolean>;
   completion: Record<string, TableColumns[]>;
@@ -162,6 +165,7 @@ export const useApp = create<State>()((set, get) => {
   const dropSession = (id: string) =>
     set((s) => ({
       connected: without(s.connected, id),
+      servers: without(s.servers, id),
       writable: without(s.writable, id),
       completion: without(s.completion, id),
       treeVersion: { ...s.treeVersion, [id]: (s.treeVersion[id] ?? 0) + 1 },
@@ -169,6 +173,13 @@ export const useApp = create<State>()((set, get) => {
       plans: otherConnections(s.plans, id),
       connectError: s.activeId === id ? null : s.connectError,
     }));
+
+  /** Keeps what the new session said of its server, and warns of an unsupported one. */
+  const opened = (id: string, server: ServerInfo | null | undefined) => {
+    set((s) => ({ servers: server ? { ...s.servers, [id]: server } : without(s.servers, id) }));
+    const warning = serverWarning(server);
+    if (warning) get().notify(...warning);
+  };
 
   const savedChanged = () => set((s) => ({ savedVersion: s.savedVersion + 1 }));
 
@@ -193,6 +204,7 @@ export const useApp = create<State>()((set, get) => {
     activeId: null,
     connected: {},
     connecting: null,
+    servers: {},
     connectError: null,
     writable: {},
     completion: {},
@@ -257,18 +269,20 @@ export const useApp = create<State>()((set, get) => {
       set({ connecting: id });
       const picked = get().databases[id];
       try {
+        let server;
         try {
-          await api.connect(id, picked ?? null);
+          server = await api.connect(id, picked ?? null);
         } catch (error) {
           if (!picked) throw error;
           // The picked database may be gone. It is forgotten only if the saved one opens,
           // so that a server that is down does not lose it.
-          await api.connect(id, null);
+          server = await api.connect(id, null);
           set((s) => ({ databases: without(s.databases, id) }));
           get().notify("Could not open {0}. Opened the default database.", picked);
         }
         set((s) => ({ connected: { ...s.connected, [id]: true } }));
         markUsed(id);
+        opened(id, server);
         void loadCompletion(id);
       } catch (error) {
         if (get().activeId === id) set({ connectError: toDbError(error) });
@@ -286,7 +300,7 @@ export const useApp = create<State>()((set, get) => {
       // Nothing may run on the old session while the new one opens.
       set((s) => ({ connected: without(s.connected, id), connecting: id }));
       try {
-        await api.connect(id, database);
+        const server = await api.connect(id, database);
         // The new session starts read-only again where that applies.
         set((s) => ({
           connected: { ...s.connected, [id]: true },
@@ -296,6 +310,7 @@ export const useApp = create<State>()((set, get) => {
           runs: otherConnections(s.runs, id),
           plans: otherConnections(s.plans, id),
         }));
+        opened(id, server);
         void loadCompletion(id);
       } catch (error) {
         // The previous session is still open.
@@ -335,6 +350,7 @@ export const useApp = create<State>()((set, get) => {
       if (!closed) return;
       set((s) => ({
         connected: without(s.connected, id),
+        servers: without(s.servers, id),
         writable: without(s.writable, id),
         completion: without(s.completion, id),
         treeVersion: { ...s.treeVersion, [id]: (s.treeVersion[id] ?? 0) + 1 },

@@ -9,6 +9,7 @@
 //! to the one that holds its key. Both reach the addresses the server
 //! announces, through the SSH tunnel when there is one.
 
+use crate::versions::{Release, Version};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -1810,10 +1811,11 @@ impl Session for RedisSession {
         Err(unavailable())
     }
 
-    async fn server_version(&self) -> Result<u32> {
+    async fn release(&self) -> Result<Release> {
         self.info("server", "redis_version")
             .await
-            .and_then(|version| version.split('.').next()?.parse().ok())
+            .and_then(|version| Version::parse(&version))
+            .map(Into::into)
             .ok_or_else(unavailable)
     }
 

@@ -24,6 +24,7 @@ mod sql_files;
 pub mod ssh;
 mod store;
 mod tsql;
+mod versions;
 
 use tauri::{DragDropEvent, Manager, WindowEvent};
 

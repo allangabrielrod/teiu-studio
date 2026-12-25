@@ -10,6 +10,7 @@
 //!
 //! The driver blocks, so every call runs on a thread of its own.
 
+use crate::versions::{Release, Version};
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
@@ -1555,14 +1556,15 @@ impl Session for OracleSession {
         oracle_import::import(&mut link, data, cancel).await
     }
 
-    async fn server_version(&self) -> Result<u32> {
+    async fn release(&self) -> Result<Release> {
         let mut slot = self.catalog.lock().await;
         if slot.as_ref().is_none_or(|link| link.dead) {
             *slot = Some(self.server.open(true).await?);
         }
         let link = slot.as_mut().expect("opened above");
         let version = link.call(Connection::version).await?;
-        number_after(&format!(" {version}"), " ")
+        Version::parse(&version.to_string())
+            .map(Into::into)
             .ok_or_else(|| DbError::other("The server did not say its version"))
     }
 

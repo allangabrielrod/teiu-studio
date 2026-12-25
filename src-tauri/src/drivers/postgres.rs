@@ -1,3 +1,4 @@
+use crate::versions::{Release, Version};
 use std::collections::HashMap;
 use std::io::ErrorKind as IoErrorKind;
 use std::pin::pin;
@@ -1455,11 +1456,12 @@ impl Session for PgSession {
         Ok(done)
     }
 
-    async fn server_version(&self) -> Result<u32> {
-        let sql = "SELECT current_setting('server_version_num')::int / 10000";
+    async fn release(&self) -> Result<Release> {
+        let sql = "SELECT current_setting('server_version_num')::int";
         let row = self.meta(None).await?.query_one(sql, &[]).await;
-        let major: i32 = row.map_err(|e| db_error(e, sql))?.get(0);
-        u32::try_from(major).map_err(DbError::other)
+        let number: i32 = row.map_err(|e| db_error(e, sql))?.get(0);
+        let number = u32::try_from(number).map_err(DbError::other)?;
+        Ok(Version(number / 10_000, number % 10_000, 0).into())
     }
 
     fn writable(&self) -> bool {

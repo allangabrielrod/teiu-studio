@@ -1,3 +1,4 @@
+use crate::versions::{self, ServerInfo};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -392,7 +393,7 @@ pub async fn connect(
     state: State<'_, AppState>,
     id: String,
     database: Option<String>,
-) -> Result<()> {
+) -> Result<Option<ServerInfo>> {
     let mut profile = state.store.get(&id)?;
     if let Some(database) = database {
         profile.database = database;
@@ -400,8 +401,14 @@ pub async fn connect(
     let (passphrase, ssh_password) = stored_tunnel_secrets(&profile)?;
     let access = state.access(passphrase, ssh_password);
     let session = drivers::connect(profile, store::password(&id)?, &access).await?;
+    // A server that does not say its version is still connected to.
+    let server = session
+        .release()
+        .await
+        .ok()
+        .map(|release| versions::server_info(session.engine(), release));
     state.sessions.lock().await.insert(id, session);
-    Ok(())
+    Ok(server)
 }
 
 #[tauri::command]

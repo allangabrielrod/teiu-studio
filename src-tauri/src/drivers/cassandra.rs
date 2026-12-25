@@ -10,6 +10,7 @@
 //! Through an SSH tunnel every node the driver knows is reached through the
 //! first contact point, since no other address can be.
 
+use crate::versions::{Release, Version};
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::net::SocketAddr;
@@ -240,7 +241,7 @@ pub struct CassandraSession {
     cancel: watch::Sender<bool>,
     writable: AtomicBool,
     timeout: StdMutex<Option<u32>>,
-    version: u32,
+    version: Version,
     /// The columns of the tables the table editor loaded, by keyspace and name.
     loaded: StdMutex<edit::Loaded>,
     /// The tunnel and its local port last as long as the session.
@@ -340,7 +341,7 @@ impl CassandraSession {
             cancel: watch::channel(false).0,
             writable,
             timeout: Default::default(),
-            version: 0,
+            version: Version::default(),
             loaded: Default::default(),
             _tunnel: None,
         };
@@ -355,7 +356,7 @@ impl CassandraSession {
         session.version = rows
             .first()
             .and_then(|row| row.first().cloned().flatten())
-            .and_then(|v| v.split('.').next()?.parse().ok())
+            .and_then(|v| Version::parse(&v))
             .unwrap_or_default();
         session._tunnel = tunnel;
         Ok(session)
@@ -969,8 +970,12 @@ impl Session for CassandraSession {
         self.import_data(data, cancel).await
     }
 
-    async fn server_version(&self) -> Result<u32> {
-        Ok(self.version)
+    async fn release(&self) -> Result<Release> {
+        // Zero when the server did not say.
+        if self.version == Version::default() {
+            return Err(DbError::other("The server did not say its version"));
+        }
+        Ok(self.version.into())
     }
 
     fn writable(&self) -> bool {
