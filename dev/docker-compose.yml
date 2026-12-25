@@ -90,26 +90,24 @@ services:
       retries: 60
   redis:
     image: redis:7-alpine
-    # Nothing is saved: the tests make the keys they need. `teiu` signs in as a user too.
+    # Nothing is saved: the seed loads at every start, and the tests make the keys they need.
+    # `teiu` signs in as a user too. The image runs no scripts of its own, so the seed waits
+    # for the server here.
     command:
-      - redis-server
-      - --save
-      - ""
-      - --appendonly
-      - "no"
-      - --requirepass
-      - teiu
-      - --user
-      - teiu
-      - "on"
-      - ">teiu"
-      - "~*"
-      - "&*"
-      - +@all
+      - sh
+      - -c
+      - >
+        (until redis-cli -a teiu --no-auth-warning ping | grep -q PONG; do sleep 1; done;
+        redis-cli -a teiu --no-auth-warning < /seed.redis > /tmp/seed.log 2>&1) &
+        exec docker-entrypoint.sh redis-server --save "" --appendonly no --requirepass teiu
+        --user teiu on ">teiu" "~*" "&*" +@all
     ports:
       - "127.0.0.1:56379:6379"
+    volumes:
+      - ./seed-redis.txt:/seed.redis:ro
     healthcheck:
-      test: ["CMD", "redis-cli", "-a", "teiu", "--no-auth-warning", "ping"]
+      # The seed sets this key last.
+      test: ["CMD-SHELL", "redis-cli -a teiu --no-auth-warning exists seeded | grep -q 1"]
       interval: 2s
       retries: 30
   oracle:
