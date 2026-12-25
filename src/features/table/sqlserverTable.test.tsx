@@ -42,9 +42,10 @@ describe("a table of a SQL Server connection", () => {
   it("shows the review inside a T-SQL transaction", async () => {
     // Act
     await act(async () => root.render(<ReviewPanel table={table} />));
+    await act(async () => [...host.querySelectorAll("button")].find((b) => b.textContent === "SQL")!.click());
 
     // Assert
-    expect([...host.querySelectorAll("pre div")].map((line) => line.textContent)).toEqual([
+    expect([...host.querySelectorAll(".sl")].map((line) => line.textContent)).toEqual([
       "BEGIN TRANSACTION;",
       "DELETE FROM [dbo].[orders] WHERE [id] = 1;",
       "COMMIT;",

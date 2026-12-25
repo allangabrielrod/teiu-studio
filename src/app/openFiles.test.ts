@@ -9,6 +9,7 @@ vi.mock("../ipc", () => ({
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
 
 const { useApp } = await import("./store");
+const { useObjects } = await import("../features/objects/store");
 
 const profile: Profile = {
   id: "a", name: "a", host: "h", port: 5432, database: "d", user: "u", ssl: "off", environment: "development", readOnly: false,
@@ -67,6 +68,17 @@ describe("opening files", () => {
 
     // Assert
     expect(sql()).toEqual(["SELECT 1", "edited", "DROP TABLE orders;"]);
+  });
+
+  it("shows the file instead of the object tab that was open", () => {
+    // Arrange
+    useObjects.setState({ activeId: "orders" });
+
+    // Act
+    open([file]);
+
+    // Assert
+    expect(useObjects.getState().activeId).toBeNull();
   });
 
   it("says why a file was refused and opens no tab for it", () => {

@@ -29,6 +29,7 @@ The interface never talks to a database and never receives a stored password.
 | `src/features/connections` | welcome, connection form, delete dialog |
 | `src/features/home` | home screen, from local data only; time of last use of connections |
 | `src/features/tree` | object browser, loaded one level at a time; remembers open nodes and picked databases |
+| `src/features/objects` | object tabs, the object menu's actions and the drop confirmation |
 | `src/features/editor` | tabs and the CodeMirror editor |
 | `src/features/settings` | settings screen and locally stored preferences |
 | `src/features/results` | run state, virtualized grid, confirmation |

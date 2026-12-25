@@ -231,6 +231,8 @@ export interface TreeNode {
   node: NodeRef;
 }
 
+export type DropOutcome = { status: "done" } | { status: "needsConfirmation"; statement: string };
+
 export interface TableColumns {
   schema: string;
   table: string;
@@ -520,6 +522,10 @@ export const api = {
   /** Closes only if no work would be lost. Resolves with whether it closed. */
   disconnectIfIdle: (id: string) => invoke<boolean>("disconnect_if_idle", { id }),
   treeChildren: (id: string, node: NodeRef) => invoke<TreeNode[]>("tree_children", { id, node }),
+  objectDefinition: (id: string, object: NodeRef) => invoke<string>("object_definition", { id, object }),
+  /** Drops only when `confirmed` is the statement that would run; otherwise returns it. */
+  dropObject: (id: string, object: NodeRef, confirmed: string | null) =>
+    invoke<DropOutcome>("drop_object", { id, object, confirmed }),
   /** `record` puts the find in the history. */
   findDocuments: (id: string, collection: CollectionRef, query: FindQuery, skip: number, limit: number, timeout: number | null, record: boolean) =>
     invoke<DocumentPage>("find_documents", { id, collection, query, skip, limit, timeout, record }),

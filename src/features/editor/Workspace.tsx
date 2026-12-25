@@ -7,6 +7,9 @@ import { useActive, useApp, useT } from "../../app/store";
 import { ResultsPanel } from "../results/ResultsPanel";
 import { CqlKeys } from "./CqlKeys";
 import { KeyViews } from "../keys/KeyViews";
+import { ObjectView } from "../objects/ObjectView";
+import { useObjects } from "../objects/store";
+import { openObject } from "../objects/actions";
 import { formatEditor } from "./format";
 import { NoFile } from "./NoFile";
 import { SqlEditor, textToRun } from "./SqlEditor";
@@ -22,30 +25,41 @@ export function Workspace() {
   const writable = useApp((s) => !!(active && s.writable[active.id]));
   const tables = useApp((s) => (active && s.completion[active.id]) || none);
   const view = useRef<EditorView>(null);
+  const objects = useObjects();
+  const object = objects.tabs.find((o) => o.id === objects.activeId);
   const [height, setHeight] = useState(DEFAULT_HEIGHT);
   const [mode, setMode] = useState<"split" | "max" | "hidden">("split");
   const drag = useRef<{ y: number; height: number } | null>(null);
-  const empty = tabs.length === 0;
+  const empty = !object && tabs.length === 0;
   const resize = (value: number) => { setHeight(Math.max(130, Math.min(window.innerHeight - 260, value))); setMode("split"); };
 
   return (
     <main className="main" style={{ gap: 0 }}>
-      <section className="panel" style={empty ? { flex: 1 } : { flex: mode === "max" ? "none" : mode === "hidden" ? 1 : `0 1 ${height}px`, height: mode === "max" ? 51 : undefined }}>
+      <section className="panel" style={object || empty ? { flex: 1 } : { flex: mode === "max" ? "none" : mode === "hidden" ? 1 : `0 1 ${height}px`, height: mode === "max" ? 51 : undefined }}>
         <div className="bar ebar">
           {engineOf(active).keyValue && <KeyViews />}
           <div className="etabs" role="tablist">
             {tabs.map((tab) => (
-              <div key={tab.id} className={`etab ${tab.id === tabId ? "on" : ""}`}>
-                <button className="nm" role="tab" aria-selected={tab.id === tabId} onClick={() => pickTab(tab.id)}>
+              <div key={tab.id} className={`etab ${!object && tab.id === tabId ? "on" : ""}`}>
+                <button className="nm" role="tab" aria-selected={!object && tab.id === tabId} onClick={() => pickTab(tab.id)}>
                   <Icon name="file" size={13} />
                   {tab.label}
                 </button>
                 <button className="x" aria-label={t("Close {0}", tab.label)} onClick={() => closeTab(tab.id)}>×</button>
               </div>
             ))}
+            {objects.tabs.map((o) => (
+              <div key={o.id} className={`etab ${o === object ? "on" : ""}`}>
+                <button className="nm" role="tab" aria-selected={o === object} title={`${o.schema}.${o.name}`} onClick={() => void openObject(o)}>
+                  <Icon name="file" size={13} />
+                  {o.name}
+                </button>
+                <button className="x" aria-label={t("Close {0}", o.name)} onClick={() => objects.close(o.id)}>×</button>
+              </div>
+            ))}
             <button className="addtab" aria-label={t("New query tab")} title={`${t("New query")} (${modKey}T)`} onClick={newTab}>+</button>
           </div>
-          {!empty && (
+          {!object && !empty && (
             <>
               <button className="btn sp" title={`${t("Save query")} (${modKey}S)`} aria-label={t("Save")} onClick={() => askSave(true)}><Icon name="bookmark" size={14} /></button>
               {/* A console command has no plan and no layout. */}
@@ -62,19 +76,27 @@ export function Workspace() {
             </>
           )}
         </div>
-        {active?.environment === "production" && !active.readOnly && (
-          <div className="banner">
-            <b>{t("Production")}</b>
-            <span className="mu">{t(writable ? "Writing is enabled for this session." : "Read-only until you enable writing.")}</span>
-            <button className="btn sp" disabled={!connected} onClick={() => void setWritable(!writable)}>
-              {t(writable ? "Back to read-only" : "Enable writing")}
-            </button>
-          </div>
+        {object ? <ObjectView key={object.id} object={object} /> : (
+          <>
+            {active?.environment === "production" && !active.readOnly && (
+              <div className="banner">
+                <b>{t("Production")}</b>
+                <span className="mu">{t(writable ? "Writing is enabled for this session." : "Read-only until you enable writing.")}</span>
+                <button className="btn sp" disabled={!connected} onClick={() => void setWritable(!writable)}>
+                  {t(writable ? "Back to read-only" : "Enable writing")}
+                </button>
+              </div>
+            )}
+            {empty ? <NoFile /> : (
+              <>
+                <SqlEditor tables={tables} viewRef={view} />
+                {active && engineOf(active).id === "cassandra" && <CqlKeys key={active.id} connectionId={active.id} />}
+              </>
+            )}
+          </>
         )}
-        {empty ? <NoFile /> : <SqlEditor tables={tables} viewRef={view} />}
-        {!empty && active && engineOf(active).id === "cassandra" && <CqlKeys key={active.id} connectionId={active.id} />}
       </section>
-      {!empty && (
+      {!object && !empty && (
         <>
           <div
             className="split" role="separator" aria-orientation="horizontal" aria-label={t("Resize editor and results")} aria-valuenow={height} tabIndex={0}
