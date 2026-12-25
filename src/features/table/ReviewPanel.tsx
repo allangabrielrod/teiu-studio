@@ -1,26 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useDatabaseName, useActive, useApp, useT } from "../../app/store";
 import { engineOf } from "../../app/engines";
+import { Code } from "../code/Code";
 import { diffRows } from "./diff";
 import { DiffView, type DiffLayout } from "./DiffView";
 import { TableBanner } from "./TableBanner";
 import { tableKey, useTables, type OpenTable } from "./store";
 import { errorDetail, errorMessage } from "../../app/errors";
-
-/** Highlights the string literals of a statement, and its leading command. */
-export function Statement({ sql }: { sql: string }) {
-  const parts = sql.split(/(N'(?:[^']|'')*'|E?'(?:[^'\\]|''|\\.)*'|"(?:[^"]|"")*")/);
-  return (
-    <>
-      {parts.map((part, i) => {
-        if (i % 2) return part.startsWith('"') ? part : <span key={i} className="s">{part}</span>;
-        return part.split(/\b(BEGIN TRANSACTION|BEGIN|COMMIT|IF NOT EXISTS|IF EXISTS|IF|UPDATE|INSERT INTO|DELETE FROM|SET|WHERE|AND|VALUES|DEFAULT VALUES|ALTER TABLE|ADD COLUMN|ADD|WITH VALUES|DEFAULT|NOT NULL|NULL)\b/).map((word, j) =>
-          j % 2 ? <span key={`${i}:${j}`} className="k">{word}</span> : word,
-        );
-      })}
-    </>
-  );
-}
 
 export function ReviewPanel({ table }: { table: OpenTable }) {
   const t = useT();
@@ -103,7 +89,7 @@ export function ReviewPanel({ table }: { table: OpenTable }) {
         <div className="gbody">
           <div className="gsql mono">
             {lines.map((sql, i) => (
-              <div key={i} className="sl"><span><Statement sql={sql} /></span></div>
+              <div key={i} className="sl"><span><Code code={sql} engine={engine} /></span></div>
             ))}
           </div>
         </div>

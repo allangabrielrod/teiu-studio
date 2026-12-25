@@ -327,4 +327,16 @@ describe("approval of an assistant's request", () => {
     // Assert
     expect(order).toEqual(["listen", "stop", "listen"]);
   });
+
+  it("highlights the request without changing its text", async () => {
+    // Arrange
+    const statement = "DELETE FROM a /* b */ WHERE c = 'd\u202E'";
+
+    // Act
+    await arrive({ statement });
+
+    // Assert
+    const shown = dialog()!.querySelector("pre")!;
+    expect(shown.textContent).toBe("DELETE FROM a /* b */ WHERE c = 'dU+202E'");
+  });
 });

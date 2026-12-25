@@ -367,6 +367,16 @@ Screens `Main`, `Autocomplete`, `Running`, `QueryError`, `NoRows`, `Search`.
 - The divider between editor and results can be dragged or moved with the arrow keys, and
   double-click resets it. The results pane can be maximized or hidden.
 
+### Read-only code
+
+**Done**. The definition of an object, the planner's statement and suggested SQL, the
+destructive-statement and drop confirmations, the AI access approval dialog, the profiler's
+setup code, the review and Add column SQL, MongoDB documents shown or reviewed as text, and
+Redis strings that hold JSON are highlighted with the editor's grammar for the engine. The
+text is only colored: every character stays as it is. In a confirmation or approval, comments
+are not dimmed, because some are run (MySQL `/*! … */`). Redis commands, history and home
+rows stay plain, as do texts over 100,000 characters.
+
 ### No file open
 
 **Done**. Screen `EmptyEditor`. With every tab closed the editor shows the mascot, **No file

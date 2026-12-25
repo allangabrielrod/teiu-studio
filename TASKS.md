@@ -78,6 +78,8 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [ ] Try the object tabs in the native window
 - [x] No file open: close every tab, New query, Open file and recent files (#107)
 - [x] Open `.sql` files from the system and by drag and drop (#92)
+- [x] Highlight read-only SQL and JSON on every screen that shows code (#188)
+- [ ] Try the highlighting in the native window, in each theme (#188)
 - [ ] Try `.sql` files on the built installers: double-click and Open with on each system, the
   drop overlay in the native window, and the second launch on Windows and Linux (#92)
 

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useApp, useT } from "../../app/store";
 import { mcp, type McpApproval, type McpTool } from "../../ipc";
+import { Code } from "../code/Code";
 import { visible } from "./visible";
 
 /** How long "Allow once" stays off after a request appears, so a click meant for what was there before approves nothing. */
@@ -173,7 +174,9 @@ function Ask({ request, waiting, answer }: { request: McpApproval; waiting: numb
         ) : (
           changesData.includes(request.tool) && <div>{t("How many rows it would change is not known.")}</div>
         )}
-        <pre className="mono logical" tabIndex={0} aria-label={t("Request")}>{visible(request.statement)}</pre>
+        <pre className="mono logical" tabIndex={0} aria-label={t("Request")}>
+          <Code code={request.statement} engine={request.engine} guarded show={visible} />
+        </pre>
         <div className="mu">
           <span className="mono">{request.tool}</span> · {t("Lines: {0}", lines)}
           {waiting > 0 && ` · ${t("Requests waiting after this one: {0}", waiting)}`}

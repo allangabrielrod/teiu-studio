@@ -3,6 +3,7 @@ import { clockTime } from "../../app/dates";
 import { engineOf, worksWith } from "../../app/engines";
 import { useActive, useApp, useDatabaseName, useT } from "../../app/store";
 import type { StatementStats } from "../../ipc";
+import { Code } from "../code/Code";
 import { useDocuments } from "../documents/store";
 import { parseFind } from "../documents/find";
 import { DocumentProfiler } from "./DocumentProfiler";
@@ -121,11 +122,11 @@ function Unavailable({ installed, id }: { installed: boolean; id: string }) {
           <b>{t("The profiler needs pg_stat_statements")}</b>
           <span>{t(installed ? "The extension is installed, but the server did not load it." : "This database does not have the extension.")}</span>
           <span className="mu">{t("Add this to postgresql.conf, keeping any library already listed, and restart the server:")}</span>
-          <pre className="mono">{PRELOAD}</pre>
+          <pre className="mono"><Code code={PRELOAD} /></pre>
           {!installed && (
             <>
               <span className="mu">{t("Then run this in the database, with a role allowed to create extensions:")}</span>
-              <pre className="mono">{CREATE}</pre>
+              <pre className="mono"><Code code={CREATE} /></pre>
             </>
           )}
           <div className="row">
@@ -156,7 +157,7 @@ function NoDigests({ reason, id }: { reason: "performanceSchemaOff" | "digestsOf
           <b>{t("The profiler needs the statement digests of performance_schema")}</b>
           <span>{t(problem)}</span>
           <span className="mu">{t(remedy)}</span>
-          <pre className="mono">{code}</pre>
+          <pre className="mono"><Code code={code} engine="mysql" /></pre>
           <div className="row">
             {reason !== "performanceSchemaOff" && <button className="btn" onClick={() => copyToEditor(code)}>{t("Copy to editor")}</button>}
             <button className="btn pri" onClick={() => void poll(id)}>{t("Check again")}</button>
@@ -181,7 +182,7 @@ function NoServerState({ id }: { id: string }) {
           <b>{t("The profiler needs permission to read the server's statistics")}</b>
           <span>{t("Your user is not allowed to read the statistics of cached queries.")}</span>
           <span className="mu">{t("Ask an administrator to run this in the master database. Azure SQL Database needs VIEW DATABASE STATE in the database instead.")}</span>
-          <pre className="mono">{code}</pre>
+          <pre className="mono"><Code code={code} engine="sqlserver" /></pre>
           <div className="row">
             <button className="btn" onClick={() => copyToEditor(code)}>{t("Copy to editor")}</button>
             <button className="btn pri" onClick={() => void poll(id)}>{t("Check again")}</button>
@@ -206,7 +207,7 @@ function NoViews({ id }: { id: string }) {
           <b>{t("The profiler needs permission to read the server's statistics")}</b>
           <span>{t("Your user is not allowed to read the server's dynamic performance views.")}</span>
           <span className="mu">{t("Ask an administrator to run this, signed in as SYS:")}</span>
-          <pre className="mono">{code}</pre>
+          <pre className="mono"><Code code={code} engine="oracle" /></pre>
           <div className="row">
             <button className="btn" onClick={() => copyToEditor(code)}>{t("Copy to editor")}</button>
             <button className="btn pri" onClick={() => void poll(id)}>{t("Check again")}</button>

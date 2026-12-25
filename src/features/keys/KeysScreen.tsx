@@ -3,10 +3,11 @@ import { errorMessage } from "../../app/errors";
 import { Modal } from "../../app/Modal";
 import { useActive, useApp, useDatabaseName, useT } from "../../app/store";
 import { api, toDbError, type DbError, type KeyDetails, type KeyInfo, type KeyValue, type Profile } from "../../ipc";
+import { Code } from "../code/Code";
 import { ConnectionError } from "../connections/ConnectionError";
 import { EditDialog } from "./EditDialog";
 import { KeyViews } from "./KeyViews";
-import { timeLeft, valueText } from "./format";
+import { isJson, timeLeft, valueText } from "./format";
 import { startingWith, useKeysRequest } from "./request";
 
 export function KeysScreen() {
@@ -236,7 +237,7 @@ function Keys({ profile, database }: { profile: Profile; database: string }) {
                 <button className="btn pri" disabled={readOnly || !!uneditable} title={locked ?? (uneditable ? t(uneditable) : undefined)} onClick={() => setDialog({ kind: "edit" })}>{t("Edit value")}</button>
               </div>
               {uneditable && <div className="mu panel-note">{t(uneditable)}</div>}
-              <pre className="mono key-value">{valueText(details.value)}</pre>
+              <pre className="mono key-value"><Code code={valueText(details.value)} engine={isJson(details.value) ? "json" : "redis"} /></pre>
             </>
           ) : (
             <div className="state"><span className="mu">{selected === null ? t("Pick a key to see its value.") : "…"}</span></div>
