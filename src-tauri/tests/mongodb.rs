@@ -1,7 +1,7 @@
 //! Against the MongoDB of dev/docker-compose.yml. Skipped when no server answers,
 //! unless `CI` is set.
 
-use teiu_studio_lib::drivers::documents::{CollectionRef, DocumentStore};
+use teiu_studio_lib::drivers::documents::{CollectionRef, DocumentStore, FindQuery};
 use teiu_studio_lib::drivers::mongo::MongoSession;
 use teiu_studio_lib::drivers::{
     DbError, Engine, Environment, ErrorKind, Mongo, NodeRef, Profile, Session, SslMode,
@@ -95,7 +95,10 @@ async fn open(environment: Environment, read_only: bool) -> MongoSession {
 }
 
 async fn texts(session: &MongoSession, collection: &CollectionRef) -> Vec<String> {
-    let page = session.find(collection, "", 0, 10).await.unwrap();
+    let page = session
+        .find(collection, &FindQuery::default(), 0, 10)
+        .await
+        .unwrap();
     page.documents.into_iter().map(|d| d.text).collect()
 }
 
@@ -110,7 +113,12 @@ async fn finds_the_documents_that_match_the_filter() {
 
     // Act
     let page = session
-        .find(&scratch.collection, r#"{"stock": {"$lt": 10}}"#, 0, 10)
+        .find(
+            &scratch.collection,
+            &FindQuery::filtered(r#"{"stock": {"$lt": 10}}"#),
+            0,
+            10,
+        )
         .await
         .unwrap();
 
@@ -379,3 +387,6 @@ async fn refuses_sql() {
     // Assert
     assert!(result.is_err());
 }
+
+#[path = "mongodb/parity.rs"]
+mod parity;

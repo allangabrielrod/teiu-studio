@@ -13,7 +13,7 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::task::{JoinHandle, JoinSet};
 
 use crate::drivers::{DbError, Result};
-use crate::ssh::Tunnel;
+use crate::ssh::{Forward, Tunnel};
 
 const VERSION: u8 = 5;
 /// The user name and password method of RFC 1929.
@@ -26,6 +26,7 @@ pub struct Proxy {
     pub password: String,
     failure: Arc<Mutex<Option<DbError>>>,
     accepting: JoinHandle<()>,
+    tunnel: Arc<Tunnel>,
 }
 
 impl Proxy {
@@ -40,11 +41,13 @@ impl Proxy {
         let user = uuid::Uuid::new_v4().simple().to_string();
         let password = uuid::Uuid::new_v4().simple().to_string();
         let failure = Arc::new(Mutex::new(None));
+        let tunnel = Arc::new(tunnel);
         let (tunnel, login, failed) = (
-            Arc::new(tunnel),
+            tunnel.clone(),
             Arc::new((user.clone(), password.clone())),
             failure.clone(),
         );
+        let kept = tunnel.clone();
         let accepting = tokio::spawn(async move {
             let mut relays = JoinSet::new();
             while let Ok((socket, _)) = listener.accept().await {
@@ -62,7 +65,13 @@ impl Proxy {
             password,
             failure,
             accepting,
+            tunnel: kept,
         })
+    }
+
+    /// A plain port to one server, for a client tool that takes no proxy.
+    pub async fn forward(&self, host: &str, port: u16) -> Result<Forward> {
+        self.tunnel.forward(host, port).await
     }
 
     pub fn address(&self) -> SocketAddr {

@@ -99,7 +99,10 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [x] Oracle: backup and restore left disabled, since Data Pump and RMAN run on the server (#152)
 - [ ] Oracle: wallet password, cancel over TLS, `DBMS_OUTPUT`; test against 19c and a TLS server (#28)
 - [x] MongoDB: connection, object browser, documents screen, safety (#29)
-- [ ] MongoDB: import and export, sorting and projection, private certificate authorities (#29)
+- [x] MongoDB: sort and projection, history, saved queries, import and export, structure and
+  indexes, query planner, profiler, backup and restore (#153)
+- [ ] MongoDB: private certificate authorities (#29)
+- [ ] MongoDB: try the screens in the native window, and backup through an SSH tunnel (#153)
 - [x] Redis: standalone connection, TLS, SSH tunnel, key tree, keys screen and safety (#30)
 - [x] Redis: Sentinel and Cluster modes (#30, #155)
 - [x] Redis: console with history and saved commands, slow log, export and import of keys (#155)

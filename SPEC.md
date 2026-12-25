@@ -639,13 +639,13 @@ deletes, `RESTORE`, and dynamic SQL whose text names a destructive command are c
 statement ends at `;` or where the next one begins. Text built at run time, such as
 `'DR' + 'OP'`, is not seen.
 
-For MongoDB there is no read-only session on the server. The app can only list, find and
-count, and write one document at a time (insert, replace, delete): it has no way to run a
-command, an aggregation or a script. While read-only, the three writes are refused. A filter
-with `$where`, `$function`, `$accumulator`, `$out` or `$merge` is always refused. Deleting a
-document asks for confirmation, and in production the connection name. System collections are
-never written. A view may run JavaScript that its own definition holds. The real guarantee is
-a database user with only the `read` role.
+For MongoDB there is no read-only session on the server. The app has no way to run a command,
+an aggregation or a script of the user's. What it can change (one document at a time, an
+import, an index, the profiler's level, a restore) is refused while read-only. A filter or
+projection with `$where`, `$function`, `$accumulator`, `$out` or `$merge` is always refused.
+Deleting a document and dropping an index ask for confirmation, and in production the
+connection name. System collections are never written. A view may run JavaScript that its own
+definition holds. The real guarantee is a database user with only the `read` role.
 
 ## Other screens
 
@@ -1132,13 +1132,14 @@ the others are **Planned**.
 
 | Screen | Contents |
 |---|---|
-| `Documents` (MongoDB) | JSON filter, **Find**, **Add document**, views as tree, JSON or table, **Edit** per document. |
+| `Documents` (MongoDB) | JSON filter, sort and projection, **Find**, **Add document**, views as tree, JSON, table or structure, **Edit** per document. |
 | `Keys` (Redis) | Key pattern, list of keys with type, value with expiry, **Change expiry**, **Edit value** and **Delete** with confirmation. |
 | `Cassandra` | CQL editor with **Run**, partition and clustering keys of the table, result grid. The other screens are the ones above, as [Cassandra](#cassandra) describes. |
 
 ### MongoDB
 
-**Partial**: the connection, the tree and the documents screen; not tried in the native window.
+**Partial**: not tried in the native window. The design has a placeholder for the documents screen
+only; the other screens are the ones designed for PostgreSQL, adapted as below.
 
 - **Connection:** either the fields or a connection string (`mongodb://` or `mongodb+srv://`).
   The string is a secret: it is kept whole in the system password store, never in the profile
@@ -1152,15 +1153,62 @@ the others are **Planned**.
   members are reached through the tunnel.
 - **Tree:** Databases, each with Collections, Views and Indexes (as `collection.index`), and
   Users. System collections are not listed. Picking a collection or view opens its documents.
-- **Documents:** the filter is a document in MongoDB's extended JSON; 50 documents a page, in
-  the server's order, with the number that match. Views **Tree**, **JSON** and **Table**.
-  **Add document** and **Edit** open the document as JSON text (the design has placeholders
-  only; SPEC open question 5). **Delete** is in the edit form. A write is refused if the
-  document changed since it was found. A document that its text would not give back exactly,
-  or longer than 100,000 characters, cannot be edited.
-- **Not there:** sorting, projection, aggregation, index and collection management, import,
-  export, history, saved queries, and cancelling a find (the query timeout ends it, 60 seconds
-  when the timeout is off).
+- **Documents:** filter, sort and projection are documents in MongoDB's extended JSON; 50
+  documents a page, in the server's order unless sorted, with the number that match. Views
+  **Tree**, **JSON**, **Table** and **Structure**. **Add document** and **Edit** open the
+  document as JSON text (SPEC open question 5). **Delete** is in the edit form. A write is
+  refused if the document changed since it was found. A document that its text would not give
+  back exactly, or longer than 100,000 characters, cannot be edited, nor one shown with a
+  projection, which is only part of it. A projection cannot use the operators a filter cannot.
+- **History and saved queries:** each **Find** and **Explain** is recorded, and **Save query**
+  (also `⌘/Ctrl S`) keeps the find, as text: a line `find database.collection`, then `filter`,
+  `sort` and `projection` lines. Turning pages and opening a collection are not recorded.
+  **Open**, from History or Saved queries, fills the documents screen and runs nothing until
+  **Find**. In a find that mentions a password, secret, token, key or credential, the string
+  values are stored as `<redacted>`, and such a find is not saved.
+- **Structure** (in place of the table screens): the fields of a sample of up to 1,000
+  documents, in dot notation, with their types and the share of the sample that has them (at
+  most 500 fields), and the indexes with keys, uniqueness and other options. **Create index**
+  takes the key document and **unique**; **Drop** asks first, in production with the connection
+  name. `_id_` cannot be dropped. Both need a connection that can write.
+- **Query planner:** **Explain** explains the find that is shown with
+  `explain("executionStats")`, which runs it and writes nothing. It shows the stages as steps,
+  with the time of each where the server measured any, and the keys and documents examined. A
+  scan of the whole collection suggests index keys from the filter and the sort, to be created
+  in Structure.
+- **Profiler:** of one database, chosen on the screen. The level (**Off**, **Slow operations**
+  by the server's own threshold, **All operations**) is set only on a writable connection,
+  after a confirmation, stays on the server after the app closes, and applies to every client.
+  The figures are of the newest 10,000 operations still in `system.profile`, which is capped,
+  grouped by query shape; the app's own operations are among them, except reading the
+  profile. **Explain** appears on finds. It needs the privileges to read `system.profile` and
+  to run `profile`. It does not work through `mongos`.
+- **Export:** a collection, or the find that is shown, whole, as JSON (an array of extended
+  JSON documents) or CSV. CSV has the top-level fields as columns: text as it is, unless it
+  would read as JSON, and every other value as extended JSON; an absent field is empty.
+- **Import:** JSON (an array, or one document after another as `mongoexport` writes) or CSV,
+  into an existing collection. It only adds documents, and a repeated `_id` fails. In CSV an
+  empty field leaves the field out and a value that reads as JSON is taken as such. The whole
+  file is read before anything is written. With a replica set or sharded cluster it is one
+  transaction, subject to the server's transaction limits; **without one a failure or Cancel
+  leaves the documents already added**, and the screen says so. Read-only connections cannot
+  import; production needs **Enable writing**.
+- **Backup and restore:** with the `mongodump` and `mongorestore` of the MongoDB Database
+  Tools, found in `PATH` and the usual folders, or in `TEIU_MONGO_BIN`. One database, its
+  documents and indexes (no schema-only or data-only, no users), as an archive (`.archive`,
+  `.archive.gz`, `.age` added when encrypted). The password or connection string is given in a
+  configuration file only the user can read, never in the arguments, and is removed once the
+  tool has it. Writes made during a backup may be in it only in part. **Check:** the file is
+  read to its end (**complete**). Restore reads the whole file first, takes one that holds one
+  database, restores only into the chosen database, and stops at the first error. A new
+  database is dropped again if it fails. **Replacing** drops each collection of the backup and
+  restores it, keeping the others; a failure leaves the database partly restored. `admin`,
+  `config` and `local` are not backed up or restored. TLS is checked by the tool against the
+  system's authorities. Through an SSH tunnel it works only for one host without TLS given in
+  the fields. Schedules work as for the other engines.
+- **Not there:** aggregation, collection management, the ER diagram, the formatter, and
+  cancelling a find or an explain (the query timeout ends it, 60 seconds when the timeout is
+  off).
 
 ### Keys (Redis)
 

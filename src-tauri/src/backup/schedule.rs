@@ -169,7 +169,10 @@ async fn scheduled(
     cancel: watch::Receiver<bool>,
 ) -> Result<Backup> {
     let mut target = profile.clone();
-    target.database.clone_from(&settings.database);
+    // MongoDB's `database` is where it signs in, not what it backs up.
+    if profile.engine != Engine::MongoDb {
+        target.database.clone_from(&settings.database);
+    }
     let connected = match login {
         Ok((password, access)) => drivers::connect(target, password.clone(), &access)
             .await

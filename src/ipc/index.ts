@@ -58,6 +58,36 @@ export interface CollectionRef {
   name: string;
 }
 
+/** Each part is extended JSON; an empty one is left out. */
+export interface FindQuery {
+  filter: string;
+  sort: string;
+  projection: string;
+}
+
+export interface CollectionField {
+  /** Dot notation, as a filter names it. */
+  path: string;
+  types: string[];
+  /** Sampled documents that have it. */
+  count: number;
+}
+
+export interface CollectionIndex {
+  name: string;
+  /** Extended JSON. */
+  keys: string;
+  unique: boolean;
+  /** The other options as extended JSON; empty without any. */
+  options: string;
+}
+
+export interface CollectionStructure {
+  sampled: number;
+  fields: CollectionField[];
+  indexes: CollectionIndex[];
+}
+
 export interface ShownDocument {
   /** MongoDB's extended JSON; cut short, and not parsable, when too long. */
   text: string;
@@ -123,7 +153,8 @@ export interface ExportOptions {
 
 export type ExportSource =
   | { kind: "results"; name: string; columns: string[]; rows: Cell[][]; binary: number[]; types: string[] }
-  | { kind: "table"; schema: string; table: string };
+  | { kind: "table"; schema: string; table: string }
+  | { kind: "documents"; collection: CollectionRef; query: FindQuery };
 
 export interface Exported {
   path: string;
@@ -175,6 +206,7 @@ export type StatsSnapshot =
   | { status: "performanceSchemaOff" }
   | { status: "digestsOff" }
   | { status: "noPrivilege" }
+  | { status: "profilerOff" }
   | {
       status: "ready";
       statements: StatementStats[];
@@ -475,8 +507,22 @@ export const api = {
   /** Closes only if no work would be lost. Resolves with whether it closed. */
   disconnectIfIdle: (id: string) => invoke<boolean>("disconnect_if_idle", { id }),
   treeChildren: (id: string, node: NodeRef) => invoke<TreeNode[]>("tree_children", { id, node }),
-  findDocuments: (id: string, collection: CollectionRef, filter: string, skip: number, limit: number, timeout: number | null) =>
-    invoke<DocumentPage>("find_documents", { id, collection, filter, skip, limit, timeout }),
+  /** `record` puts the find in the history. */
+  findDocuments: (id: string, collection: CollectionRef, query: FindQuery, skip: number, limit: number, timeout: number | null, record: boolean) =>
+    invoke<DocumentPage>("find_documents", { id, collection, query, skip, limit, timeout, record }),
+  /** Runs the find under `explain`, which writes nothing. */
+  explainDocuments: (id: string, collection: CollectionRef, query: FindQuery, timeout: number | null) =>
+    invoke<unknown>("explain_documents", { id, collection, query, timeout }),
+  collectionStructure: (id: string, collection: CollectionRef, timeout: number | null) =>
+    invoke<CollectionStructure>("collection_structure", { id, collection, timeout }),
+  createIndex: (id: string, collection: CollectionRef, keys: string, unique: boolean) =>
+    invoke<void>("create_index", { id, collection, keys, unique }),
+  dropIndex: (id: string, collection: CollectionRef, name: string, confirmed: boolean) =>
+    invoke<void>("drop_index", { id, collection, name, confirmed }),
+  documentStatistics: (id: string, database: string) => invoke<StatsSnapshot>("document_statistics", { id, database }),
+  profilingLevel: (id: string, database: string) => invoke<number>("profiling_level", { id, database }),
+  setProfilingLevel: (id: string, database: string, level: number, confirmed: boolean) =>
+    invoke<void>("set_profiling_level", { id, database, level, confirmed }),
   insertDocument: (id: string, collection: CollectionRef, text: string) =>
     invoke<void>("insert_document", { id, collection, text }),
   /** `original` is the text as found: the write is refused if the document changed since. */

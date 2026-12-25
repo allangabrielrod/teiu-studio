@@ -33,6 +33,7 @@ use crate::drivers::{DbError, Engine, Environment, ErrorKind, Profile, Result, S
 use crate::json_file;
 use crate::ssh::Forward;
 
+mod mongo;
 mod mssql;
 mod mysql;
 mod schedule;
@@ -201,8 +202,10 @@ pub fn search_dirs(root: &Path, path: Option<&OsStr>, chosen: Option<&OsStr>) ->
 
 /// The folders searched on this computer for the tools of `engine`.
 pub fn system_dirs(engine: Engine) -> Vec<PathBuf> {
-    if engine == Engine::Mysql {
-        return mysql::system_dirs();
+    match engine {
+        Engine::Mysql => return mysql::system_dirs(),
+        Engine::MongoDb => return mongo::system_dirs(),
+        _ => {}
     }
     let root = if cfg!(windows) { "C:\\" } else { "/" };
     search_dirs(
@@ -291,8 +294,10 @@ pub fn tool(name: &str, dirs: &[PathBuf], server: u32) -> Result<Tool> {
 
 /// Fails when this computer cannot back up a server of version `server`.
 pub fn check_tools(engine: Engine, server: u32, dirs: &[PathBuf]) -> Result<()> {
-    if engine == Engine::Mysql {
-        return mysql::check_tools(server, dirs);
+    match engine {
+        Engine::Mysql => return mysql::check_tools(server, dirs),
+        Engine::MongoDb => return mongo::check_tools(dirs),
+        _ => {}
     }
     tool("pg_dump", dirs, server)?;
     tool("pg_restore", dirs, server)?;
@@ -661,6 +666,7 @@ async fn prepare(
     let server = session.server_version().await?;
     let dump = match session.engine() {
         Engine::Mysql => mysql::tool("mysqldump", dirs, server)?,
+        Engine::MongoDb => mongo::tool("mongodump", dirs)?,
         _ => tool("pg_dump", dirs, server)?,
     };
     let folder = backups.folder()?;
@@ -741,6 +747,7 @@ pub async fn back_up(
     let engine = job.profile.engine;
     let suffix = match (engine, job.encryption.is_some()) {
         (Engine::Mysql, encrypted) => mysql::suffix(job.compress, encrypted),
+        (Engine::MongoDb, encrypted) => mongo::suffix(job.compress, encrypted),
         (_, true) => "dump.age".to_owned(),
         (_, false) => "dump".to_owned(),
     };
@@ -753,6 +760,7 @@ pub async fn back_up(
 
     let written = match engine {
         Engine::Mysql => mysql::write(&job, session, &dump, &path, cancel.clone()).await,
+        Engine::MongoDb => mongo::write(&job, session, &dump, &path, cancel.clone()).await,
         _ => write(&job, session, &dump, &path, cancel.clone()).await,
     };
     if let Err(error) = written {
@@ -766,6 +774,9 @@ pub async fn back_up(
     // The file is complete, so whatever happens to the check, it is kept.
     backup.check = match engine {
         Engine::Mysql => mysql::verify(&path, job.encryption, cancel)
+            .await
+            .unwrap_or(Check::NotVerified),
+        Engine::MongoDb => mongo::verify(&path, job.encryption, cancel)
             .await
             .unwrap_or(Check::NotVerified),
         _ => match tool("pg_restore", dirs, dump.major) {
@@ -876,11 +887,11 @@ pub async fn restore(
     dirs: &[PathBuf],
     cancel: watch::Receiver<bool>,
 ) -> Result<()> {
-    if session.engine() == Engine::SqlServer {
-        return mssql::restore(session, job, cancel).await;
-    }
-    if session.engine() == Engine::Mysql {
-        return mysql::restore(session, job, dirs, cancel).await;
+    match session.engine() {
+        Engine::SqlServer => return mssql::restore(session, job, cancel).await,
+        Engine::Mysql => return mysql::restore(session, job, dirs, cancel).await,
+        Engine::MongoDb => return mongo::restore(session, job, dirs, cancel).await,
+        _ => {}
     }
     check_restore(job.profile, session.writable(), job.target)?;
     let mut start = [0; ARCHIVE_HEADER.len()];

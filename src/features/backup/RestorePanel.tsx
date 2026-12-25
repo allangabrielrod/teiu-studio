@@ -12,6 +12,12 @@ const full = {
 /** MySQL cannot undo a change to a table, so only rows are restored as one. */
 const tables = "Each table in the backup is dropped and created again in {0}. Objects created after the backup are kept. MySQL cannot undo this: if the restore fails, {0} is left partly restored.";
 
+/** MongoDB restores one collection after another, in no transaction. */
+const collections = {
+  note: "Each collection in the backup is dropped and restored again in {0}. Collections created after the backup are kept. This cannot be undone: if the restore fails, {0} is left partly restored.",
+  warning: "The documents in {0} are replaced with the documents in the backup. This cannot be undone.",
+};
+
 /** What restoring over a database does, by what the backup holds. */
 const effects = {
   full,
@@ -49,7 +55,8 @@ export function RestorePanel({ picked, databases }: { picked: Picked; databases:
   const engine = engineOf(active).id;
   const mysql = engine === "mysql";
   const contents = picked.contents ?? "full";
-  const { note, warning } = engine === "sqlserver" ? swapped : { ...effects[contents], note: mysql && contents !== "data" ? tables : effects[contents].note };
+  const documents = !!engineOf(active).documents;
+  const { note, warning } = engine === "sqlserver" ? swapped : documents ? collections : { ...effects[contents], note: mysql && contents !== "data" ? tables : effects[contents].note };
 
   const restore = () => {
     if (replace) setConfirming(true);

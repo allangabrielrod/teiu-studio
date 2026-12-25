@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { engineOf } from "../../app/engines";
 import { useActive, useApp, useT } from "../../app/store";
+import { noQuery } from "../documents/find";
+import { useDocuments } from "../documents/store";
 import type { ExportFormat, ExportSource } from "../../ipc";
 import { canExport, resultWarnings, useExport } from "./export";
 import { ImportPanel } from "./ImportPanel";
@@ -38,13 +40,17 @@ function ExportPanel() {
   const [chosen, setFormat] = useState<ExportFormat>("csv");
   const engine = engineOf(active).id;
   const cassandra = engine === "cassandra";
+  const documents = !!engineOf(active).documents;
+  const found = useDocuments((s) => (s.selected ?? null));
+  const shown = documents && found && found.connectionId === active?.id && found.query ? found : null;
   const [columnNames, setColumnNames] = useState(true);
   const [guardFormulas, setGuardFormulas] = useState(true);
 
   const result = canExport(run) ? run : null;
   const options = [
     ...(result ? [{ value: "results", text: t("Results of {0}", label) }] : []),
-    ...tables.map((x) => ({ value: JSON.stringify([x.schema, x.table]), text: t("Table: {0}", `${x.schema}.${x.table}`) })),
+    ...(shown ? [{ value: "shown", text: t("Shown query: {0}", `${shown.database}.${shown.name}`) }] : []),
+    ...tables.map((x) => ({ value: JSON.stringify([x.schema, x.table]), text: t(documents ? "Collection: {0}" : "Table: {0}", `${x.schema}.${x.table}`) })),
   ];
   // Falls back to the first source when the picked one is gone.
   const value = options.find((o) => o.value === picked)?.value ?? options[0]?.value;
@@ -55,8 +61,9 @@ function ExportPanel() {
 
   const source = (): ExportSource => {
     if (value === "results") return { kind: "results", name: label, columns: result!.columns, rows: result!.rows, binary: result!.binary, types: result!.types };
+    if (value === "shown") return { kind: "documents", collection: { database: shown!.database, name: shown!.name }, query: shown!.query! };
     const [schema, table] = JSON.parse(value!) as [string, string];
-    return { kind: "table", schema, table };
+    return documents ? { kind: "documents", collection: { database: schema, name: table }, query: noQuery } : { kind: "table", schema, table };
   };
 
   return (
@@ -77,12 +84,13 @@ function ExportPanel() {
             {sqlInserts && <option value="sql">{cassandra ? t("CQL inserts") : t("SQL inserts")}</option>}
           </select>
         </label>
-        {!cql && (
+        {!documents && !cql && (
           <label className="check">
             <input type="checkbox" checked={columnNames} onChange={(e) => setColumnNames(e.target.checked)} />
             {t("Include column names")}
           </label>
         )}
+        {documents && <span className="mu">{t("Documents are written as extended JSON, which keeps their types.")}</span>}
         {cql && <span className="mu">{t("This is not a backup: the schema, time-to-live and write times are left out, and the table is not read at one moment. Running the file replaces rows that have the same key.")}</span>}
         {format === "csv" && (
           <label className="check" title={t("Adds ' before values that a spreadsheet would run as a formula.")}>
@@ -99,7 +107,7 @@ function ExportPanel() {
           className="btn pri"
           style={{ justifyContent: "center" }}
           disabled={!value || phase !== "idle"}
-          onClick={() => void useExport.getState().start(active!.id, source(), { format, columnNames, guardFormulas })}
+          onClick={() => void useExport.getState().start(active!.id, source(), { format, columnNames: documents || columnNames, guardFormulas })}
         >
           {t("Export file")}
         </button>

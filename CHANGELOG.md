@@ -10,6 +10,11 @@ All notable changes are listed here. The format follows
 
 - Oracle tables: the structure with **Add column**, the table editor, which reviews the SQL
   before applying it in one transaction, the ER diagram, SQL inserts in export and **Format**.
+- MongoDB: sort and projection, history and saved queries, a structure view with the fields of
+  a sample and the indexes (create and drop), a query planner over `explain`, a profiler with
+  its level, export to JSON and CSV, import of both, and backup and restore with `mongodump`
+  and `mongorestore`. Read-only and production connections cannot import, restore, change
+  indexes or change the profiler's level.
 - SQL Server backup and restore, manual and scheduled, with SQL Server's own `BACKUP` and
   `RESTORE`. The files stay on the server's disk. Restores are verified first, and replacing a
   database leaves it untouched if the restore fails.

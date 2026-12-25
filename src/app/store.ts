@@ -7,6 +7,9 @@ import { usePreferences } from "../features/settings/preferences";
 import { forgetUsed, markUsed } from "../features/home/lastUsed";
 import { readDatabases, useTreeMemory, writeDatabases } from "../features/tree/memory";
 import { loadArt } from "../theme";
+import { parseFind } from "../features/documents/find";
+import { useDocuments } from "../features/documents/store";
+import { engineOf } from "./engines";
 
 export type ToolName =
   | "workspace" | "saved" | "history" | "plan" | "profiler"
@@ -94,6 +97,8 @@ interface State {
   clearHistory(): Promise<void>;
   /** A script may have been sent to the server: the history is read again. */
   historyChanged(): void;
+  /** The saved queries on disk changed: they are read again. */
+  savedChanged(): void;
   /** Opens the save dialog for the current tab, or closes it. */
   askSave(open: boolean): void;
   saveTab(query: SavedQuery): Promise<void>;
@@ -163,6 +168,17 @@ export const useApp = create<State>()((set, get) => {
     }));
 
   const savedChanged = () => set((s) => ({ savedVersion: s.savedVersion + 1 }));
+
+  /** A MongoDB find opens in the documents screen, not in an editor tab. */
+  const openFind = async (text: string, connectionId: string, savedId?: string) => {
+    const find = parseFind(text);
+    const profile = get().connections.find((c) => c.id === connectionId);
+    if (!find || !profile || !engineOf(profile).documents) return false;
+    const { database, name, query } = find;
+    useDocuments.getState().select({ connectionId, database, name, view: false, query, pending: true, savedId });
+    await get().open(connectionId);
+    return true;
+  };
 
   const loadCompletion = (id: string) =>
     api.completion(id).then((tables) => set((s) => ({ completion: { ...s.completion, [id]: tables } })), report);
@@ -364,6 +380,7 @@ export const useApp = create<State>()((set, get) => {
       set((s) => ({ tabs: [...s.tabs, { id, label: `query_${id}.sql`, sql: "" }], tabId: id, selection: "", keyConsole: true }));
     },
     async openQuery(sql, connectionId) {
+      if (await openFind(sql, connectionId)) return;
       get().newTab();
       get().setSql(get().tabId, sql);
       if (get().connections.some((c) => c.id === connectionId)) await get().open(connectionId);
@@ -378,6 +395,7 @@ export const useApp = create<State>()((set, get) => {
       }
     },
     historyChanged: () => set((s) => ({ historyVersion: s.historyVersion + 1 })),
+    savedChanged,
     askSave(open) {
       if (!open) return set({ saving: null });
       const { tabs, tabId } = get();
@@ -399,6 +417,7 @@ export const useApp = create<State>()((set, get) => {
       }
     },
     async openSaved(query) {
+      if (await openFind(query.sql, query.connectionId, query.id)) return;
       set({ keyConsole: true });
       const tab = get().tabs.find((t) => t.savedId === query.id);
       if (tab) get().pickTab(tab.id);

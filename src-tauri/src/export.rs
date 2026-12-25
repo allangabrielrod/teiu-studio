@@ -10,6 +10,7 @@ use std::sync::Arc;
 use serde::Deserialize;
 use tokio::sync::watch;
 
+use crate::drivers::documents::{CollectionRef, FindQuery};
 use crate::drivers::oracle_export::result_literal;
 use crate::drivers::postgres::qualified_name;
 use crate::drivers::{DbError, Engine, ErrorKind, ReadItem, Result, Session, WrittenRow};
@@ -75,6 +76,11 @@ pub enum ExportSource {
     },
     /// Every row of a table or view, read from the server.
     Table { schema: String, table: String },
+    /// The documents of a collection that match a find, read from the server.
+    Documents {
+        collection: CollectionRef,
+        query: FindQuery,
+    },
 }
 
 impl ExportSource {
@@ -83,6 +89,7 @@ impl ExportSource {
         let name = match self {
             ExportSource::Results { name, .. } => name.strip_suffix(".sql").unwrap_or(name),
             ExportSource::Table { table, .. } => table,
+            ExportSource::Documents { collection, .. } => &collection.name,
         };
         format!("{}.{}", safe_name(name), format.extension(engine))
     }
@@ -524,6 +531,8 @@ impl Drop for PartFile {
     }
 }
 
+mod documents;
+
 /// Writes `source` to `path` and returns the number of rows written.
 pub async fn export(
     path: &Path,
@@ -537,6 +546,19 @@ pub async fn export(
     let cancelled = || DbError::new(ErrorKind::Cancelled, "Export cancelled");
 
     let rows = match source {
+        ExportSource::Documents { collection, query } => {
+            let session =
+                session.ok_or_else(|| DbError::new(ErrorKind::Connection, "Not connected"))?;
+            documents::write(
+                out,
+                options,
+                session.as_ref(),
+                &collection,
+                &query,
+                cancel.clone(),
+            )
+            .await?
+        }
         ExportSource::Results {
             columns,
             rows,

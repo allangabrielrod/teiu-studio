@@ -21,7 +21,7 @@ Teiú Studio supports **PostgreSQL** and, in part, **MySQL**, **SQL Server**, **
 ## Features
 
 - Saved connections for development, staging and production, optionally through an SSH tunnel
-- MongoDB documents: filter, view as tree, JSON or table, add, edit and delete
+- MongoDB documents: filter, sort and projection, view as tree, JSON or table, add, edit and delete; structure and indexes, explain, profiler, import, export and backup
 - Object browser and database selector
 - SQL editor with tabs, completion, formatting, run and cancel
 - Result grid with up to 1,000 rows per result, with export to CSV, JSON or SQL

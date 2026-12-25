@@ -83,7 +83,10 @@ reading the structure uses the catalog client.
 
 A MongoDB session is not SQL: `Session::documents` gives its `DocumentStore`
 (`drivers/documents.rs`), and `document_commands.rs` is what the documents screen calls. The
-SQL operations of the session refuse without sending anything. Documents travel as extended
+SQL operations of the session refuse without sending anything. `mongo_insight.rs` (explain,
+sampled fields, indexes), `mongo_profile.rs` (`system.profile`) and `mongo_transfer.rs`
+(import, and the reads of an export) hold the rest of it. A find is kept in the history and in
+saved queries as the text `FindQuery::text` writes and `features/documents/find.ts` reads. Documents travel as extended
 JSON text written by the app, which keeps field order and types; a write sends back the text
 as found, and the server matches the whole stored document against it.
 
@@ -186,6 +189,12 @@ Schedules are kept in `backup_schedules.json`. The interface checks every minute
 is due, since it knows the local time, and asks `run_scheduled_backup`, which opens a session
 of its own with the stored password. Retention happens in `backup/schedule.rs` and removes
 only files that `backups.json` lists as scheduled and whose size is still the one written.
+
+`backup/mongo.rs` does the same with `mongodump` and `mongorestore`, which write and read an
+archive of one database. The secret goes in a `--config` file in the same kind of private
+folder. The archive is parsed to its end before a restore, which renames its one database into
+the chosen one. The tools take no proxy, so a tunneled session gives them a plain forward, only
+for one host without TLS. `cargo test` uses `dev/mongo-tools`.
 
 `cargo test` runs the tools of the sample database's container through `dev/pg-tools`, so no
 client has to be installed and its version matches the server. For a tunneled connection the

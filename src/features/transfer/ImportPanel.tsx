@@ -35,6 +35,7 @@ export function ImportPanel() {
   const locked = !!active && active.environment === "production" && !writable;
   const blocked = !!active && (active.readOnly || locked);
   const engine = engineOf(active);
+  const documents = !!engine.documents;
   const works = worksWith(engine, "import");
 
   const target = (): ImportTarget | null => {
@@ -48,13 +49,16 @@ export function ImportPanel() {
       <div className="bar"><b>{t("Import")}</b></div>
       <div style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
         {!works && <span className="mu">{t("Import does not work with {0} yet.", engine.name)}</span>}
-        <div className="drop">{file ? <b>{file.name}</b> : engine.id === "cassandra" ? t("Drop a CSV, JSON or CQL file here") : t("Drop a CSV, JSON or SQL file here")}</div>
+        <div className="drop">{file ? <b>{file.name}</b> : documents ? t("Drop a CSV or JSON file here") : engine.id === "cassandra" ? t("Drop a CSV, JSON or CQL file here") : t("Drop a CSV, JSON or SQL file here")}</div>
         <label className="field">
-          {t("Into table")}
+          {t(documents ? "Into collection" : "Into table")}
           <select value={value ?? ""} disabled={!value || script} onChange={(e) => setPicked(e.target.value)}>
             {options.map((o) => <option key={o.value} value={o.value}>{o.text}</option>)}
           </select>
         </label>
+        {documents && (
+          <span className="mu">{t("Without a replica set, a failed import leaves the documents added before the failure.")}</span>
+        )}
         {script && <span className="mu">{t("A SQL file names its own tables.")}</span>}
         {script && engine.id === "mysql" && (
           <span className="mu">{t("MySQL commits statements such as CREATE, ALTER and DROP right away: a script that fails keeps them.")}</span>
@@ -89,7 +93,7 @@ export function ImportPanel() {
         >
           {t("Import file")}
         </button>
-        {result && <Result result={result} />}
+        {result && <Result result={result} documents={documents} />}
       </div>
       {running && <Waiting title={t("Importing…")} startedAt={startedAt} onCancel={() => void cancel()} />}
       {pending && pending.connectionId === active?.id && (
@@ -106,7 +110,7 @@ export function ImportPanel() {
   );
 }
 
-function Result({ result }: { result: ImportResult }) {
+function Result({ result, documents }: { result: ImportResult; documents: boolean }) {
   const t = useT();
   const engine = engineOf(useActive());
   if (!("error" in result)) {
@@ -116,7 +120,7 @@ function Result({ result }: { result: ImportResult }) {
           ? t("Ran {0} statements from {1}", result.statements, result.file)
           : result.format === "sql"
           ? t("Ran {0} statements from {1} and inserted {2} rows", result.statements, result.file, result.rows)
-          : t("Imported {0} rows from {1}", result.rows, result.file)}
+          : t(documents ? "Imported {0} documents from {1}" : "Imported {0} rows from {1}", result.rows, result.file)}
       </div>
     );
   }

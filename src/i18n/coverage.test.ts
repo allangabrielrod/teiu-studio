@@ -97,6 +97,9 @@ const notShown = new Set([
   "Index lookup on {table}{using}",
   // Where the MySQL tools are looked for.
   "Program Files/MySQL",
+  // Where the MongoDB tools are looked for, and an example of index keys.
+  "Program Files/MongoDB/Tools",
+  '{ "field": 1 }',
   // Shortcut keys.
   "Shift F",
 ]);
