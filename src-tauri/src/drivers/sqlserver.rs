@@ -28,8 +28,10 @@ use super::{
     Profile, QueryEvent, ReadItem, Result, RowSink, SchemaDiagram, ScriptSink, Session, SslMode,
     StatsSnapshot, TableColumns, TableData, TableRef, TableStructure,
 };
-use super::{sqlserver_diagram, sqlserver_export};
-use crate::import::{ImportData, Imported};
+use super::{
+    sqlserver_diagram, sqlserver_export, sqlserver_import, sqlserver_plan, sqlserver_profile,
+};
+use crate::import::{ImportData, Imported, Statement};
 use crate::ssh::{Forward, SshAccess, Tunnel};
 use crate::tsql::{self, Batch};
 
@@ -81,7 +83,7 @@ pub(super) fn db_error(error: Error) -> DbError {
 }
 
 /// As [`db_error`], with the line counted from the start of the script.
-fn script_error(error: Error, batch: &Batch) -> DbError {
+pub(super) fn script_error(error: Error, batch: &Batch) -> DbError {
     let mut error = db_error(error);
     if matches!(error.kind, ErrorKind::Sql | ErrorKind::ReadOnly) {
         error.line = Some(batch.line + error.line.unwrap_or(1) - 1);
@@ -110,7 +112,7 @@ fn connection_hint(error: &Error) -> &'static str {
 
 /// A connection, with the local port that carries it through the tunnel.
 pub(super) struct Link {
-    client: TdsClient,
+    pub(super) client: TdsClient,
     _forward: Option<Forward>,
 }
 
@@ -443,6 +445,8 @@ pub struct SqlServerSession {
     /// Seconds a run of a batch may take.
     timeout: StdMutex<Option<u32>>,
     cancel_asked: AtomicBool,
+    /// Stops what the planner runs, on a connection of its own.
+    planning: StdMutex<Option<CancelHandle>>,
     /// Browsing never waits on the editor. Opened when first needed.
     catalog: Mutex<Option<Link>>,
     /// The tables the editor loaded.
@@ -478,6 +482,7 @@ impl SqlServerSession {
             running: Default::default(),
             timeout: Default::default(),
             cancel_asked: Default::default(),
+            planning: Default::default(),
             catalog: Default::default(),
             shapes: Default::default(),
         })
@@ -491,6 +496,16 @@ impl SqlServerSession {
         }
         let link = slot.as_mut().expect("opened above");
         link.rows(sql).await.map_err(db_error)
+    }
+
+    /// The database the editor is on, which `USE` may have changed.
+    fn current_database(&self) -> String {
+        self.query
+            .try_lock()
+            .map(|link| link.client.database().to_owned())
+            .ok()
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| self.server.profile.database.clone())
     }
 
     /// The first column of a catalog query as leaves of the tree.
@@ -859,15 +874,53 @@ impl Session for SqlServerSession {
         Ok(())
     }
 
-    async fn explain(&self, _: &str, _: ScriptSink<'_>) -> Result<serde_json::Value> {
-        Err(unavailable())
+    async fn explain(&self, sql: &str, sent: ScriptSink<'_>) -> Result<serde_json::Value> {
+        let handle = CancelHandle::new();
+        let running = handle.child_handle();
+        {
+            let mut planning = locked(&self.planning);
+            if planning.is_some() {
+                return Err(busy());
+            }
+            *planning = Some(handle);
+        }
+        let seconds = *locked(&self.timeout);
+        let mut expired = false;
+        let result = async {
+            let mut link = self.server.open(&self.current_database()).await?;
+            let mut work = pin!(sqlserver_plan::explain(&mut link, sql, &running, sent));
+            match seconds {
+                None => work.await,
+                Some(seconds) => tokio::select! {
+                    result = &mut work => result,
+                    () = tokio::time::sleep(Duration::from_secs(seconds.into())) => {
+                        expired = true;
+                        if let Some(handle) = locked(&self.planning).as_ref() {
+                            handle.cancel();
+                        }
+                        work.await
+                    }
+                },
+            }
+        }
+        .await;
+        locked(&self.planning).take();
+        result.map_err(|mut error| {
+            if expired && error.kind == ErrorKind::Cancelled {
+                error.hint = Some("It ran longer than the query timeout in Settings.".to_owned());
+            }
+            error
+        })
     }
 
     async fn statement_stats(&self) -> Result<StatsSnapshot> {
-        Err(unavailable())
+        sqlserver_profile::snapshot(self).await
     }
 
     async fn cancel(&self) -> Result<()> {
+        if let Some(handle) = locked(&self.planning).as_ref() {
+            handle.cancel();
+        }
         // Nothing to stop when the editor is idle.
         if self.query.try_lock().is_ok() {
             return Ok(());
@@ -916,15 +969,7 @@ impl Session for SqlServerSession {
 
     async fn estimate_rows(&self, table: &str) -> Result<Option<i64>> {
         let (database, schema, table) = tsql::name_parts(table);
-        // The editor may have moved to another database with `USE`.
-        let current = self
-            .query
-            .try_lock()
-            .map(|link| link.client.database().to_owned())
-            .ok()
-            .filter(|name| !name.is_empty())
-            .unwrap_or_else(|| self.server.profile.database.clone());
-        let database = quote(&database.unwrap_or(current));
+        let database = quote(&database.unwrap_or_else(|| self.current_database()));
         let schema = schema.map(|s| quote(&s)).unwrap_or_default();
         let name = literal(&format!("{database}.{schema}.{}", quote(&table)));
         let sql = format!(
@@ -1044,8 +1089,21 @@ impl Session for SqlServerSession {
             .await
     }
 
-    async fn import(&self, _: &ImportData, _: watch::Receiver<bool>) -> Result<Imported> {
-        Err(unavailable())
+    async fn irreversible(&self, statements: &[Statement]) -> Result<Vec<usize>> {
+        Ok(sqlserver_import::irreversible(statements))
+    }
+
+    async fn import(&self, data: &ImportData, cancel: watch::Receiver<bool>) -> Result<Imported> {
+        if !self.writable() {
+            return Err(DbError::new(
+                ErrorKind::ReadOnly,
+                "This connection is read-only",
+            ));
+        }
+        // A connection of its own, so a script cannot reach the editor's, and
+        // closing it rolls back whatever was not committed.
+        let mut link = self.server.open(&self.server.profile.database).await?;
+        sqlserver_import::import(&mut link, data, cancel).await
     }
 
     async fn server_version(&self) -> Result<u32> {
