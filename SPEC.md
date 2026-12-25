@@ -510,6 +510,10 @@ The tree shows the server's databases (system ones only when connected to) and l
 database has its schemas and users; a schema has tables, views, stored procedures, functions,
 sequences, synonyms and types; a table has columns, constraints, indexes and triggers.
 
+DDL running at the same time can deadlock a read of the catalog (error 1205). The app sends such
+a read again, up to three times in all, before reporting it. What the user typed, and anything
+inside a transaction, is never sent again.
+
 The editor uses T-SQL highlighting and suggests the columns of the connection's database, with
 `dbo` as the default schema. A script runs one batch at a time, split at lines with `GO`
 (`GO 5` repeats the batch); `GO` inside a string or comment does not split. Every result set
@@ -939,6 +943,21 @@ current database. When the server does not have it, the screen says so and how t
     gives the others; it is **new row** in the header until its key is typed; a production
     connection keeps the **Enable writing** bar in the review.
   - A table is opened by clicking it in the tree, switching to its database first.
+  - A `json` or `jsonb` value (`JsonTree`, `JsonText`) is a button in its cell that opens a side
+    panel with the column, type and row, also with a double click or `Enter`. **Tree** expands,
+    edits values and keys (`Enter` keeps, `Esc` undoes), adds and removes; **Text** edits
+    freely, with **Format** and **Copy value**. While the text is **Invalid JSON**, with the
+    parser's reason, Tree, Format and **Save change** are disabled. **Save change** only adds a
+    pending edit, written by **Review changes** and **Apply**.
+    - Only what was edited is rewritten: numbers keep every digit and their spelling, keys keep
+      their order and repeated keys stay. An edited value is kept in compact form, so the
+      spacing of a `json` column is not preserved. A value saved as it was stays untouched.
+    - **Set to NULL** is SQL `NULL`; typing `null` is the JSON document.
+    - Read-only connections, deleted rows and values that arrived cut (over 10,000 characters)
+      can only be read; a cut value only as text. There is no other size limit for the tree.
+    - PostgreSQL and MySQL show the selected node's path as an SQL expression, with **Copy path**.
+    - Differences from the design: `json` columns have the panel too; a value that cannot be
+      edited has no footer; `Esc` closes the panel only while nothing was changed.
   - The filter is a `WHERE` condition, run as one statement in a read-only transaction. At most
     1,000 rows are shown, sorted by primary key.
   - Apply runs on a session of its own. Each statement must change exactly one row; otherwise,

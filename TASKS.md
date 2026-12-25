@@ -100,6 +100,7 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [x] SQL Server: import of CSV, JSON and SQL files (#27)
 - [x] SQL Server: backup and restore (#150)
 - [x] SQL Server: query planner and profiler (#27)
+- [x] SQL Server: catalog reads chosen as deadlock victim are sent again (#172)
 - [ ] SQL Server: Windows and Microsoft Entra ID authentication (#27)
 - [x] Oracle: connection, object browser, editor, history, CSV and JSON export, safety (#28)
 - [x] Oracle: table editor, table structure, ER diagram, SQL inserts and formatter (#151)
@@ -140,6 +141,8 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [ ] Try `mcp` on Windows and Linux, and keychain access from it on each system
 - [x] Review changes as a diff, with the SQL in its own tab (#109)
 - [ ] Try the diff review in the native window, on each engine with the table editor (#109)
+- [x] View and edit `json` and `jsonb` values in a tree or as text (#108)
+- [ ] Try the JSON panel in the native window, on each engine with JSON columns (#108)
 
 ## Tests
 

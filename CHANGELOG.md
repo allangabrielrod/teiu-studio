@@ -15,6 +15,8 @@ All notable changes are listed here. The format follows
 - PostgreSQL: a menu on each object, with **New query**, **Copy name** and **Drop…**, which
   asks for confirmation.
 - A **Filter objects** field above the object tree.
+- In the table editor, `json` and `jsonb` values open in a side panel to view and edit them as a
+  tree or as text, with validation. Numbers keep every digit (#108).
 - Open `.sql` files in editor tabs: from **Open file…**, by dropping them on the window, or
   from the system with the file association. Nothing runs until you press Run.
 - Every editor tab can be closed. With none open you get **New query**, **Open file…** and your
@@ -27,6 +29,11 @@ All notable changes are listed here. The format follows
   covers the table while it is open (#109).
 - PostgreSQL: clicking a table in the tree opens its tab. The table editor is one click away,
   in **Edit data**.
+
+### Fixed
+
+- SQL Server: browsing the tree, opening a table or its structure and the other reads of the
+  catalog no longer fail with a deadlock (error 1205) while tables are being changed.
 
 ## [0.4.0] - 2026-12-25
 
