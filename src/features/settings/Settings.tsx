@@ -1,11 +1,14 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { version } from "../../../package.json";
+import { errorMessage } from "../../app/errors";
 import { screens } from "../../app/screens";
 import { isMac, keyLabel, shortcuts } from "../../app/shortcuts";
 import { useApp, useT } from "../../app/store";
 import { languages } from "../../i18n";
 import { mascot, themes } from "../../theme";
 import { useBackup } from "../backup/backup";
+import { choose, options } from "../integration/options";
+import { useIntegration } from "../integration/store";
 import { formatSql } from "../editor/format";
 import { Preview } from "../saved/Preview";
 import { usePreferences, type Preferences } from "./preferences";
@@ -22,15 +25,20 @@ export const sections = [
   { id: "about", title: "About", hint: "", component: About },
 ];
 
+const integration = { id: "integration", title: "System integration", hint: "How your Linux desktop opens .sql files and lists Teiú Studio", component: Integration };
+
 export function Settings() {
   const t = useT();
   const [current, setCurrent] = useState(sections[0].id);
-  const section = sections.find((s) => s.id === current) ?? sections[0];
+  // Only where there is something to set up, so not on macOS or Windows.
+  const available = useIntegration((s) => s.status !== null);
+  const listed = available ? [...sections.slice(0, -1), integration, sections[sections.length - 1]] : sections;
+  const section = listed.find((s) => s.id === current) ?? listed[0];
   return (
     <>
       <aside className="side" style={{ gap: 2 }}>
         <div className="cap">{t("Settings")}</div>
-        {sections.map((s) => (
+        {listed.map((s) => (
           <button key={s.id} className="nav" aria-pressed={s.id === section.id} onClick={() => setCurrent(s.id)}>
             {t(s.title)}
           </button>
@@ -228,6 +236,22 @@ function Backups() {
       <Row name="Back up or restore" help="Run one now or bring data back" pending={!screens.backup}>
         <button className="btn" disabled={!screens.backup} onClick={() => show({ name: "backup" })}>{t("Open")}</button>
       </Row>
+    </>
+  );
+}
+
+function Integration() {
+  const t = useT();
+  const { status, busy, error, apply } = useIntegration();
+  if (!status) return null;
+  return (
+    <>
+      {options(status.kind).map(({ key, name, help, fixed }) => (
+        <Row key={key} name={name} help={help}>
+          <Switch label={t(name)} on={status.choices[key]} disabled={fixed || busy} onClick={() => void apply(choose(status.choices, key, !status.choices[key]))} />
+        </Row>
+      ))}
+      {error && <div className="err" role="alert">{errorMessage(t, error)}</div>}
     </>
   );
 }

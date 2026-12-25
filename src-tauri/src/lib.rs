@@ -23,6 +23,7 @@ mod socks;
 mod sql_files;
 pub mod ssh;
 mod store;
+mod system_integration;
 mod tsql;
 pub mod uninstall;
 
@@ -145,6 +146,8 @@ pub fn run() {
             commands::preview_add_column,
             commands::add_column,
             app_icon::set_app_icon,
+            system_integration::system_integration,
+            system_integration::apply_system_integration,
             sql_files::take_system_files,
             sql_files::take_dropped_files,
             sql_files::choose_sql_files,

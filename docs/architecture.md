@@ -33,6 +33,7 @@ The interface never talks to a database and never receives a stored password.
 | `src/features/editor` | tabs and the CodeMirror editor |
 | `src/features/code` | read-only highlighted code, with the editor's grammars |
 | `src/features/settings` | settings screen and locally stored preferences |
+| `src/features/integration` | Linux first run screen and its Settings section; `system_integration.rs` writes the user's XDG folders |
 | `src/features/results` | run state, virtualized grid, confirmation |
 | `src/features/plan` | query planner: plan steps and index suggestion |
 | `src/features/profiler` | profiler screen and Profile tab: figures from statistics snapshots |
