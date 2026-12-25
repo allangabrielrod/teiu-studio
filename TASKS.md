@@ -175,6 +175,15 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [x] View and edit `json` and `jsonb` values in a tree or as text (#108)
 - [ ] Try the JSON panel in the native window, on each engine with JSON columns (#108)
 
+## Server versions (#194)
+
+- [x] Read the version on connect, warn below the oldest supported one and disable what needs a
+  newer server
+- [ ] Confirm the oldest supported version of each engine
+- [ ] Try SQL Server 2017 to 2025 and Oracle 19c, which did not run on the development computer
+- [ ] Try the warning and the disabled features in the native window
+- [ ] Decide on MariaDB
+
 ## Tests
 
 - [x] Rewrite the existing tests to follow the testing rules in AGENTS.md

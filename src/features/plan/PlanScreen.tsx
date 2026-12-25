@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { engineOf } from "../../app/engines";
+import { missingFeature } from "../../app/server";
 import { useActive, useApp, useT, type Explain } from "../../app/store";
 import type { Engine } from "../../ipc";
 import { Code } from "../code/Code";
@@ -47,6 +48,8 @@ function SqlPlanScreen() {
   const language = useApp((s) => s.language);
   const { tabs, tabId, selection, connected, connecting, show, open, explain, declineExplain } = useApp();
   const stored = useApp((s) => s.plans[s.tabId]);
+  const server = useApp((s) => (active ? s.servers[active.id] : undefined));
+  const noPlan = missingFeature(t, server, "plan");
   // None once every tab is closed.
   const tab = tabs.find((x) => x.id === tabId);
   const sql = selection || (tab?.sql ?? "");
@@ -65,10 +68,11 @@ function SqlPlanScreen() {
           <b>{tab ? t("Query plan · {0}", tab.label) : t("Query planner")}</b>
           {parsed && <span className="chip sp">{parsed.estimated ? t("Estimated plan") : t("{0} ms total", parsed.totalMs.toFixed(1))}</span>}
           <button className={`btn ${parsed ? "" : "sp"}`} onClick={() => show({ name: "workspace" })}>{t("Back to query")}</button>
-          <button className="btn pri" disabled={!isConnected || !sql.trim() || untraceable || plan?.status === "running"} onClick={() => void explain(sql)}>
+          <button className="btn pri" disabled={!isConnected || !!noPlan || !sql.trim() || untraceable || plan?.status === "running"} onClick={() => void explain(sql)}>
             {t(engine === "sqlserver" || engine === "oracle" ? "Show execution plan" : engine === "cassandra" ? "Run and trace" : "Run EXPLAIN ANALYZE")}
           </button>
         </div>
+        {noPlan && <div className="mu panel-note">{noPlan}</div>}
         {parsed?.estimated && <div className="mu panel-note">{t(reasonOf(engine, parsed.estimated))}</div>}
       </section>
       {parsed ? (

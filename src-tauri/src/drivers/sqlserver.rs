@@ -4,6 +4,7 @@
 //! SQL Server has no read-only session, so a read-only connection checks every
 //! batch before any runs, and runs each inside a transaction that is rolled back.
 
+use crate::versions::{Product, Release, Version};
 use std::pin::pin;
 use std::sync::Mutex as StdMutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -1194,13 +1195,31 @@ impl Session for SqlServerSession {
         sqlserver_import::import(&mut link, data, cancel).await
     }
 
-    async fn server_version(&self) -> Result<u32> {
+    async fn release(&self) -> Result<Release> {
         let rows = self
-            .catalog("SELECT CONVERT(int, SERVERPROPERTY('ProductMajorVersion'))")
+            .catalog(
+                "SELECT CONVERT(varchar(32), SERVERPROPERTY('ProductVersion')), \
+                        CONVERT(int, SERVERPROPERTY('EngineEdition'))",
+            )
             .await?;
-        first(&rows)
-            .parse()
-            .map_err(|_| DbError::other("The server did not say its version"))
+        let row = rows.first().map(Vec::as_slice).unwrap_or_default();
+        let version = row
+            .first()
+            .and_then(|v| Version::parse(v.as_deref()?))
+            .ok_or_else(|| DbError::other("The server did not say its version"))?;
+        // Azure SQL Database, Synapse, Managed Instance and Fabric say 12 and are current.
+        let hosted = matches!(
+            row.get(1).and_then(|v| v.as_deref()),
+            Some("5" | "6" | "8" | "11" | "12")
+        );
+        Ok(Release {
+            version,
+            product: if hosted {
+                Product::AzureSql
+            } else {
+                Product::Own
+            },
+        })
     }
 
     fn writable(&self) -> bool {

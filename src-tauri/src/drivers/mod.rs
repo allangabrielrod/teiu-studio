@@ -57,6 +57,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 
 use crate::import::{ImportData, Imported, Statement};
+use crate::versions::{self, Feature, Release};
 
 /// The database product a connection talks to.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -780,8 +781,20 @@ pub trait Session: Send + Sync {
     /// own. Nothing is kept if it fails or `cancel` becomes true first, unless
     /// the error says it is partial.
     async fn import(&self, data: &ImportData, cancel: watch::Receiver<bool>) -> Result<Imported>;
+    /// The server's version and product.
+    async fn release(&self) -> Result<Release>;
     /// The server's major version, such as 17.
-    async fn server_version(&self) -> Result<u32>;
+    async fn server_version(&self) -> Result<u32> {
+        Ok(self.release().await?.version.0)
+    }
+    /// Refuses what the server is too old to do. A server that does not say its
+    /// version is left to answer for itself.
+    async fn require(&self, feature: Feature) -> Result<()> {
+        match self.release().await {
+            Ok(release) => versions::require(self.engine(), release, feature),
+            Err(_) => Ok(()),
+        }
+    }
     /// Whether writing is enabled.
     fn writable(&self) -> bool;
     /// A local port that leads to this session's server through its tunnel, for a

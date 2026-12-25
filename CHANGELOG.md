@@ -8,6 +8,9 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- The server's version is read on connect and shown in the status bar. A version older than the
+  oldest supported one, or MariaDB, gets a warning, and what the server cannot do is disabled,
+  saying which version it needs (#194).
 - PostgreSQL: a **Users and permissions** screen, opened from **Login/Group roles**, to create,
   change and delete users and groups, their memberships and table privileges. Changes are
   reviewed as a diff and SQL and applied in one transaction; passwords are sent as
@@ -58,6 +61,8 @@ All notable changes are listed here. The format follows
 
 ### Fixed
 
+- The query planner works with MySQL 9, whose plans it could not read (#194).
+- The object tree opens on MariaDB and MySQL 5.7, which refused one of its settings (#194).
 - Code is highlighted wherever it is read: object definitions, query plans, confirmations, AI
   access requests, the profiler's setup code, **Add column**, the review's **SQL** tab, MongoDB
   documents and Redis JSON values (#188).

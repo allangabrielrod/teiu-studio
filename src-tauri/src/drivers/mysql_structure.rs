@@ -2,6 +2,8 @@
 //! writes its `ADD COLUMN` statement. The type is the only part typed by the user
 //! that is not quoted, so it is checked here.
 
+use crate::drivers::Session as _;
+use crate::versions::Feature;
 use mysql_async::prelude::Queryable;
 use mysql_async::{Conn, Row, Value};
 
@@ -253,6 +255,7 @@ fn default_text(
 
 /// The columns and indexes of a table, from the catalog. Needs MySQL 8.0.13.
 pub(super) async fn read(session: &MySqlSession, table: &TableRef) -> Result<TableStructure> {
+    session.require(Feature::Structure).await?;
     let args = [table.schema.as_str(), table.name.as_str()];
 
     let sql = "SELECT column_name, column_type, is_nullable, column_default, data_type, extra, \

@@ -1,5 +1,11 @@
 /** Strings the app has that the design catalogs do not: [pt-BR, es, zh-CN]. */
 export const extra: Record<string, [string, string, string]> = {
+  "{0} or later is needed. This server is {1}.": ["É necessário {0} ou posterior. Este servidor é {1}.", "Se necesita {0} o posterior. Este servidor es {1}.", "需要 {0} 或更高版本。此服务器为 {1}。"],
+  "Not available for {0}: it is not supported": ["Indisponível para {0}: não é compatível", "No disponible para {0}: no es compatible", "{0} 不受支持，此功能不可用"],
+  "{0} is older than {1}, the oldest supported version": ["{0} é anterior ao {1}, a versão mais antiga suportada", "{0} es anterior a {1}, la versión más antigua admitida", "{0} 早于 {1}（支持的最低版本）"],
+  "{0} is not supported. Some things may not work.": ["{0} não é compatível. Algumas funções podem não funcionar.", "{0} no es compatible. Es posible que algo no funcione.", "不支持 {0}。部分功能可能无法使用。"],
+  "Unsupported server": ["Servidor não suportado", "Servidor no admitido", "不受支持的服务器"],
+  "The server cannot enforce a read-only session: reads run in read-only transactions.": ["O servidor não consegue impor uma sessão somente leitura: as leituras rodam em transações somente leitura.", "El servidor no puede imponer una sesión de solo lectura: las lecturas se ejecutan en transacciones de solo lectura.", "服务器无法强制只读会话：读取在只读事务中执行。"],
   "Drag the right edge to resize. Double-click it to fit the content.": ["Arraste a borda direita para redimensionar. Clique duas vezes nela para ajustar ao conteúdo.", "Arrastra el borde derecho para cambiar el ancho. Haz doble clic en él para ajustarlo al contenido.", "拖动右边缘可调整宽度，双击可适应内容。"],
   "1 cell selected": ["1 célula selecionada", "1 celda seleccionada", "已选择 1 个单元格"],
   "{0} cells selected": ["{0} células selecionadas", "{0} celdas seleccionadas", "已选择 {0} 个单元格"],

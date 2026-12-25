@@ -15,6 +15,7 @@
 //! arguments, and a password file would put the password on disk. The encryption
 //! password never leaves this process.
 
+use crate::versions::Feature;
 use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufReader, Read, Write};
@@ -673,6 +674,7 @@ async fn prepare(
     session: &dyn Session,
     dirs: &[PathBuf],
 ) -> Result<(Tool, PathBuf)> {
+    session.require(Feature::Backup).await?;
     let server = session.server_version().await?;
     let dump = match session.engine() {
         Engine::Mysql => mysql::tool("mysqldump", dirs, server)?,
@@ -897,6 +899,7 @@ pub async fn restore(
     dirs: &[PathBuf],
     cancel: watch::Receiver<bool>,
 ) -> Result<()> {
+    session.require(Feature::Backup).await?;
     match session.engine() {
         Engine::SqlServer => return mssql::restore(session, job, cancel).await,
         Engine::Mysql => return mysql::restore(session, job, dirs, cancel).await,

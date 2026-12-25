@@ -556,6 +556,20 @@ export interface RecentFile {
   name: string;
 }
 
+/** A part of the app that needs a newer server than the oldest one it talks to. */
+export type ServerFeature = "plan" | "structure" | "backup" | "profiler" | "vectorColumn" | "readOnlySession";
+
+/** The server a session is on, read when it connected. */
+export interface ServerInfo {
+  /** Product and version, as `MySQL 8.4.3`. */
+  name: string;
+  /** The oldest supported one, as `MySQL 8.4`. */
+  oldest: string;
+  support: "supported" | "older" | "other";
+  /** `needs` is null when no version of this product has the feature. */
+  missing: { feature: ServerFeature; needs: string | null }[];
+}
+
 /** How many places take dropped files to import them. */
 let importers = 0;
 
@@ -672,7 +686,7 @@ export const api = {
   /** `name` is the copy's name. */
   duplicateConnection: (id: string, name: string) => invoke<Profile>("duplicate_connection", { id, name }),
   deleteConnection: (id: string) => invoke<void>("delete_connection", { id }),
-  connect: (id: string, database: string | null = null) => invoke<void>("connect", { id, database }),
+  connect: (id: string, database: string | null = null) => invoke<ServerInfo | null>("connect", { id, database }),
   disconnect: (id: string) => invoke<void>("disconnect", { id }),
   /** Closes only if no work would be lost. Resolves with whether it closed. */
   disconnectIfIdle: (id: string) => invoke<boolean>("disconnect_if_idle", { id }),

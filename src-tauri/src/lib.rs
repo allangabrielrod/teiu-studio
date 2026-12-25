@@ -27,6 +27,7 @@ mod store;
 mod system_integration;
 mod tsql;
 pub mod uninstall;
+mod versions;
 
 use tauri::{DragDropEvent, Manager, WindowEvent};
 

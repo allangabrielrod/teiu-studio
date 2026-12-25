@@ -112,6 +112,8 @@ const notShown = new Set([
   "Default Applications",
   "Added Associations",
   "Removed Associations",
+  // A product's name.
+  "Azure SQL",
 ]);
 
 const translated = (key: string) => [ptBR, es, zhCN].every((catalog: Record<string, string>) => key in catalog) || key in extra;

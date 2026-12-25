@@ -1,6 +1,7 @@
 //! The commands of the backup and restore screen. The interface never names a
 //! path: folders and files are picked in dialogs opened here.
 
+use crate::versions::Feature;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -155,6 +156,7 @@ pub async fn check_backup_tools(
     id: String,
 ) -> Result<()> {
     let session = state.session(&id).await?;
+    session.require(Feature::Backup).await?;
     if let Some(server) = session.server_backups() {
         return server.check().await;
     }
@@ -395,6 +397,9 @@ pub async fn export_sql_dump(
 #[tauri::command]
 pub async fn backup_tool_offer(state: State<'_, AppState>, id: String) -> Result<Option<Offer>> {
     let session = state.session(&id).await?;
+    if session.require(Feature::Backup).await.is_err() {
+        return Ok(None);
+    }
     let server = session.server_version().await?;
     Ok(backup::offer(session.engine(), server))
 }
