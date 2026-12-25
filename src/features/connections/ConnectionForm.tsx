@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { useApp, useT } from "../../app/store";
 import { api, toDbError, type DbError, type Environment, type HostKey, type Profile, type SshMethod } from "../../ipc";
 import { walker } from "../../theme";
-import { engineOf, engines, switchEngine } from "../../app/engines";
+import { cassandraHost, engineOf, engines, joinCassandraHost, switchEngine } from "../../app/engines";
 import { ConnectionError } from "./ConnectionError";
 import { sshDraft, tunnelSettings, typedSecret, type SshDraft } from "./tunnel";
 import { Art } from "../../theme/Art";
@@ -35,6 +35,9 @@ export function ConnectionForm({ id }: { id: string | null }) {
   const [server, instance = ""] = sqlServer ? profile.host.split(/\\(.*)/) : [profile.host];
   const setServer = (name: string, instanceName: string) => set("host", instanceName ? `${name}\\${instanceName}` : name);
 
+  const cassandra = engine.id === "cassandra";
+  const [contacts, datacenter] = cassandra ? cassandraHost(profile.host) : ["", ""];
+
   const pickEngine = (next: (typeof engines)[number]) => {
     const moved = switchEngine(profile, port, next);
     setProfile(moved.profile);
@@ -66,7 +69,7 @@ export function ConnectionForm({ id }: { id: string | null }) {
 
   const submit = async (save: boolean) => {
     const current = ++attempt.current;
-    const value = { ...profile, name: profile.name.trim() || profile.database, port: Number(port), ssh: tunnelSettings(sshOn, ssh) };
+    const value = { ...profile, name: profile.name.trim() || profile.database || cassandraHost(profile.host)[0], port: Number(port), ssh: tunnelSettings(sshOn, ssh) };
     const secret = typedSecret(id, password);
     const keySecret = sshOn && ssh.method === "key" ? typedSecret(id, passphrase) : null;
     const loginSecret = sshOn && ssh.method === "password" ? typedSecret(id, sshPassword) : null;
@@ -138,14 +141,19 @@ export function ConnectionForm({ id }: { id: string | null }) {
         <section className="panel" style={{ flex: 1 }}>
           <div className="bar"><b>{engine.name}</b></div>
           <form className="form-grid" onSubmit={(e) => { e.preventDefault(); void submit(true); }}>
-            {text("Connection name", profile.name, (v) => set("name", v), { placeholder: profile.database, autoFocus: true })}
+            {text("Connection name", profile.name, (v) => set("name", v), { placeholder: profile.database || contacts, autoFocus: true })}
             {sqlServer
               ? text("Server", server, (v) => setServer(v, instance), { required: true })
-              : text("Host", profile.host, (v) => set("host", v), { required: true })}
+              : cassandra
+                ? text("Contact points", contacts, (v) => set("host", joinCassandraHost(v, datacenter)), { required: true, placeholder: "db1.example.com, db2.example.com" })
+                : text("Host", profile.host, (v) => set("host", v), { required: true })}
             {text("Port", port, setPort, { required: true, type: "number", min: 1, max: 65535 })}
             {sqlServer && text("Instance name", instance, (v) => setServer(server, v))}
-            {text("Database", profile.database, (v) => set("database", v), { required: true })}
-            {text("User", profile.user, (v) => set("user", v), { required: true })}
+            {cassandra && text("Local datacenter", datacenter, (v) => set("host", joinCassandraHost(contacts, v)))}
+            {cassandra
+              ? text("Keyspace", profile.database, (v) => set("database", v))
+              : text("Database", profile.database, (v) => set("database", v), { required: true })}
+            {text("User", profile.user, (v) => set("user", v), { required: !cassandra })}
             {text("Password", password, setPassword, { type: "password", placeholder: id ? t("Saved. Leave blank to keep it") : "" })}
             {instance && <div className="mu wide">{t("The server is asked for the port of a named instance, so Port is not used.")}</div>}
             {sqlServer && (
@@ -161,7 +169,7 @@ export function ConnectionForm({ id }: { id: string | null }) {
             )}
             {sqlServer
               ? pills("Encryption", engine.sslModes, profile.ssl === "prefer" ? "require" : profile.ssl, (v) => set("ssl", v))
-              : pills("SSL mode", engine.sslModes, profile.ssl, (v) => set("ssl", v))}
+              : pills(cassandra ? "TLS" : "SSL mode", engine.sslModes, profile.ssl, (v) => set("ssl", v))}
             {sqlServer && (profile.ssl === "prefer" || profile.ssl === "require") && (
               <label className="check wide">
                 <input type="checkbox" checked={profile.ssl === "prefer"} onChange={(e) => set("ssl", e.target.checked ? "prefer" : "require")} />
@@ -170,7 +178,8 @@ export function ConnectionForm({ id }: { id: string | null }) {
             )}
             {sqlServer && profile.ssl === "prefer" && <div className="mu wide">{t("The server's certificate is not checked. Use it only with a server you reach safely.")}</div>}
             {sqlServer && profile.ssl === "off" && <div className="mu wide">{t("Optional encrypts the sign-in only, unless the server requires more, and does not check the certificate.")}</div>}
-            {!sqlServer && profile.ssl === "require" && <div className="mu wide">{t("Require does not check the server certificate. Use {0} to check it.", t(engine.sslModes.find(([mode]) => mode === "verify-full")?.[1] ?? "Verify full"))}</div>}
+            {cassandra && profile.ssl === "require" && <div className="mu wide">{t("The certificate is checked against the system's trusted authorities. It must name the address of its node or a contact point.")}</div>}
+            {!sqlServer && !cassandra && profile.ssl === "require" && <div className="mu wide">{t("Require does not check the server certificate. Use {0} to check it.", t(engine.sslModes.find(([mode]) => mode === "verify-full")?.[1] ?? "Verify full"))}</div>}
             {pills("Environment", environments, profile.environment, (v) => set("environment", v))}
             <label className="check wide">
               <input type="checkbox" checked={profile.readOnly} onChange={(e) => set("readOnly", e.target.checked)} />
@@ -201,6 +210,7 @@ export function ConnectionForm({ id }: { id: string | null }) {
                 {ssh.method === "password" && text("SSH password", sshPassword, setSshPassword, { type: "password", required: stored !== "password", placeholder: stored === "password" ? t("Saved. Leave blank to keep it") : "" })}
                 {ssh.method === "agent" && <div className="mu wide">{t("The keys loaded in ssh-agent are used. No key or passphrase is stored.")}</div>}
                 <div className="mu wide">{t("The host and port of the database are the ones the SSH server sees.")}</div>
+                {cassandra && <div className="mu wide">{t("Through a tunnel only the first contact point is used, and it passes every request to the other nodes. While connected, a local port open to other programs of this computer leads to it.")}</div>}
               </>
             )}
             <div className="mu wide">{t("Passwords are saved in your system's password store: Windows Credential Manager, macOS Keychain or the Linux keyring.")}</div>

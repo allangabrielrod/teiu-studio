@@ -33,9 +33,10 @@ export function ResultsPanel({ mode, setMode }: { mode: Mode; setMode(mode: Mode
 
   let summary = "";
   if (run?.status === "done") {
-    const count = run.columns ? t("{0} rows", run.rows.length) : t("{0} rows affected", run.affected);
+    // CQL does not say how many rows a write changed.
+    const counted = run.columns ? t("{0} rows", run.rows.length) : engineOf(active).id === "cassandra" ? "" : t("{0} rows affected", run.affected);
     const cut = run.truncated ? ` · ${t("showing the first {0}", run.rows.length)}` : "";
-    summary = `${count}${cut} · ${Math.round(run.elapsedMs)} ms`;
+    summary = [`${counted}${cut}`, `${Math.round(run.elapsedMs)} ms`].filter(Boolean).join(" · ");
   }
 
   return (
@@ -99,7 +100,7 @@ function Body({ run }: { run: Run | undefined }) {
       if (!run.columns) {
         return (
           <div className="state" role="status">
-            <b>{t("{0} rows affected", run.affected)}</b>
+            <b>{engineOf(active).id === "cassandra" ? t("Done. Cassandra does not say how many rows changed.") : t("{0} rows affected", run.affected)}</b>
             {run.destructive && <BackupOffer />}
           </div>
         );

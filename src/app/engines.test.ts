@@ -134,3 +134,23 @@ describe("worksWith", () => {
     expect(works).toBe(true);
   });
 });
+
+describe("switchEngine to and from Cassandra", () => {
+  const cassandra = engines.find((e) => e.id === "cassandra")!;
+
+  it("starts in the datacenter datacenter1", () => {
+    // Act
+    const next = switchEngine(profile, "5432", cassandra);
+
+    // Assert
+    expect(next.profile.host).toBe("localhost/datacenter1");
+  });
+
+  it("drops the datacenter from the host when leaving it", () => {
+    // Act
+    const next = switchEngine({ ...profile, engine: "cassandra", host: "db1/dc2", ssl: "off" }, "9042", engines[0]);
+
+    // Assert
+    expect(next.profile.host).toBe("db1");
+  });
+});

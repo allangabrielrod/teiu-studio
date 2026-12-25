@@ -34,7 +34,7 @@ export const engines: EngineInfo[] = [
   { id: "oracle", name: "Oracle", badge: "OR", port: 1521, database: "ORCL", sslModes: onOff, supported: false, allTools: false },
   { id: "mongodb", name: "MongoDB", badge: "MG", port: 27017, database: "admin", sslModes: onOff, supported: false, allTools: false },
   { id: "redis", name: "Redis", badge: "RD", port: 6379, database: "0", sslModes: onOff, supported: false, allTools: false },
-  { id: "cassandra", name: "Cassandra", badge: "CS", port: 9042, database: "", sslModes: onOff, supported: false, allTools: false },
+  { id: "cassandra", name: "Cassandra", badge: "CS", port: 9042, database: "", sslModes: onOff, ssl: "off", supported: true, allTools: false },
 ];
 
 /** A profile without an engine is a PostgreSQL one. */
@@ -47,6 +47,18 @@ const limitedScreens = ["plan", "profiler", "diagram", "backup", "table", "struc
 export const worksWith = (engine: EngineInfo, screen: string) =>
   engine.allTools || !limitedScreens.includes(screen) || !!engine.screens?.includes(screen);
 
+/**
+ * The contact points and the local datacenter of a Cassandra profile, whose host
+ * holds both as `a,b/datacenter1`.
+ */
+export function cassandraHost(host: string): [contacts: string, datacenter: string] {
+  const [contacts, datacenter = ""] = host.split(/\/(.*)/);
+  return [contacts, datacenter];
+}
+
+export const joinCassandraHost = (contacts: string, datacenter: string) =>
+  datacenter ? `${contacts}/${datacenter}` : contacts;
+
 /** A new connection moved to `engine`: what was left at the old engine's defaults follows. */
 export function switchEngine(profile: Profile, port: string, engine: EngineInfo): { profile: Profile; port: string } {
   const old = engineOf(profile);
@@ -54,5 +66,7 @@ export function switchEngine(profile: Profile, port: string, engine: EngineInfo)
   // A mode left at the old engine's default follows too.
   const wanted = profile.ssl === (old.ssl ?? "prefer") ? engine.ssl ?? "prefer" : profile.ssl;
   const ssl = engine.sslModes.some(([mode]) => mode === wanted) ? wanted : "off";
-  return { profile: { ...profile, engine: engine.id, database, ssl }, port: port === String(old.port) ? String(engine.port) : port };
+  const contacts = old.id === "cassandra" ? cassandraHost(profile.host)[0] : profile.host;
+  const host = engine.id === "cassandra" ? joinCassandraHost(contacts, "datacenter1") : contacts;
+  return { profile: { ...profile, engine: engine.id, host, database, ssl }, port: port === String(old.port) ? String(engine.port) : port };
 }

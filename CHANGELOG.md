@@ -8,6 +8,11 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- Cassandra connections with contact points, local datacenter, keyspace, TLS and SSH tunnel,
+  a tree of keyspaces, tables, materialized views, user types, functions and roles, and a CQL
+  editor with completion that shows the partition and clustering keys of the table queried.
+  Read-only and production connections only run `SELECT`, `USE`, `LIST` and `DESCRIBE`, and
+  `DROP`, `TRUNCATE` and every `DELETE` are confirmed.
 - SQL Server connections with SQL Server authentication, encryption options, named instances
   and SSH tunnel, an object browser, and a T-SQL editor with completion, `GO` batches, several
   result sets, cancel and query timeout; history, saved queries and CSV and JSON export.

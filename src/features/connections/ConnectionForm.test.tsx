@@ -50,3 +50,16 @@ it("offers SQL Server authentication only", async () => {
   const offered = [...document.querySelectorAll<HTMLButtonElement>('[aria-label="Authentication"] button')];
   expect(offered.filter((b) => !b.disabled).map((b) => b.textContent)).toEqual(["SQL Server"]);
 });
+
+it("asks Cassandra for contact points, a datacenter and a keyspace", async () => {
+  // Arrange
+  const root = mount(document.body);
+  await act(async () => root.render(<ConnectionForm id={null} />));
+
+  // Act
+  await press("Cassandra");
+
+  // Assert
+  const labels = [...document.querySelectorAll("label.field")].map((l) => l.textContent);
+  expect(labels).toEqual(expect.arrayContaining(["Contact points", "Local datacenter", "Keyspace"]));
+});

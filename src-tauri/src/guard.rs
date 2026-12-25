@@ -13,6 +13,7 @@ use sqlparser::dialect::{Dialect, MySqlDialect, PostgreSqlDialect};
 use sqlparser::parser::Parser;
 use sqlparser::tokenizer::{Token, Tokenizer};
 
+use crate::cql;
 use crate::drivers::Engine;
 use crate::mysql_script;
 use crate::tsql;
@@ -35,6 +36,8 @@ fn hides_code(engine: Engine, sql: &str) -> bool {
 #[serde(rename_all = "camelCase")]
 pub enum RiskKind {
     DeleteAll,
+    /// A CQL DELETE, which can take a whole partition despite its WHERE.
+    Delete,
     UpdateAll,
     Drop,
     Truncate,
@@ -168,7 +171,7 @@ fn risks_of(engine: Engine, sql: &str) -> Vec<Risk> {
 
 /// How many statements the script holds, or `None` if it cannot be parsed.
 pub fn statement_count(engine: Engine, sql: &str) -> Option<usize> {
-    if engine == Engine::SqlServer || hides_code(engine, sql) {
+    if matches!(engine, Engine::SqlServer | Engine::Cassandra) || hides_code(engine, sql) {
         return None;
     }
     Parser::parse_sql(dialect(engine), sql)
@@ -180,6 +183,9 @@ pub fn analyze(engine: Engine, sql: &str) -> Vec<Risk> {
     // T-SQL needs no `;` between statements, which the parser here expects.
     if engine == Engine::SqlServer {
         return tsql::risks(sql);
+    }
+    if engine == Engine::Cassandra {
+        return cql::risks(sql);
     }
     // MySQL is split as the driver splits it, `DELIMITER` included.
     if engine == Engine::Mysql {

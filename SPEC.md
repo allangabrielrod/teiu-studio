@@ -35,7 +35,8 @@ A desktop tool to connect, query and manage SQL and NoSQL databases.
 - **Tagline:** connect · query · manage.
 - **Voice:** short and plain. Buttons name the action: "Run", "Save and connect".
 - **Databases:** PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Redis and Cassandra.
-  PostgreSQL exists today, and [MySQL](#mysql) and [SQL Server](#sql-server) in part.
+  PostgreSQL exists today, and [MySQL](#mysql), [SQL Server](#sql-server) and
+  [Cassandra](#cassandra) in part.
 - **Account:** none. Everything stays on the user's computer.
 
 ## Platforms and window
@@ -159,7 +160,7 @@ or reads a password.
 
 ### New and edit connection
 
-**Partial**: PostgreSQL, MySQL and SQL Server.
+**Partial**: PostgreSQL, MySQL, SQL Server and Cassandra.
 
 The SSH tunnel signs in with a private key (typed or picked with **Choose a key file**), with
 the keys in `ssh-agent`, or with a password; the design has none of these choices. The key's
@@ -264,6 +265,8 @@ connection
 Other engines show their own objects: stored procedures (MySQL, SQL Server), collections,
 views, indexes and users (MongoDB), databases with key prefixes (Redis), and keyspaces with
 tables, materialized views, user types, functions and roles (Cassandra).
+
+**Cassandra (Done):** see [Cassandra](#cassandra).
 
 **MySQL (Done):** its databases are the schemas.
 
@@ -389,6 +392,35 @@ runs, and the grid shows the last one. It stops at the first batch with an error
 counted from the start of the script. As in the server, statements after a failed one of the
 same batch may still run. Cancel and the query timeout stop the running batch.
 
+## Cassandra
+
+**Partial**, not yet tried in the native window. TLS has not been tried against a server.
+
+**Connections.** Contact points are separated by commas and share the port. The keyspace and
+the user may be left empty. Requests use consistency `LOCAL_ONE`, and only nodes of the local
+datacenter; an empty datacenter means any. TLS **On** checks the certificate against the
+system's trusted authorities; it must name the address of its node or a contact point. There
+is no option to skip the check. The driver reaches every node at the address the cluster
+tells, so those must be reachable from this computer.
+
+Through an SSH tunnel only the first contact point is used: it coordinates every request, so
+the other nodes are not contacted directly and nothing fails over to them. The tunnel ends
+in a port of 127.0.0.1 that stays open while connected, so other programs of this computer can
+reach the server through it, and only the server's authentication stops them. TLS then
+accepts only a certificate that names a contact point.
+
+**Tree.** Keyspaces (the server's own are left out, unless connected to) with tables (columns,
+key columns first, and indexes), materialized views, user types and functions; and roles,
+listed with `LIST ROLES`. The database selector picks the keyspace.
+
+**CQL editor.** The SQL workspace with CQL highlighting and completion. Under the editor,
+the partition and clustering keys of the first table the script names (the design has a
+one-line field). A script runs one statement at a time, a batch as one, and stops at the
+first that fails; what ran before stays done. Cassandra does not say how many rows a write
+changed. **Cancel** and the query timeout stop waiting only: the server may still apply the
+statement. History, saved queries, command search and CSV and JSON export work. The planner,
+profiler, table editor, diagram, import, formatter and backup are planned, and disabled.
+
 ## Safety
 
 **Done.** A change to this section needs tests.
@@ -404,6 +436,9 @@ A `MERGE` that deletes, and a column type change with `USING`, are confirmed too
 MySQL's `REPLACE`, which deletes the rows it collides with. A MySQL script is checked one
 statement at a time, split as it will run. A statement the parser cannot read, such as an
 `UPDATE` of a list of tables or one with an executable comment, asks when it may destroy data.
+
+In CQL every `DELETE` is confirmed, in a batch too: its `WHERE` can take a whole partition, and
+the text does not tell. So are `DROP`, `TRUNCATE` and `ALTER … DROP`. No row count is estimated.
 
 The check reads the script's text: it does not see inside functions, procedures or `DO` blocks.
 It guards against mistakes, not against intent.
@@ -426,6 +461,10 @@ It guards against mistakes, not against intent.
   functions and what a function may change with privileges beyond tables, such as
   `SET GLOBAL`. The real guarantee is again a database user without write permission.
 
+- Cassandra has no read-only session or transaction. While read-only, every statement of a
+  script is checked before any runs, and only `SELECT`, `USE`, `LIST` and `DESCRIBE` run:
+  writes, batches, schema and permission changes are refused. The protocol takes one statement
+  per request. The real guarantee is a role with only `SELECT` permission.
 - SQL Server has no read-only session or transaction. While read-only, every batch of a script
   is checked before any runs: it must be queries (`SELECT`, `WITH`) or `USE`, begin again as
   one after each `;`, and name no command that writes, changes the session or reaches another
@@ -750,7 +789,7 @@ saved queries and commands, with up to nine results. Arrows choose, Enter opens,
 
 ## NoSQL screens
 
-All **Planned**.
+`Cassandra` is in part done (see [Cassandra](#cassandra)); the others are **Planned**.
 
 | Screen | Contents |
 |---|---|

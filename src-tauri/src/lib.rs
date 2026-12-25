@@ -2,6 +2,7 @@ mod app_icon;
 pub mod backup;
 mod backup_commands;
 mod commands;
+mod cql;
 pub mod drivers;
 pub mod export;
 pub mod guard;
@@ -58,6 +59,7 @@ pub fn run() {
             commands::disconnect_if_idle,
             commands::tree_children,
             commands::completion,
+            commands::table_keys,
             commands::run_query,
             commands::explain_query,
             commands::profile_snapshot,

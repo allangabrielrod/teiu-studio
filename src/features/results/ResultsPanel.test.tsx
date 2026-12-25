@@ -158,3 +158,23 @@ it("says when the query timeout cancelled a query", async () => {
   // Assert
   expect(host.textContent).toContain("longer than the query timeout");
 });
+
+it("does not count the rows a Cassandra write changed", async () => {
+  // Arrange
+  const { tabId } = useApp.getState();
+  useApp.setState({
+    connections: [{ id: "a", name: "a", engine: "cassandra", host: "h", port: 9042, database: "d", user: "u", ssl: "off", environment: "development", readOnly: false }],
+    activeId: "a",
+    connected: { a: true },
+    connectError: null,
+    language: "en-US",
+    runs: { [tabId]: { ...startRun(1, "a", "INSERT INTO t (a) VALUES (1)", 0), status: "done" } },
+  });
+  const root = mount(document.body);
+
+  // Act
+  await act(async () => root.render(<ResultsPanel mode="split" setMode={() => {}} />));
+
+  // Assert
+  expect(document.body.textContent).toContain("Cassandra does not say how many rows changed.");
+});

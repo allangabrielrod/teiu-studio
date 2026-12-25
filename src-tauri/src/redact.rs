@@ -6,6 +6,7 @@
 use sqlparser::dialect::{Dialect, MsSqlDialect, MySqlDialect, PostgreSqlDialect};
 use sqlparser::tokenizer::{Token, Tokenizer, Whitespace};
 
+use crate::cql;
 use crate::drivers::Engine;
 
 /// Left unquoted on purpose: a masked statement is a syntax error if run again,
@@ -66,6 +67,9 @@ pub fn redact(sql: &str) -> String {
 pub fn redact_for(engine: Engine, sql: &str) -> String {
     if !mentions_secret(engine, sql) {
         return sql.to_owned();
+    }
+    if engine == Engine::Cassandra {
+        return cql::masked(sql, MASK, |text| mentions_secret(engine, text));
     }
     let dialect: &dyn Dialect = match engine {
         Engine::Mysql => &MySqlDialect {},

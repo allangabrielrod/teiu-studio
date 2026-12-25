@@ -71,3 +71,34 @@ services:
         - /opt/mssql-tools18/bin/sqlcmd -C -b -l 2 -U teiu -P teiu -d shop_dev -Q "SELECT TOP 1 * FROM dbo.seeded"
       interval: 5s
       retries: 90
+  cassandra:
+    image: cassandra:5.0
+    environment:
+      # Small on purpose: it runs beside the other databases.
+      MAX_HEAP_SIZE: 512M
+      HEAP_NEWSIZE: 128M
+      # The address it tells clients to use, as they reach it from outside the container.
+      CASSANDRA_BROADCAST_RPC_ADDRESS: 127.0.0.1
+    # Passwords, materialized views and functions are off by default. The image runs no
+    # scripts of its own, so the seed waits for the server here.
+    command:
+      - bash
+      - -c
+      - >
+        sed -i
+        -e 's/AllowAllAuthenticator/PasswordAuthenticator/'
+        -e 's/AllowAllAuthorizer/CassandraAuthorizer/'
+        -e 's/^materialized_views_enabled: false/materialized_views_enabled: true/'
+        -e 's/^user_defined_functions_enabled: false/user_defined_functions_enabled: true/'
+        /etc/cassandra/cassandra.yaml &&
+        { (until cqlsh -u cassandra -p cassandra -f /seed.cql; do sleep 5; done > /tmp/seed.log 2>&1) & }
+        && exec docker-entrypoint.sh cassandra -f
+    ports:
+      - "127.0.0.1:59042:9042"
+    volumes:
+      - ./seed-cassandra.cql:/seed.cql:ro
+    healthcheck:
+      # The seed creates this table last.
+      test: ["CMD", "cqlsh", "-u", "teiu", "-p", "teiu", "-e", "SELECT * FROM events.seeded"]
+      interval: 5s
+      retries: 90

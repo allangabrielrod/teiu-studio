@@ -15,7 +15,7 @@ use crate::drivers::mysql_import;
 use crate::drivers::{
     Change, ColumnDefinition, DbError, Engine, ErrorKind, HostKey, Node, NodeRef, Profile,
     QueryEvent, Result, SchemaDiagram, ScriptSink, Session, Ssh, SshMethod, StatsSnapshot,
-    TableColumns, TableData, TableRef, TableStructure,
+    TableColumns, TableData, TableKeys, TableRef, TableStructure,
 };
 use crate::export::{self, ExportOptions, ExportSource};
 use crate::guard::{self, Risk, RiskKind};
@@ -393,6 +393,16 @@ pub async fn tree_children(
 #[tauri::command]
 pub async fn completion(state: State<'_, AppState>, id: String) -> Result<Vec<TableColumns>> {
     state.session(&id).await?.completion().await
+}
+
+/// The keys of the table a script reads, or `None` if there is none to show.
+#[tauri::command]
+pub async fn table_keys(
+    state: State<'_, AppState>,
+    id: String,
+    sql: String,
+) -> Result<Option<TableKeys>> {
+    state.session(&id).await?.table_keys(&sql).await
 }
 
 #[derive(Serialize)]
