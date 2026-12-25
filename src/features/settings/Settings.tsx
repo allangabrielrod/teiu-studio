@@ -10,6 +10,7 @@ import { formatSql } from "../editor/format";
 import { Preview } from "../saved/Preview";
 import { usePreferences, type Preferences } from "./preferences";
 import { Art } from "../../theme/Art";
+import { engines } from "../../app/engines";
 
 export const sections = [
   { id: "themes", title: "Themes", hint: "Applies to every screen", component: Themes },
@@ -260,7 +261,7 @@ function About() {
       </Row>
       <div className="set">
         <b style={{ flex: 1 }}>{t("Databases")}</b>
-        <span className="mono">PostgreSQL</span>
+        <span className="mono">{engines.filter((e) => e.supported).map((e) => e.name).join(", ")}</span>
       </div>
     </>
   );

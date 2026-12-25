@@ -1,0 +1,16 @@
+SET shop:name "Teiu Studio sample shop"
+HSET customer:1 name Ana email ana@example.com city Recife
+HSET customer:2 name Bruno email bruno@example.com city Curitiba
+HSET customer:3 name Carla email carla@example.com city Manaus
+HSET product:1 name Mug price 29.90 stock 40
+HSET product:2 name T-shirt price 59.00 stock 12
+HSET product:3 name Poster price 19.50 stock 0
+HSET order:1 customer 1 status paid total 40.00
+HSET order:2 customer 1 status pending total 12.50
+HSET order:3 customer 2 status shipped total 99.90
+SADD orders:paid 1
+ZADD products:sold 25 1 10 2 3 3
+RPUSH queue:emails order:1 order:2 order:3
+SETEX session:ana 86400 "sample-session"
+SET cache:products:count 3
+SET seeded 1

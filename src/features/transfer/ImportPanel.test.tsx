@@ -53,6 +53,18 @@ describe("ImportPanel", () => {
     host.remove();
   });
 
+  it("warns that Oracle keeps what ran before DDL", async () => {
+    // Arrange
+    connectTo({ ...connection, engine: "oracle" });
+    await render();
+
+    // Act
+    await dropFile(script);
+
+    // Assert
+    expect(host.textContent).toContain("Oracle commits before and after CREATE, ALTER, DROP and TRUNCATE");
+  });
+
   it("shows the name of a dropped file", async () => {
     // Arrange
     await render();
@@ -103,6 +115,31 @@ describe("ImportPanel", () => {
 
     // Assert
     expect(importFile).toHaveBeenCalledWith("c", "t1", null, false);
+  });
+
+  it("says part of the file stayed, and not that nothing was imported", async () => {
+    // Arrange
+    importFile.mockRejectedValue({ kind: "sql", message: "x", detail: null, hint: null, line: null, partial: true });
+    await render();
+    await dropFile(script);
+
+    // Act
+    await click(button("Import file"));
+
+    // Assert
+    expect(host.querySelector("[role=alert] b")!.textContent).toBe("Part of the file was imported and stays in the database.");
+  });
+
+  it("warns that MySQL commits some statements of a script at once", async () => {
+    // Arrange
+    connectTo({ ...connection, engine: "mysql" });
+    await render();
+
+    // Act
+    await dropFile(script);
+
+    // Assert
+    expect(host.textContent).toContain("a script that fails keeps them");
   });
 
   it("cannot import on a production connection that is not writable", async () => {

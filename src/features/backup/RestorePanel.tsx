@@ -1,11 +1,21 @@
 import { useState } from "react";
 import { useActive, useApp, useT } from "../../app/store";
 import { Modal } from "../../app/Modal";
+import { engineOf } from "../../app/engines";
 import { newDatabaseName, useBackup, type Picked } from "./backup";
 
 const full = {
   note: "What the backup holds replaces it in {0}, in one transaction. Objects created after the backup are kept.",
   warning: "The data in {0} is replaced with the data in the backup. This cannot be undone.",
+};
+
+/** MySQL cannot undo a change to a table, so only rows are restored as one. */
+const tables = "Each table in the backup is dropped and created again in {0}. Objects created after the backup are kept. MySQL cannot undo this: if the restore fails, {0} is left partly restored.";
+
+/** MongoDB restores one collection after another, in no transaction. */
+const collections = {
+  note: "Each collection in the backup is dropped and restored again in {0}. Collections created after the backup are kept. This cannot be undone: if the restore fails, {0} is left partly restored.",
+  warning: "The documents in {0} are replaced with the documents in the backup. This cannot be undone.",
 };
 
 /** What restoring over a database does, by what the backup holds. */
@@ -19,6 +29,12 @@ const effects = {
     note: "The rows are added to {0}, in one transaction. If one already exists, nothing changes.",
     warning: "The rows of the backup are written into {0}. This cannot be undone.",
   },
+};
+
+/** SQL Server restores all of a backup under another name, then swaps them. */
+const swapped = {
+  note: "All of {0} is replaced with the backup, also what was created after it. It is restored under another name first, so {0} stays as it is if that fails. The server needs disk space for both.",
+  warning: "All of {0} is replaced with the backup, and its open sessions are closed. This cannot be undone.",
 };
 
 export function RestorePanel({ picked, databases }: { picked: Picked; databases: string[] }) {
@@ -36,6 +52,11 @@ export function RestorePanel({ picked, databases }: { picked: Picked; databases:
   const blocked = active.readOnly || locked;
   const copy = newDatabaseName(picked.database, databases);
   const encryption = picked.encrypted ? password : null;
+  const engine = engineOf(active).id;
+  const mysql = engine === "mysql";
+  const contents = picked.contents ?? "full";
+  const documents = !!engineOf(active).documents;
+  const { note, warning } = engine === "sqlserver" ? swapped : documents ? collections : { ...effects[contents], note: mysql && contents !== "data" ? tables : effects[contents].note };
 
   const restore = () => {
     if (replace) setConfirming(true);
@@ -63,7 +84,8 @@ export function RestorePanel({ picked, databases }: { picked: Picked; databases:
           </label>
         )}
         <span className="mu" style={{ flex: 1, minWidth: 220 }}>
-          {replace ? t(effects[picked.contents ?? "full"].note, picked.database) : t("A new database leaves your current data untouched.")}
+          {replace ? t(note, picked.database) : t("A new database leaves your current data untouched.")}
+          {mysql && picked.source.kind === "file" && <><br />{t("The statements of the file run with your user's rights. Restore only files you trust.")}</>}
           {blocked && <><br />{active.readOnly ? t("This connection is read-only") : t("Read-only until you enable writing.")}</>}
         </span>
         {locked && !active.readOnly && connected && (
@@ -76,7 +98,7 @@ export function RestorePanel({ picked, databases }: { picked: Picked; databases:
       {confirming && (
         <ReplaceDialog
           database={picked.database}
-          warning={effects[picked.contents ?? "full"].warning}
+          warning={warning}
           onCancel={() => setConfirming(false)}
           onConfirm={(typed) => {
             setConfirming(false);

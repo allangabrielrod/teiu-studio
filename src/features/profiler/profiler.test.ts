@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { StatementStats } from "../../ipc";
-import { explainable, lastMinute, minuteMeans, sample, since, slowCount, slowMinutes, slowest } from "./profiler";
+import { explainable, lastMinute, minuteMeans, sample, since, slowCount, slowMinutes, slowest, runnable } from "./profiler";
 
 const statement = (id: string, calls: number, totalMs: number): StatementStats => ({
   id, calls, totalMs, maxMs: 0, rows: calls, query: id,
@@ -188,5 +188,95 @@ describe("slowMinutes", () => {
 
     // Assert
     expect(slow).toEqual([]);
+  });
+});
+
+describe("explainable with MySQL digests", () => {
+  it("asks for values where the digest has a question mark", () => {
+    // Act
+    const kind = explainable("SELECT * FROM `t` WHERE `id` = ?", "mysql");
+
+    // Assert
+    expect(kind).toBe("needsValues");
+  });
+
+  it("asks for values where the digest folded a list", () => {
+    // Act
+    const kind = explainable("SELECT * FROM `t` WHERE `id` IN (...)", "mysql");
+
+    // Assert
+    expect(kind).toBe("needsValues");
+  });
+
+  it("refuses a digest the server cut", () => {
+    // Act
+    const kind = explainable("SELECT `a` , `b` ...", "mysql");
+
+    // Assert
+    expect(kind).toBeNull();
+  });
+});
+
+describe("runnable", () => {
+  it("removes the space MySQL puts before a function's parenthesis", () => {
+    // Act
+    const sql = runnable("SELECT COUNT ( * ) FROM `t`", "mysql");
+
+    // Assert
+    expect(sql).toBe("SELECT COUNT( * ) FROM `t`");
+  });
+
+  it("leaves a PostgreSQL statement as it is", () => {
+    // Act
+    const sql = runnable("SELECT COUNT ( * ) FROM t", "postgres");
+
+    // Assert
+    expect(sql).toBe("SELECT COUNT ( * ) FROM t");
+  });
+});
+
+describe("explainable with SQL Server statements", () => {
+  const parameterized = "(@1 decimal(10,2))SELECT [id] FROM [t] WHERE [total]=@1";
+
+  it("asks for values where the statement has parameters", () => {
+    // Act
+    const kind = explainable(parameterized, "sqlserver");
+
+    // Assert
+    expect(kind).toBe("needsValues");
+  });
+
+  it("takes a statement without parameters as it is", () => {
+    // Act
+    const kind = explainable("SELECT @@VERSION", "sqlserver");
+
+    // Assert
+    expect(kind).toBe("ready");
+  });
+
+  it("leaves out the parameter declarations", () => {
+    // Act
+    const text = runnable(parameterized, "sqlserver");
+
+    // Assert
+    expect(text).toBe("SELECT [id] FROM [t] WHERE [total]=@1");
+  });
+});
+
+describe("explainable with Oracle statements", () => {
+  it("asks for values where the statement has bind variables", () => {
+    // Act
+    const kind = explainable("SELECT * FROM orders WHERE id = :1", "oracle");
+
+    // Assert
+    expect(kind).toBe("needsValues");
+  });
+
+  it("takes a colon inside a string as it is", () => {
+    // Act
+    const kind = explainable("SELECT * FROM orders WHERE at = '10:30'", "oracle");
+
+    // Assert
+    expect(kind).toBe("ready");
   });
 });

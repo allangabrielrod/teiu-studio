@@ -1,17 +1,119 @@
-//! Contract every database engine implements. Only PostgreSQL exists today.
+//! Contract every database engine implements, and where an engine's driver is chosen.
 
+pub mod cassandra;
+mod cassandra_tls;
+mod cassandra_value;
+pub mod documents;
+pub mod keys;
+pub mod mongo;
+mod mongo_insight;
+mod mongo_profile;
+mod mongo_transfer;
+pub mod mysql;
+mod mysql_diagram;
+mod mysql_edit;
+pub mod mysql_import;
+mod mysql_plan;
+mod mysql_profile;
+mod mysql_structure;
+pub mod oracle;
+mod oracle_diagram;
+mod oracle_edit;
+pub(crate) mod oracle_export;
+pub mod oracle_import;
+mod oracle_literal;
+mod oracle_plan;
+mod oracle_profile;
+mod oracle_relay;
+mod oracle_stop;
+mod oracle_structure;
+mod oracle_value;
 pub mod postgres;
 mod postgres_diagram;
 mod postgres_edit;
 mod postgres_profile;
 mod postgres_structure;
+pub(crate) mod redis_gate;
+pub mod redis_store;
+pub mod sqlserver;
+pub mod sqlserver_backup;
+mod sqlserver_diagram;
+mod sqlserver_edit;
+mod sqlserver_export;
+pub mod sqlserver_import;
+mod sqlserver_plan;
+mod sqlserver_profile;
+mod sqlserver_structure;
+mod sqlserver_value;
 
-use crate::ssh::Forward;
+use std::sync::Arc;
+
+use crate::ssh::{Forward, SshAccess};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 
-use crate::import::{ImportData, Imported};
+use crate::import::{ImportData, Imported, Statement};
+
+/// The database product a connection talks to.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Engine {
+    /// Profiles saved without an engine are PostgreSQL ones.
+    #[default]
+    Postgres,
+    Mysql,
+    SqlServer,
+    Oracle,
+    MongoDb,
+    Redis,
+    Cassandra,
+}
+
+impl Engine {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Postgres => "PostgreSQL",
+            Self::Mysql => "MySQL",
+            Self::SqlServer => "SQL Server",
+            Self::Oracle => "Oracle",
+            Self::MongoDb => "MongoDB",
+            Self::Redis => "Redis",
+            Self::Cassandra => "Cassandra",
+        }
+    }
+}
+
+/// Opens a session with the driver of the profile's engine.
+pub async fn connect(
+    profile: Profile,
+    password: String,
+    ssh: &SshAccess,
+) -> Result<Arc<dyn Session>> {
+    match profile.engine {
+        Engine::Postgres => Ok(Arc::new(
+            postgres::PgSession::connect_with(profile, password, ssh).await?,
+        )),
+        Engine::Mysql => Ok(Arc::new(
+            mysql::MySqlSession::connect_with(profile, password, ssh).await?,
+        )),
+        Engine::SqlServer => Ok(Arc::new(
+            sqlserver::SqlServerSession::connect_with(profile, password, ssh).await?,
+        )),
+        Engine::Cassandra => Ok(Arc::new(
+            cassandra::CassandraSession::connect_with(profile, password, ssh).await?,
+        )),
+        Engine::MongoDb => Ok(Arc::new(
+            mongo::MongoSession::connect_with(profile, password, ssh).await?,
+        )),
+        Engine::Redis => Ok(Arc::new(
+            redis_store::RedisSession::connect_with(profile, password, ssh).await?,
+        )),
+        Engine::Oracle => Ok(Arc::new(
+            oracle::OracleSession::connect_with(profile, password, ssh).await?,
+        )),
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -58,6 +160,70 @@ pub struct Ssh {
     pub key_file: String,
 }
 
+/// What only a MongoDB connection has.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Mongo {
+    /// Empty to connect to the one host alone.
+    pub replica_set: String,
+    /// The secret in the password store is a whole connection string, which
+    /// then says where and how to connect instead of the other fields.
+    pub connection_string: bool,
+}
+
+/// How an Oracle connection names what it connects to.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ConnectBy {
+    #[default]
+    Service,
+    Sid,
+    /// A name from `tnsnames.ora`, or a whole connect descriptor.
+    Tns,
+}
+
+/// The privilege an Oracle connection signs in with.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum OracleRole {
+    #[default]
+    Default,
+    Sysdba,
+    Sysoper,
+}
+
+/// What only Oracle connections have. The profile's `database` holds the
+/// service name, the SID or the TNS name.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct OracleOptions {
+    pub connect_by: ConnectBy,
+    pub role: OracleRole,
+    /// The folder of a wallet (`ewallet.pem`) and of `tnsnames.ora`.
+    pub wallet: String,
+}
+
+/// How the servers of a Redis connection are arranged.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RedisMode {
+    #[default]
+    Standalone,
+    /// The host and port are those of a Sentinel, which says where the master is.
+    Sentinel,
+    /// The host and port are those of any node of the cluster.
+    Cluster,
+}
+
+/// What only Redis connections have.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RedisOptions {
+    pub mode: RedisMode,
+    /// The name Sentinel knows the master by.
+    pub master: String,
+}
+
 /// A saved connection. The password is never part of it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -65,6 +231,8 @@ pub struct Profile {
     #[serde(default)]
     pub id: String,
     pub name: String,
+    #[serde(default)]
+    pub engine: Engine,
     pub host: String,
     pub port: u16,
     pub database: String,
@@ -74,12 +242,25 @@ pub struct Profile {
     pub read_only: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ssh: Option<Ssh>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mongo: Option<Mongo>,
+    /// `None` for other engines, and then Oracle's defaults apply.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oracle: Option<OracleOptions>,
+    /// `None` for other engines, and then the server is a standalone one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub redis: Option<RedisOptions>,
 }
 
 impl Profile {
     /// Production and read-only connections open without write access.
     pub fn opens_read_only(&self) -> bool {
         self.read_only || self.environment == Environment::Production
+    }
+
+    /// Whether the stored password is a whole connection string.
+    pub fn uses_connection_string(&self) -> bool {
+        self.mongo.as_ref().is_some_and(|m| m.connection_string)
     }
 }
 
@@ -133,6 +314,9 @@ pub struct Values {
     /// For a `detail` written by the app; empty for the server's own.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub detail_args: Vec<String>,
+    /// A failed import left some of its changes in the database.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub partial: bool,
 }
 
 impl DbError {
@@ -171,6 +355,16 @@ pub enum QueryEvent {
     Columns {
         names: Vec<String>,
     },
+    /// The type of each of those columns, which Oracle sends so that SQL inserts
+    /// of a result can write its values.
+    ColumnTypes {
+        types: Vec<String>,
+    },
+    /// Which of those columns hold binary data, shown in hexadecimal. MySQL and
+    /// SQL Server send it, for results that have such columns.
+    BinaryColumns {
+        columns: Vec<usize>,
+    },
     Rows {
         rows: Vec<Vec<Option<String>>>,
     },
@@ -186,6 +380,28 @@ pub enum QueryEvent {
 pub enum ReadItem {
     Columns(Vec<String>),
     Row(Vec<Option<String>>),
+    /// What the SQL inserts of MySQL and SQL Server need to know, sent after the column names.
+    InsertColumns {
+        /// Positions of the columns whose values are binary.
+        binary: Vec<usize>,
+        /// Some column is a `TIMESTAMP`, and was read in UTC.
+        utc: bool,
+        /// The table has generated or invisible columns, so the inserts
+        /// cannot do without column names.
+        needs_names: bool,
+        /// Values go into a SQL Server identity column.
+        identity: bool,
+    },
+    /// A row whose values the driver already wrote as SQL, as Oracle's does.
+    Written(WrittenRow),
+}
+
+#[derive(Debug, Default)]
+pub struct WrittenRow {
+    pub values: Vec<String>,
+    /// The declarations and statements of a PL/SQL block, for values too long
+    /// for a literal, whose variables `values` then names.
+    pub setup: Option<(String, String)>,
 }
 
 /// Where a node sits in the object tree.
@@ -347,6 +563,14 @@ pub enum StatsSnapshot {
     NotInstalled,
     /// It has, but the server did not load the library.
     NotLoaded,
+    /// MySQL was started without `performance_schema`.
+    PerformanceSchemaOff,
+    /// MySQL has it, but does not collect statement digests.
+    DigestsOff,
+    /// The user may not read the statement digests.
+    NoPrivilege,
+    /// MongoDB's profiler is off and holds nothing.
+    ProfilerOff,
     Ready {
         statements: Vec<StatementStats>,
         /// Statements this role is not allowed to read.
@@ -389,6 +613,19 @@ pub struct SchemaDiagram {
     pub relations: Vec<DiagramRelation>,
 }
 
+/// The primary key of a wide-column table.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TableKeys {
+    pub partition: Vec<String>,
+    pub clustering: Vec<ClusteringKey>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ClusteringKey {
+    pub name: String,
+    pub descending: bool,
+}
+
 pub type EventSink<'a> = &'a mut (dyn FnMut(QueryEvent) + Send);
 
 /// Told the script just before it is sent to the server, never for one refused
@@ -399,6 +636,20 @@ pub type RowSink<'a> = &'a mut (dyn FnMut(ReadItem) -> Result<()> + Send);
 
 #[async_trait]
 pub trait Session: Send + Sync {
+    /// The engine it talks to, which decides how scripts are read.
+    fn engine(&self) -> Engine;
+    /// The document operations of an engine that stores documents, not tables.
+    fn documents(&self) -> Option<&dyn documents::DocumentStore> {
+        None
+    }
+    /// The key operations of an engine that stores keys rather than tables.
+    fn keys(&self) -> Option<&dyn keys::KeyStore> {
+        None
+    }
+    /// The backups of an engine whose server writes and reads them itself.
+    fn server_backups(&self) -> Option<&dyn sqlserver_backup::ServerBackups> {
+        None
+    }
     async fn children(&self, node: &NodeRef) -> Result<Vec<Node>>;
     /// Runs a script, sending at most `limit` rows of each result set.
     async fn execute(&self, sql: &str, limit: usize, sink: EventSink<'_>) -> Result<()>;
@@ -418,6 +669,11 @@ pub trait Session: Send + Sync {
     /// The planner's row estimate for a table, if it has one.
     async fn estimate_rows(&self, table: &str) -> Result<Option<i64>>;
     async fn completion(&self) -> Result<Vec<TableColumns>>;
+    /// The keys of the first table a script names, for engines whose queries
+    /// depend on them.
+    async fn table_keys(&self, _script: &str) -> Result<Option<TableKeys>> {
+        Ok(None)
+    }
     /// Reads at most `limit` rows matching `filter`, a `WHERE` condition.
     async fn table_rows(&self, table: &TableRef, filter: &str, limit: usize) -> Result<TableData>;
     /// The statements `apply_changes` runs for the same changes.
@@ -449,8 +705,25 @@ pub trait Session: Send + Sync {
         sink: RowSink<'_>,
         cancel: watch::Receiver<bool>,
     ) -> Result<()>;
+    /// As `read_table`, with the columns and values that SQL inserts can give
+    /// back to the server.
+    async fn read_table_for_inserts(
+        &self,
+        schema: &str,
+        table: &str,
+        sink: RowSink<'_>,
+        cancel: watch::Receiver<bool>,
+    ) -> Result<()> {
+        self.read_table(schema, table, sink, cancel).await
+    }
+    /// The statements of a script whose effects would stay if the import failed
+    /// after them, by their index. They are confirmed before anything runs.
+    async fn irreversible(&self, _: &[Statement]) -> Result<Vec<usize>> {
+        Ok(Vec::new())
+    }
     /// Imports rows or runs a script in one transaction of a session of its
-    /// own. Nothing is kept if it fails or `cancel` becomes true first.
+    /// own. Nothing is kept if it fails or `cancel` becomes true first, unless
+    /// the error says it is partial.
     async fn import(&self, data: &ImportData, cancel: watch::Receiver<bool>) -> Result<Imported>;
     /// The server's major version, such as 17.
     async fn server_version(&self) -> Result<u32>;
@@ -463,4 +736,22 @@ pub trait Session: Send + Sync {
     async fn create_database(&self, name: &str) -> Result<()>;
     /// Drops a database, closing its sessions. Needs a writable session.
     async fn drop_database(&self, name: &str) -> Result<()>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_a_profile_saved_without_an_engine_as_postgres() {
+        // Arrange
+        let saved = r#"{"name":"shop","host":"localhost","port":5432,"database":"shop",
+            "user":"teiu","ssl":"off","environment":"development","readOnly":false}"#;
+
+        // Act
+        let profile: Profile = serde_json::from_str(saved).unwrap();
+
+        // Assert
+        assert_eq!(profile.engine, Engine::Postgres);
+    }
 }

@@ -13,6 +13,8 @@ interface Taken { at: number; data: Ready }
 interface State {
   /** The server and database the data belongs to. */
   target: string;
+  /** The database asked for by name, for MongoDB, whose session is on none. */
+  database: string | null;
   snapshot: StatsSnapshot | null;
   error: DbError | null;
   /** The last ready snapshot, which the next one is compared with. */
@@ -23,7 +25,7 @@ interface State {
   recording: { start: Taken; end: Taken | null } | null;
 
   /** Forgets everything if the data belongs to another target. */
-  watch(target: string): void;
+  watch(target: string, database?: string): void;
   /** Takes a snapshot. Resolves with it when it is ready and still wanted. */
   poll(connectionId: string): Promise<Taken | null>;
   setPaused(paused: boolean): void;
@@ -36,15 +38,16 @@ const empty = { snapshot: null, error: null, previous: null, samples: [], paused
 
 export const useProfiler = create<State>()((set, get) => ({
   target: "",
+  database: null,
   ...empty,
 
-  watch(target) {
-    if (target !== get().target) set({ target, ...empty });
+  watch(target, database) {
+    if (target !== get().target) set({ target, database: database ?? null, ...empty });
   },
   async poll(connectionId) {
-    const target = get().target;
+    const { target, database } = get();
     try {
-      const snapshot = await api.profileSnapshot(connectionId);
+      const snapshot = await (database ? api.documentStatistics(connectionId, database) : api.profileSnapshot(connectionId));
       if (get().target !== target) return null;
       if (snapshot.status !== "ready") {
         set({ snapshot, error: null, previous: null });

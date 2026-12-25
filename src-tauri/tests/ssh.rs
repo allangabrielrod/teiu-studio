@@ -15,16 +15,26 @@ use rustls::server::Acceptor;
 use teiu_studio_lib::backup::{
     self, Backup, Backups, Check, Contents, Job, Restore, ScheduleSettings, Target,
 };
+use teiu_studio_lib::drivers::cassandra::CassandraSession;
+use teiu_studio_lib::drivers::documents::{CollectionRef, DocumentStore};
+use teiu_studio_lib::drivers::keys::KeyStore;
+use teiu_studio_lib::drivers::mongo::MongoSession;
+use teiu_studio_lib::drivers::mysql::MySqlSession;
+use teiu_studio_lib::drivers::oracle::OracleSession;
 use teiu_studio_lib::drivers::postgres::PgSession;
+use teiu_studio_lib::drivers::redis_store::RedisSession;
+use teiu_studio_lib::drivers::sqlserver::SqlServerSession;
 use teiu_studio_lib::drivers::{
-    Change, ColumnDefinition, ColumnValue, DbError, Environment, ErrorKind, NodeRef, Profile,
-    QueryEvent, ReadItem, Session, Ssh, SshMethod, SslMode, TableRef,
+    Change, ColumnDefinition, ColumnValue, DbError, Engine, Environment, ErrorKind, NodeRef,
+    Profile, QueryEvent, ReadItem, Session, Ssh, SshMethod, SslMode, TableRef,
 };
 use teiu_studio_lib::import::{ImportData, split};
 use teiu_studio_lib::ssh::{self, Forward, SshAccess, Tunnel};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{mpsc, watch};
+
+mod sqlserver_server;
 
 /// Resolved only by the SSH server, as a database behind a bastion would be.
 const DATABASE_HOST: &str = "db.internal";
@@ -225,6 +235,7 @@ impl Bastion {
             name: "shop_dev".into(),
             host: DATABASE_HOST.into(),
             port: 5432,
+            engine: Default::default(),
             database: "shop_dev".into(),
             user: "teiu".into(),
             ssl: SslMode::Prefer,
@@ -237,6 +248,9 @@ impl Bastion {
                 method: SshMethod::Key,
                 key_file: self.dir.join("id").display().to_string(),
             }),
+            mongo: None,
+            oracle: None,
+            redis: None,
         }
     }
 
@@ -1601,4 +1615,291 @@ async fn a_scheduled_backup_does_not_trust_an_unknown_host_key() {
 
     // Assert
     assert!(!bastion.known_hosts().exists());
+}
+
+#[tokio::test]
+async fn a_mysql_connection_goes_through_the_tunnel_with_its_encryption() {
+    // Arrange
+    let bastion = bastion_to(53306).await;
+    let profile = Profile {
+        engine: Engine::Mysql,
+        port: 3306,
+        ssl: SslMode::Require,
+        ..bastion.profile()
+    };
+    bastion.record("", &bastion.host_key);
+    let session = MySqlSession::connect_with(profile, "teiu".into(), &bastion.access(""))
+        .await
+        .expect("is the compose database up?");
+    let mut events = Vec::new();
+
+    // Act
+    session
+        .execute(
+            "SELECT name FROM customers ORDER BY id LIMIT 1",
+            1,
+            &mut |e| events.push(e),
+        )
+        .await
+        .unwrap();
+
+    // Assert
+    let ana = events
+        .iter()
+        .any(|e| matches!(e, QueryEvent::Rows { rows } if rows[0][0].as_deref() == Some("Ana")));
+    assert!(ana, "{events:?}");
+}
+
+#[tokio::test]
+async fn a_sql_server_connection_goes_through_the_tunnel_with_its_encryption() {
+    if !sqlserver_server::available() {
+        return;
+    }
+    // Arrange
+    let bastion = bastion_to(51433).await;
+    let profile = Profile {
+        engine: Engine::SqlServer,
+        port: 1433,
+        ssl: SslMode::Prefer,
+        ..bastion.profile()
+    };
+    bastion.record("", &bastion.host_key);
+    let session = SqlServerSession::connect_with(profile, "teiu".into(), &bastion.access(""))
+        .await
+        .expect("is the compose database up?");
+    let mut events = Vec::new();
+
+    // Act
+    session
+        .execute(
+            "SELECT TOP 1 name FROM dbo.customers ORDER BY id",
+            1,
+            &mut |e| events.push(e),
+        )
+        .await
+        .unwrap();
+
+    // Assert
+    let ana = events
+        .iter()
+        .any(|e| matches!(e, QueryEvent::Rows { rows } if rows[0][0].as_deref() == Some("Ana")));
+    assert!(ana, "{events:?}");
+}
+
+fn mysql_tools() -> Vec<PathBuf> {
+    let chosen = std::env::var_os("TEIU_MYSQL_BIN")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../dev/mysql-tools"));
+    vec![chosen]
+}
+
+#[tokio::test]
+async fn backs_up_mysql_through_the_tunnel() {
+    // Arrange
+    let bastion = bastion_to(53306).await;
+    bastion.record("", &bastion.host_key);
+    let profile = Profile {
+        engine: Engine::Mysql,
+        ..bastion.profile()
+    };
+    let session = MySqlSession::connect_with(profile.clone(), "teiu".into(), &bastion.access(""))
+        .await
+        .unwrap();
+    let job = Job {
+        profile: &profile,
+        password: "teiu",
+        database: "shop_dev",
+        // Only the structure: other tests change the rows of the sample database.
+        contents: Contents::Schema,
+        compress: false,
+        encryption: None,
+        scheduled: false,
+    };
+
+    // Act
+    let backup = backup::back_up(
+        &backups_of(&bastion),
+        &session,
+        job,
+        &mysql_tools(),
+        not_cancelled(),
+    )
+    .await;
+
+    // Assert
+    assert_eq!(backup.unwrap().check, Check::Verified);
+}
+
+/// Skipped without the Oracle server, except under CI.
+fn oracle_answers() -> bool {
+    let answers = std::net::TcpStream::connect(("127.0.0.1", 51521)).is_ok();
+    assert!(
+        answers || std::env::var_os("CI").is_none(),
+        "the Oracle test server does not answer"
+    );
+    answers
+}
+
+async fn oracle_through(bastion: &Bastion) -> OracleSession {
+    bastion.record("", &bastion.host_key);
+    let profile = Profile {
+        engine: Engine::Oracle,
+        port: 1521,
+        database: "FREEPDB1".into(),
+        ssl: SslMode::Off,
+        ..bastion.profile()
+    };
+    OracleSession::connect_with(profile, "teiu".into(), &bastion.access(""))
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn an_oracle_connection_goes_through_the_tunnel() {
+    if !oracle_answers() {
+        return;
+    }
+    // Arrange
+    let bastion = bastion_to(51521).await;
+    let session = oracle_through(&bastion).await;
+    let mut events = Vec::new();
+
+    // Act
+    session
+        .execute("SELECT 7 FROM dual", 10, &mut |event| events.push(event))
+        .await
+        .unwrap();
+
+    // Assert
+    assert!(events.iter().any(|event| matches!(
+        event,
+        QueryEvent::Rows { rows } if rows[0][0].as_deref() == Some("7")
+    )));
+}
+
+#[tokio::test]
+async fn an_oracle_query_is_cancelled_through_the_tunnel() {
+    if !oracle_answers() {
+        return;
+    }
+    // Arrange
+    let bastion = bastion_to(51521).await;
+    let session = Arc::new(oracle_through(&bastion).await);
+    let running = session.clone();
+    let query = tokio::spawn(async move {
+        running
+            .execute("BEGIN DBMS_SESSION.SLEEP(30); END;", 10, &mut |_| {})
+            .await
+    });
+    tokio::time::sleep(Duration::from_secs(1)).await;
+
+    // Act
+    session.cancel().await.unwrap();
+    let result = query.await.unwrap();
+
+    // Assert
+    assert_eq!(result.unwrap_err().kind, ErrorKind::Cancelled);
+}
+
+#[tokio::test]
+async fn reads_cassandra_through_the_tunnel() {
+    let listening = std::net::TcpStream::connect("127.0.0.1:59042").is_ok();
+    if !listening && std::env::var_os("CI").is_none_or(|v| v.is_empty()) {
+        eprintln!("skipped: no Cassandra on 127.0.0.1:59042");
+        return;
+    }
+    // Arrange
+    let bastion = bastion_to(59042).await;
+    bastion.record("", &bastion.host_key);
+    let profile = Profile {
+        engine: Engine::Cassandra,
+        host: format!("{DATABASE_HOST}/datacenter1"),
+        port: 9042,
+        database: "events".into(),
+        ssl: SslMode::Off,
+        ..bastion.profile()
+    };
+    let session = CassandraSession::connect_with(profile, "teiu".into(), &bastion.access(""))
+        .await
+        .unwrap();
+    let mut cell = None;
+
+    // Act
+    session
+        .execute("SELECT done FROM seeded", 10, &mut |event| {
+            if let QueryEvent::Rows { rows } = event {
+                cell = rows[0][0].clone();
+            }
+        })
+        .await
+        .unwrap();
+
+    // Assert
+    assert_eq!(cell, Some("1".into()));
+}
+
+#[tokio::test]
+async fn reads_mongodb_documents_through_the_tunnel() {
+    let answers = TcpStream::connect(("127.0.0.1", 57017)).await.is_ok();
+    assert!(
+        answers || std::env::var_os("CI").is_none(),
+        "the MongoDB of dev/docker-compose.yml does not answer"
+    );
+    if !answers {
+        return;
+    }
+    // Arrange
+    let bastion = bastion_to(57017).await;
+    bastion.record("", &bastion.host_key);
+    let profile = Profile {
+        engine: Engine::MongoDb,
+        port: 27017,
+        database: "admin".into(),
+        ssl: SslMode::Off,
+        ..bastion.profile()
+    };
+    let session = MongoSession::connect_with(profile, "teiu".into(), &bastion.access(""))
+        .await
+        .unwrap();
+    let users = CollectionRef {
+        database: "admin".into(),
+        name: "system.users".into(),
+    };
+
+    // Act
+    let page = session
+        .find(&users, &Default::default(), 0, 1)
+        .await
+        .unwrap();
+
+    // Assert
+    assert_eq!(page.documents.len(), 1);
+}
+
+#[tokio::test]
+async fn reads_redis_through_the_tunnel() {
+    // Without the server there is nothing to reach, except on CI, where it must be.
+    let up = std::net::TcpStream::connect("127.0.0.1:56379").is_ok();
+    if !up && std::env::var_os("CI").is_none() {
+        return;
+    }
+    // Arrange
+    let bastion = bastion_to(56379).await;
+    bastion.record("", &bastion.host_key);
+    let profile = Profile {
+        engine: Engine::Redis,
+        port: 6379,
+        database: "0".into(),
+        ssl: SslMode::Off,
+        ..bastion.profile()
+    };
+    let session = RedisSession::connect_with(profile, "teiu".into(), &bastion.access(""))
+        .await
+        .unwrap();
+
+    // Act
+    let page = session.scan("no-such-key", None).await;
+
+    // Assert
+    assert!(page.is_ok());
 }

@@ -3,17 +3,29 @@
 //! loses its literals too. It cannot recognize a secret in a statement that names
 //! none of the usual words for one.
 
-use sqlparser::dialect::PostgreSqlDialect;
+use sqlparser::dialect::{Dialect, MsSqlDialect, MySqlDialect, PostgreSqlDialect};
 use sqlparser::tokenizer::{Token, Tokenizer, Whitespace};
+
+use crate::cql;
+use crate::drivers::Engine;
+use crate::drivers::redis_gate;
+use crate::oraclesql;
+use crate::redis_script;
 
 /// Left unquoted on purpose: a masked statement is a syntax error if run again,
 /// so it can never set a password to the placeholder.
 const MASK: &str = "<redacted>";
 
-fn mentions_secret(text: &str) -> bool {
+fn mentions_secret(engine: Engine, text: &str) -> bool {
     let text = text.to_ascii_lowercase();
+    // How SQL Server's connection strings write a password.
+    if engine == Engine::SqlServer && text.contains("pwd") {
+        return true;
+    }
     // The last test is a connection URI, which may carry `user:password@`.
-    const NAMES: [&str; 9] = [
+    // The last name is MySQL's `IDENTIFIED BY 'password'`.
+    const NAMES: [&str; 10] = [
+        "identified",
         "password",
         "passwd",
         "passphrase",
@@ -27,8 +39,18 @@ fn mentions_secret(text: &str) -> bool {
     NAMES.iter().any(|name| text.contains(name)) || (text.contains("://") && text.contains('@'))
 }
 
-fn is_literal(token: &Token) -> bool {
-    matches!(token, Token::DollarQuotedString(_)) || token.to_string().ends_with('\'')
+fn is_literal(engine: Engine, token: &Token) -> bool {
+    // With `QUOTED_IDENTIFIER` off, SQL Server reads `"…"` as a string.
+    if engine == Engine::SqlServer
+        && matches!(token, Token::Word(word) if word.quote_style == Some('"'))
+    {
+        return true;
+    }
+    // Only MySQL's dialect reads `"…"` as a string; for PostgreSQL it is a name.
+    matches!(
+        token,
+        Token::DollarQuotedString(_) | Token::DoubleQuotedString(_)
+    ) || token.to_string().ends_with('\'')
 }
 
 fn is_comment(token: &Token) -> bool {
@@ -38,30 +60,150 @@ fn is_comment(token: &Token) -> bool {
     )
 }
 
+/// `text` with every JSON string that is a value masked; field names stay. A
+/// string left open is masked to the end.
+fn masked_json(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find('"') {
+        out.push_str(&rest[..start]);
+        let mut escaped = false;
+        let end = rest[start + 1..].char_indices().find(|&(_, c)| {
+            let closes = c == '"' && !escaped;
+            escaped = c == '\\' && !escaped;
+            closes
+        });
+        let Some((length, _)) = end else {
+            out.push_str(MASK);
+            return out;
+        };
+        let after = start + 1 + length + 1;
+        if rest[after..].trim_start().starts_with(':') {
+            out.push_str(&rest[start..after]);
+        } else {
+            out.push_str(MASK);
+        }
+        rest = &rest[after..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// A line of a Redis script as it may be stored. A command that is not allowed
+/// keeps at most its name, and one that mentions a secret its name and key.
+fn redis_line(line: &str) -> String {
+    let secret = |text: &str| mentions_secret(Engine::Redis, text);
+    if line.trim_start().starts_with('#') {
+        let lower = line.to_ascii_lowercase();
+        let hidden = secret(line) || lower.contains("auth");
+        return if hidden { "#".into() } else { line.into() };
+    }
+    let words = redis_script::lines(line).pop().and_then(|l| l.words);
+    let Some(words) = words else {
+        return if line.trim().is_empty() {
+            line.into()
+        } else {
+            MASK.into()
+        };
+    };
+    let name = String::from_utf8_lossy(&words[0]).to_ascii_uppercase();
+    if redis_gate::classify(&words).is_err() {
+        // These are the commands that take a password.
+        return match name.as_str() {
+            "AUTH" | "HELLO" | "ACL" | "CONFIG" | "MIGRATE" => format!("{name} {MASK}"),
+            _ => MASK.into(),
+        };
+    }
+    let kept = if matches!(name.as_str(), "PING" | "ECHO") {
+        1
+    } else {
+        2
+    };
+    if !secret(line) || words.len() <= kept {
+        return line.into();
+    }
+    let mut shown: Vec<_> = words[..kept]
+        .iter()
+        .map(|w| redis_script::quoted(w))
+        .collect();
+    shown.push(MASK.into());
+    shown.join(" ")
+}
+
+/// A command the server reports, such as one of its slow log, as it is shown:
+/// without the arguments of those that take a password or mention a secret.
+pub fn redis_shown(words: &[Vec<u8>]) -> String {
+    let name = words
+        .first()
+        .map(|w| String::from_utf8_lossy(w).to_ascii_uppercase())
+        .unwrap_or_default();
+    let text: Vec<_> = words.iter().map(|w| redis_script::quoted(w)).collect();
+    let sets = name == "CONFIG" && words.get(1).is_some_and(|w| w.eq_ignore_ascii_case(b"set"));
+    let kept = if sets || matches!(name.as_str(), "AUTH" | "HELLO" | "ACL" | "MIGRATE") {
+        1
+    } else if mentions_secret(Engine::Redis, &text.join(" ")) {
+        2
+    } else {
+        text.len()
+    };
+    let mut shown: Vec<_> = text.iter().take(kept).cloned().collect();
+    if text.len() > kept {
+        shown.push(MASK.into());
+    }
+    shown.join(" ")
+}
+
+fn redis(script: &str) -> String {
+    let lines: Vec<_> = script.split('\n').map(redis_line).collect();
+    lines.join("\n")
+}
+
+/// As [`redact_for`], for a PostgreSQL script.
+pub fn redact(sql: &str) -> String {
+    redact_for(Engine::Postgres, sql)
+}
+
 /// `sql` as it may be stored: in each statement that mentions a password, every
 /// string literal is masked and comments are dropped.
-pub fn redact(sql: &str) -> String {
-    if !mentions_secret(sql) {
+pub fn redact_for(engine: Engine, sql: &str) -> String {
+    // A Redis password is a bare word, so what is not understood is hidden too.
+    if engine == Engine::Redis {
+        return redis(sql);
+    }
+    if !mentions_secret(engine, sql) {
         return sql.to_owned();
     }
-    let dialect = PostgreSqlDialect {};
-    let Ok(tokens) = Tokenizer::new(&dialect, sql)
-        .with_unescape(false)
-        .tokenize()
-    else {
+    // MongoDB's finds are JSON, whose double quotes are strings.
+    if engine == Engine::MongoDb {
+        return masked_json(sql);
+    }
+    if engine == Engine::Cassandra {
+        return cql::masked(sql, MASK, |text| mentions_secret(engine, text));
+    }
+    // Oracle takes a password as a name, after `IDENTIFIED BY`.
+    if engine == Engine::Oracle {
+        return oraclesql::redact(sql, MASK);
+    }
+    let dialect: &dyn Dialect = match engine {
+        Engine::Mysql => &MySqlDialect {},
+        Engine::SqlServer => &MsSqlDialect {},
+        _ => &PostgreSqlDialect {},
+    };
+    let Ok(tokens) = Tokenizer::new(dialect, sql).with_unescape(false).tokenize() else {
         return MASK.to_owned();
     };
     tokens
-        .split_inclusive(|token| *token == Token::SemiColon)
+        // T-SQL needs no `;`, so there the whole script is one piece.
+        .split_inclusive(|token| engine != Engine::SqlServer && *token == Token::SemiColon)
         .map(|statement| {
             let text: String = statement.iter().map(ToString::to_string).collect();
-            if !mentions_secret(&text) {
+            if !mentions_secret(engine, &text) {
                 return text;
             }
             statement
                 .iter()
                 .map(|token| {
-                    if is_literal(token) {
+                    if is_literal(engine, token) {
                         MASK.to_owned()
                     } else if is_comment(token) {
                         "\n".to_owned()
@@ -178,5 +320,128 @@ mod tests {
 
         // Assert
         assert_eq!(stored, "INSERT INTO keys (api_key) VALUES (<redacted>)");
+    }
+
+    #[test]
+    fn masks_a_mysql_password_set_by_identified_by() {
+        // Act
+        let stored = redact_for(Engine::Mysql, "CREATE USER ana IDENTIFIED BY 'hunter2'");
+
+        // Assert
+        assert!(!stored.contains("hunter2"), "{stored}");
+    }
+
+    #[test]
+    fn masks_a_double_quoted_mysql_password() {
+        // Act
+        let stored = redact_for(Engine::Mysql, r#"ALTER USER ana IDENTIFIED BY "hunter2""#);
+
+        // Assert
+        assert!(!stored.contains("hunter2"), "{stored}");
+    }
+
+    #[test]
+    fn masks_a_mysql_password_with_an_escaped_quote() {
+        // Act
+        let stored = redact_for(Engine::Mysql, r"SET PASSWORD = 'x\'hunter2'");
+
+        // Assert
+        assert!(!stored.contains("hunter2"), "{stored}");
+    }
+
+    #[test]
+    fn drops_a_mysql_hash_comment_that_mentions_a_password() {
+        // Act
+        let stored = redact_for(Engine::Mysql, "SELECT 1 # password: hunter2");
+
+        // Assert
+        assert!(!stored.contains("hunter2"), "{stored}");
+    }
+
+    #[test]
+    fn masks_the_password_of_a_sql_server_login() {
+        // Act
+        let stored = redact_for(
+            Engine::SqlServer,
+            "CREATE LOGIN ana WITH PASSWORD = N'hunter2'",
+        );
+
+        // Assert
+        assert!(!stored.contains("hunter2"), "{stored}");
+    }
+
+    #[test]
+    fn masks_a_password_that_follows_without_a_semicolon() {
+        // Act
+        let stored = redact_for(
+            Engine::SqlServer,
+            "PRINT 'password'\nEXEC sp_addlogin 'ana', 'hunter2'",
+        );
+
+        // Assert
+        assert!(!stored.contains("hunter2"), "{stored}");
+    }
+
+    #[test]
+    fn masks_the_password_oracle_takes_as_a_name() {
+        // Act
+        let stored = redact_for(Engine::Oracle, "CREATE USER ana IDENTIFIED BY hunter2");
+
+        // Assert
+        assert_eq!(stored, "CREATE USER ana IDENTIFIED BY <redacted>");
+    }
+
+    #[test]
+    fn masks_the_values_of_a_find_that_names_a_password() {
+        // Act
+        let text = redact_for(
+            Engine::MongoDb,
+            "find app.users\nfilter {\"password\": \"hun\\\"ter2\", \"name\": {\"$in\": [\"ana\"]}}",
+        );
+
+        // Assert
+        assert_eq!(
+            text,
+            "find app.users\nfilter {\"password\": <redacted>, \"name\": {\"$in\": [<redacted>]}}"
+        );
+    }
+
+    #[test]
+    fn hides_the_password_of_a_redis_auth() {
+        // Act
+        let stored = redact_for(Engine::Redis, "auth ana hunter2");
+
+        // Assert
+        assert_eq!(stored, "AUTH <redacted>");
+    }
+
+    #[test]
+    fn hides_a_redis_line_it_does_not_understand() {
+        // Act
+        let stored = redact_for(Engine::Redis, "AUHT hunter2\nPING");
+
+        // Assert
+        assert_eq!(stored, "<redacted>\nPING");
+    }
+
+    #[test]
+    fn keeps_the_key_of_a_redis_line_that_mentions_a_secret() {
+        // Act
+        let stored = redact_for(Engine::Redis, "SET user:password hunter2");
+
+        // Assert
+        assert_eq!(stored, "SET user:password <redacted>");
+    }
+
+    #[test]
+    fn keeps_a_redis_script_without_secrets_as_typed() {
+        // Arrange
+        let script = "# carts\nHSET cart:1 \"a b\" 2\n\nGET user:token";
+
+        // Act
+        let stored = redact_for(Engine::Redis, script);
+
+        // Assert
+        assert_eq!(stored, script);
     }
 }

@@ -2,16 +2,25 @@ mod app_icon;
 pub mod backup;
 mod backup_commands;
 mod commands;
+mod cql;
+mod document_commands;
 pub mod drivers;
 pub mod export;
 pub mod guard;
 mod history;
 pub mod import;
 mod json_file;
+mod key_commands;
+pub mod key_transfer;
+mod mysql_script;
+mod oraclesql;
 mod redact;
+mod redis_script;
 mod saved;
+mod socks;
 pub mod ssh;
 mod store;
+mod tsql;
 
 use tauri::{DragDropEvent, Manager, WindowEvent};
 
@@ -55,12 +64,32 @@ pub fn run() {
             commands::disconnect,
             commands::disconnect_if_idle,
             commands::tree_children,
+            document_commands::find_documents,
+            document_commands::insert_document,
+            document_commands::replace_document,
+            document_commands::delete_document,
+            document_commands::explain_documents,
+            document_commands::collection_structure,
+            document_commands::create_index,
+            document_commands::drop_index,
+            document_commands::document_statistics,
+            document_commands::profiling_level,
+            document_commands::set_profiling_level,
             commands::completion,
+            commands::table_keys,
             commands::run_query,
             commands::explain_query,
             commands::profile_snapshot,
             commands::cancel_query,
             commands::set_writable,
+            commands::scan_keys,
+            commands::read_key,
+            commands::set_key_expiry,
+            commands::save_key,
+            commands::delete_key,
+            key_commands::slow_log,
+            key_commands::export_keys,
+            key_commands::import_keys,
             commands::list_history,
             commands::clear_history,
             commands::list_saved,

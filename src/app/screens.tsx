@@ -1,11 +1,13 @@
 import { lazy, Suspense, type ComponentType } from "react";
 import { ObjectTree } from "../features/tree/ObjectTree";
 import { loadMascots } from "../theme";
-import { useApp, type ToolName } from "./store";
+import { engineOf, worksWith } from "./engines";
+import { useActive, useApp, useT, type ToolName } from "./store";
 
 // Each screen is loaded the first time it is shown.
 const Workspace = lazy(async () => ({ default: (await import("../features/editor/Workspace")).Workspace }));
 // The theme cards show every mascot.
+const KeysScreen = lazy(async () => ({ default: (await import("../features/keys/KeysScreen")).KeysScreen }));
 const Settings = lazy(async () => {
   const [module] = await Promise.all([import("../features/settings/Settings"), loadMascots()]);
   return { default: module.Settings };
@@ -17,6 +19,7 @@ const TransferScreen = lazy(async () => ({ default: (await import("../features/t
 const SavedScreen = lazy(async () => ({ default: (await import("../features/saved/SavedScreen")).SavedScreen }));
 const BackupScreen = lazy(async () => ({ default: (await import("../features/backup/BackupScreen")).BackupScreen }));
 const DiagramScreen = lazy(async () => ({ default: (await import("../features/diagram/DiagramScreen")).DiagramScreen }));
+const DocumentsScreen = lazy(async () => ({ default: (await import("../features/documents/DocumentsScreen")).DocumentsScreen }));
 const TableScreen = lazy(async () => ({ default: (await import("../features/table/TableScreen")).TableScreen }));
 
 /** Holds the place of a screen while it loads. */
@@ -29,13 +32,30 @@ interface ScreenEntry {
   component: ComponentType;
 }
 
+/** Stands where a screen written for PostgreSQL would send it to another engine. */
+export function Unsupported() {
+  const t = useT();
+  const engine = engineOf(useActive());
+  return (
+    <main className="main">
+      <section className="panel" style={{ flex: 1 }}>
+        <div className="state"><span className="mu">{t("This screen does not work with {0} yet.", engine.name)}</span></div>
+      </section>
+    </main>
+  );
+}
+
 /** Also shows the table opened from the tree, so the tree keeps what is open. */
 function SqlWorkspace() {
   const screen = useApp((s) => s.screen);
+  const engine = engineOf(useActive());
+  const keyConsole = useApp((s) => s.keyConsole);
   return (
     <>
       <ObjectTree />
-      <Suspense fallback={loading}>{screen.name === "table" ? <TableScreen table={screen.table} /> : <Workspace />}</Suspense>
+      <Suspense fallback={loading}>
+        {screen.name !== "table" ? engine.keyValue && !keyConsole ? <KeysScreen /> : engine.documents ? <DocumentsScreen /> : <Workspace /> : worksWith(engine, "table") ? <TableScreen table={screen.table} /> : <Unsupported />}
+      </Suspense>
     </>
   );
 }

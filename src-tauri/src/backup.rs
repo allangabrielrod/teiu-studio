@@ -1,4 +1,6 @@
-//! Backup and restore with the PostgreSQL client tools installed by the user.
+//! Backup and restore with the client tools installed by the user. What follows is
+//! PostgreSQL's; MySQL's tools are in [`mysql`], and SQL Server's own statements
+//! are run by [`mssql`].
 //!
 //! `pg_dump` writes its custom format to standard output and `pg_restore` reads it
 //! from standard input, so neither needs a path, and an encrypted backup is never
@@ -18,7 +20,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufReader, Read, Write};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitStatus, Stdio};
+use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -27,10 +29,13 @@ use age::secrecy::SecretString;
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 
-use crate::drivers::{DbError, Environment, ErrorKind, Profile, Result, Session, SslMode};
+use crate::drivers::{DbError, Engine, Environment, ErrorKind, Profile, Result, Session, SslMode};
 use crate::json_file;
 use crate::ssh::Forward;
 
+mod mongo;
+mod mssql;
+mod mysql;
 mod schedule;
 pub use schedule::{Repeat, Schedule, ScheduleSettings, run_scheduled};
 
@@ -135,6 +140,12 @@ impl Backups {
     }
 }
 
+/// Removes the files with a password that a run cut short may have left.
+pub fn sweep_private_files() {
+    // Far longer than any tool takes to sign in and drop its file.
+    mysql::sweep(&std::env::temp_dir(), Duration::from_secs(60 * 60));
+}
+
 /// A client tool found on this computer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tool {
@@ -189,8 +200,13 @@ pub fn search_dirs(root: &Path, path: Option<&OsStr>, chosen: Option<&OsStr>) ->
     dirs
 }
 
-/// The folders searched on this computer.
-pub fn system_dirs() -> Vec<PathBuf> {
+/// The folders searched on this computer for the tools of `engine`.
+pub fn system_dirs(engine: Engine) -> Vec<PathBuf> {
+    match engine {
+        Engine::Mysql => return mysql::system_dirs(),
+        Engine::MongoDb => return mongo::system_dirs(),
+        _ => {}
+    }
     let root = if cfg!(windows) { "C:\\" } else { "/" };
     search_dirs(
         Path::new(root),
@@ -277,7 +293,12 @@ pub fn tool(name: &str, dirs: &[PathBuf], server: u32) -> Result<Tool> {
 }
 
 /// Fails when this computer cannot back up a server of version `server`.
-pub fn check_tools(server: u32, dirs: &[PathBuf]) -> Result<()> {
+pub fn check_tools(engine: Engine, server: u32, dirs: &[PathBuf]) -> Result<()> {
+    match engine {
+        Engine::Mysql => return mysql::check_tools(server, dirs),
+        Engine::MongoDb => return mongo::check_tools(dirs),
+        _ => {}
+    }
     tool("pg_dump", dirs, server)?;
     tool("pg_restore", dirs, server)?;
     Ok(())
@@ -303,6 +324,7 @@ fn connecting(
     let Profile {
         id: _,
         name: _,
+        engine,
         host,
         port,
         database: _,
@@ -311,7 +333,14 @@ fn connecting(
         environment: _,
         read_only: _,
         ssh,
+        mongo: _,
+        oracle: _,
+        redis: _,
     } = profile;
+    // PostgreSQL's tools must not send the password to another kind of server.
+    if *engine != Engine::Postgres {
+        return Err(DbError::other("Backups work with PostgreSQL only"));
+    }
     // Connecting directly to a tunneled profile would send the password past the
     // tunnel, possibly to another server.
     if ssh.is_some() != via.is_some() {
@@ -538,28 +567,31 @@ fn archive(path: &Path, password: Option<&str>) -> Result<Box<dyn Read + Send>> 
     Ok(Box::new(stream))
 }
 
-/// Feeds a backup file to a tool. A tool that stops reading early is judged by
-/// how it exits.
-fn feed(mut from: Box<dyn Read + Send>) -> impl FnOnce(&mut Child) -> Pump {
-    move |child| {
-        let mut input = child.stdin.take().expect("stdin is piped");
-        Box::new(move |running| {
-            let mut block = vec![0; 64 * 1024];
-            loop {
-                let read = match from.read(&mut block) {
-                    Ok(0) => return Ok(()),
-                    Ok(read) => read,
-                    Err(e) => {
-                        // Before the input closes, so a part is never committed.
-                        running.kill();
-                        return Err(io_error(e));
-                    }
-                };
-                if input.write_all(&block[..read]).is_err() {
-                    return Ok(());
-                }
+/// Writes all of `from` to a tool. A tool that stops reading early is judged by
+/// how it exits. The input is closed on return.
+fn copy_until_closed(mut from: impl Read, mut input: ChildStdin, running: &Running) -> Result<()> {
+    let mut block = vec![0; 64 * 1024];
+    loop {
+        let read = match from.read(&mut block) {
+            Ok(0) => return Ok(()),
+            Ok(read) => read,
+            Err(e) => {
+                // Before the input closes, so a part is never committed.
+                running.kill();
+                return Err(io_error(e));
             }
-        })
+        };
+        if input.write_all(&block[..read]).is_err() {
+            return Ok(());
+        }
+    }
+}
+
+/// Feeds a backup file to a tool.
+fn feed(from: Box<dyn Read + Send>) -> impl FnOnce(&mut Child) -> Pump {
+    move |child| {
+        let input = child.stdin.take().expect("stdin is piped");
+        Box::new(move |running| copy_until_closed(from, input, running))
     }
 }
 
@@ -632,7 +664,11 @@ async fn prepare(
     dirs: &[PathBuf],
 ) -> Result<(Tool, PathBuf)> {
     let server = session.server_version().await?;
-    let dump = tool("pg_dump", dirs, server)?;
+    let dump = match session.engine() {
+        Engine::Mysql => mysql::tool("mysqldump", dirs, server)?,
+        Engine::MongoDb => mongo::tool("mongodump", dirs)?,
+        _ => tool("pg_dump", dirs, server)?,
+    };
     let folder = backups.folder()?;
     fs::create_dir_all(&folder).map_err(io_error)?;
     Ok((dump, folder))
@@ -687,6 +723,10 @@ pub async fn back_up(
     dirs: &[PathBuf],
     cancel: watch::Receiver<bool>,
 ) -> Result<Backup> {
+    // SQL Server writes its own backups: no tool and no folder of this computer.
+    if job.profile.engine == Engine::SqlServer {
+        return mssql::back_up(backups, session, job, cancel).await;
+    }
     let mut backup = entry(
         &job.profile.id,
         job.database,
@@ -704,10 +744,12 @@ pub async fn back_up(
             return Err(error);
         }
     };
-    let suffix = if job.encryption.is_some() {
-        "dump.age"
-    } else {
-        "dump"
+    let engine = job.profile.engine;
+    let suffix = match (engine, job.encryption.is_some()) {
+        (Engine::Mysql, encrypted) => mysql::suffix(job.compress, encrypted),
+        (Engine::MongoDb, encrypted) => mongo::suffix(job.compress, encrypted),
+        (_, true) => "dump.age".to_owned(),
+        (_, false) => "dump".to_owned(),
     };
     let path = folder.join(format!(
         "{}-{}-{}.{suffix}",
@@ -716,7 +758,12 @@ pub async fn back_up(
         &backup.id[..6]
     ));
 
-    if let Err(error) = write(&job, session, &dump, &path, cancel.clone()).await {
+    let written = match engine {
+        Engine::Mysql => mysql::write(&job, session, &dump, &path, cancel.clone()).await,
+        Engine::MongoDb => mongo::write(&job, session, &dump, &path, cancel.clone()).await,
+        _ => write(&job, session, &dump, &path, cancel.clone()).await,
+    };
+    if let Err(error) = written {
         if error.kind != ErrorKind::Cancelled {
             backups.add(&backup)?;
         }
@@ -725,11 +772,19 @@ pub async fn back_up(
     backup.path = path.display().to_string();
     backup.size = fs::metadata(&path).ok().map(|m| m.len());
     // The file is complete, so whatever happens to the check, it is kept.
-    backup.check = match tool("pg_restore", dirs, dump.major) {
-        Ok(restore) => verify(&restore, &path, job.encryption, cancel)
+    backup.check = match engine {
+        Engine::Mysql => mysql::verify(&path, job.encryption, cancel)
             .await
             .unwrap_or(Check::NotVerified),
-        Err(_) => Check::NotVerified,
+        Engine::MongoDb => mongo::verify(&path, job.encryption, cancel)
+            .await
+            .unwrap_or(Check::NotVerified),
+        _ => match tool("pg_restore", dirs, dump.major) {
+            Ok(restore) => verify(&restore, &path, job.encryption, cancel)
+                .await
+                .unwrap_or(Check::NotVerified),
+            Err(_) => Check::NotVerified,
+        },
     };
     backups.add(&backup)?;
     Ok(backup)
@@ -832,6 +887,12 @@ pub async fn restore(
     dirs: &[PathBuf],
     cancel: watch::Receiver<bool>,
 ) -> Result<()> {
+    match session.engine() {
+        Engine::SqlServer => return mssql::restore(session, job, cancel).await,
+        Engine::Mysql => return mysql::restore(session, job, dirs, cancel).await,
+        Engine::MongoDb => return mongo::restore(session, job, dirs, cancel).await,
+        _ => {}
+    }
     check_restore(job.profile, session.writable(), job.target)?;
     let mut start = [0; ARCHIVE_HEADER.len()];
     if archive(job.file, job.encryption)?

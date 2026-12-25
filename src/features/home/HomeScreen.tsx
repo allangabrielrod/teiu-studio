@@ -10,6 +10,7 @@ import { useSaved } from "../saved/saved";
 import { formatLastUsed, lastVerified, recentConnections, recentQueries, slowQueries, staleBackups } from "./home";
 import { readLastUsed } from "./lastUsed";
 import { Art } from "../../theme/Art";
+import { cassandraHost, engineOf } from "../../app/engines";
 
 const environments = { development: "Development", staging: "Staging", production: "Production" };
 
@@ -58,10 +59,10 @@ function RecentConnections() {
         {recentConnections(connections, lastUsed).map((c) => (
           <button key={c.id} className="home-card" onClick={() => void open(c.id)}>
             <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <span className="ic srv db-PG" aria-hidden="true" />
+              <span className={`ic srv db-${engineOf(c).badge}`} aria-hidden="true" />
               <b style={{ fontSize: 16 }}>{c.name}</b>
             </span>
-            <span className="mu">PostgreSQL · {c.host}</span>
+            <span className="mu">{engineOf(c).name} · {engineOf(c).id === "cassandra" ? cassandraHost(c.host)[0] : c.host}</span>
             <span style={{ display: "flex", alignItems: "center", gap: 8, marginTop: "auto" }}>
               <span className={`chip ${c.environment === "production" ? "bad" : ""}`}>{t(environments[c.environment])}</span>
               {lastUsed[c.id] && <span className="mu sp">{formatLastUsed(lastUsed[c.id], now, language, t)}</span>}
@@ -162,7 +163,7 @@ function Attention() {
       {verified && (
         <Item
           color="--accent"
-          title={t("{0} backup verified", verified.database)}
+          title={t(engineOf(connections.find((c) => c.id === verified.connectionId)).id === "mysql" ? "{0} backup saved and read back" : "{0} backup verified", verified.database)}
           detail={[name(verified.connectionId), when(language, verified.createdAt), verified.size !== null && fileSize(verified.size)].filter(Boolean).join(" · ")}
           action={t("Open")}
           onAction={() => void openBackups(verified.connectionId)}

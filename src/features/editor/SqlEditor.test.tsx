@@ -45,6 +45,27 @@ describe("column suggestions", () => {
   });
 });
 
+describe("Oracle suggestions", () => {
+  const orders = [{ schema: "SHOP", table: "ORDERS", view: false, columns: [{ name: "TOTAL", dataType: "NUMBER" }, { name: "createdAt", dataType: "DATE" }] }];
+  const columns = () => suggestions("select ORDERS.", sqlSupport(orders, "en-US", "oracle", "shop"));
+
+  it("leave an upper case name of the user's schema unquoted", async () => {
+    // Act
+    const options = await columns();
+
+    // Assert
+    expect(options.find((o) => o.label === "TOTAL")?.apply).toBeUndefined();
+  });
+
+  it("quote a name that Oracle would fold to upper case", async () => {
+    // Act
+    const options = await columns();
+
+    // Assert
+    expect(options.find((o) => o.label === "createdAt")?.apply).toBe('"createdAt"');
+  });
+});
+
 describe("name suggestions", () => {
   const relation = (schema: string, table: string, view = false) => ({ schema, table, view, columns: [{ name: "id", dataType: "integer" }] });
   const detailOf = async (label: string, support: ReturnType<typeof sqlSupport>, doc = "select ") =>
@@ -138,6 +159,43 @@ describe("name suggestions", () => {
 
     // Assert
     expect(detail).toBe("Tabela");
+  });
+});
+
+describe("MySQL name suggestions", () => {
+  const support = (table: string) => sqlSupport([{ schema: "shop", table, view: false, columns: [] }], "en-US", "mysql", "shop");
+
+  it("quote a name with backquotes", async () => {
+    // Arrange
+    const orders = support("order items");
+
+    // Act
+    const options = await suggestions("select ", orders);
+
+    // Assert
+    expect(options.find((o) => o.label === "order items")?.apply).toBe("`order items`");
+  });
+
+  it("leave the case of a name alone", async () => {
+    // Arrange
+    const orders = support("OrderItems");
+
+    // Act
+    const options = await suggestions("select ", orders);
+
+    // Assert
+    expect(options.find((o) => o.label === "OrderItems")?.apply).toBeUndefined();
+  });
+
+  it("suggest no public schema", async () => {
+    // Arrange
+    const orders = support("orders");
+
+    // Act
+    const options = await suggestions("select ", orders);
+
+    // Assert
+    expect(options.map((o) => o.label)).not.toContain("public");
   });
 });
 

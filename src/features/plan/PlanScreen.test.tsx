@@ -42,4 +42,40 @@ describe("PlanScreen", () => {
     // Assert
     expect(host.textContent).toContain("2.5 s");
   });
+
+  it("says why a MySQL plan was only estimated", async () => {
+    // Arrange
+    const { tabId } = useApp.getState();
+    useApp.setState({
+      connections: [{ id: "a", name: "a", engine: "mysql", host: "h", port: 3306, database: "d", user: "u", ssl: "off", environment: "development", readOnly: false }],
+      activeId: "a",
+      connected: { a: true },
+      selection: "DELETE FROM t",
+      plans: { [tabId]: { seq: 2, connectionId: "a", sql: "DELETE FROM t", status: "done", startedAt: 0, plan: { mysql: { estimated: "write", root: { operation: "Delete from t" } } } } },
+    });
+
+    // Act
+    await act(async () => root.render(<PlanScreen />));
+
+    // Assert
+    expect(host.textContent).toContain("the statement was not run");
+  });
+
+  it("says why a SQL Server plan was only estimated", async () => {
+    // Arrange
+    const { tabId } = useApp.getState();
+    useApp.setState({
+      connections: [{ id: "a", name: "a", engine: "sqlserver", host: "h", port: 1433, database: "d", user: "u", ssl: "off", environment: "development", readOnly: false }],
+      activeId: "a",
+      connected: { a: true },
+      selection: "DELETE FROM t",
+      plans: { [tabId]: { seq: 3, connectionId: "a", sql: "DELETE FROM t", status: "done", startedAt: 0, plan: { sqlserver: { estimated: "write", xml: null } } } },
+    });
+
+    // Act
+    await act(async () => root.render(<PlanScreen />));
+
+    // Assert
+    expect(host.textContent).toContain("SQL Server measures only queries here");
+  });
 });

@@ -4,7 +4,7 @@
 //! and what is removed is decided here, from the saved schedule.
 
 use super::*;
-use crate::drivers::postgres::PgSession;
+use crate::drivers;
 use crate::ssh::SshAccess;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -149,7 +149,10 @@ pub async fn run_scheduled(
     // Recorded after the attempt, so one cut short by closing the app runs again.
     backups.ran(&profile.id)?;
     let backup = result?;
+    // The files of SQL Server are on the server's disk, where nothing here can
+    // remove them, so their rows stay too.
     if let Some(keep) = settings.keep
+        && profile.engine != drivers::Engine::SqlServer
         && backup.check != Check::Failed
     {
         backups.prune(&profile.id, &settings.database, keep)?;
@@ -166,9 +169,12 @@ async fn scheduled(
     cancel: watch::Receiver<bool>,
 ) -> Result<Backup> {
     let mut target = profile.clone();
-    target.database.clone_from(&settings.database);
+    // MongoDB's `database` is where it signs in, not what it backs up.
+    if profile.engine != Engine::MongoDb {
+        target.database.clone_from(&settings.database);
+    }
     let connected = match login {
-        Ok((password, access)) => PgSession::connect_with(target, password.clone(), &access)
+        Ok((password, access)) => drivers::connect(target, password.clone(), &access)
             .await
             .map(|session| (session, password)),
         Err(error) => Err(error),
@@ -191,5 +197,5 @@ async fn scheduled(
         encryption: None,
         scheduled: true,
     };
-    back_up(backups, &session, job, dirs, cancel).await
+    back_up(backups, session.as_ref(), job, dirs, cancel).await
 }

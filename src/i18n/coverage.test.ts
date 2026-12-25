@@ -46,6 +46,25 @@ const notShown = new Set([
   "Incremental Sort",
   "Gather Merge",
   "Subquery Scan",
+  // SQL Server's names of plan steps, and of the column that carries a plan.
+  "Clustered Index Delete",
+  "Clustered Index Insert",
+  "Clustered Index Merge",
+  "Clustered Index Scan",
+  "Clustered Index Seek",
+  "Clustered Index Update",
+  "Hash Match",
+  "Index Seek",
+  "Key Lookup",
+  "Nested Loops",
+  "Stream Aggregate",
+  "Table Delete",
+  "Table Insert",
+  "Table Merge",
+  "Table Scan",
+  "Table Spool",
+  "Table Update",
+  "Microsoft SQL Server 2005 XML Showplan",
   // Names of a font and of systems.
   "Fira Code",
   "Windows, Linux, macOS",
@@ -69,6 +88,18 @@ const notShown = new Set([
   // Folders where the PostgreSQL tools are looked for.
   "Program Files/PostgreSQL",
   "Program Files/pgAdmin 4",
+  // MySQL's names of plan steps, left as the server words them, like PostgreSQL's.
+  "Delete from {target}",
+  "Update {target}",
+  "Table scan on {table}",
+  "Index scan on {table}{using}",
+  "Index range scan on {table}{using}",
+  "Index lookup on {table}{using}",
+  // Where the MySQL tools are looked for.
+  "Program Files/MySQL",
+  // Where the MongoDB tools are looked for, and an example of index keys.
+  "Program Files/MongoDB/Tools",
+  '{ "field": 1 }',
   // Shortcut keys.
   "Shift F",
 ]);

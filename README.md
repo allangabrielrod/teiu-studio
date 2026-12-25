@@ -12,15 +12,16 @@
 
 A desktop tool to connect, query and manage databases, built with Tauri 2, Rust and React. The *teiu* (tegu lizard) keeps you company while queries run.
 
-This first version supports **PostgreSQL**. Connections stay on your computer and passwords go to the system password store. No account is needed.
+Teiú Studio supports **PostgreSQL** and, in part, **MySQL**, **SQL Server**, **Oracle**, **MongoDB**, **Redis** and **Cassandra** (see the specification on [MySQL](SPEC.md#mysql), [SQL Server](SPEC.md#sql-server), [Oracle](SPEC.md#oracle), [MongoDB](SPEC.md#mongodb), [Redis](SPEC.md#keys-redis) and [Cassandra](SPEC.md#cassandra)). Connections stay on your computer and passwords go to the system password store. No account is needed.
 
-> **This is an early version, tested by hand and automated tests on macOS only.** Read-only mode is enforced with a read-only transaction, but it is not a permission system: for a real guarantee, connect with a database user that cannot write.
+> **This is an early version, tested by hand and automated tests on macOS only.** Read-only mode is enforced with read-only transactions, but it is not a permission system: for a real guarantee, connect with a database user that cannot write.
 
 [Features](#features) · [Install](#install) · [Requirements](#requirements) · [Install the tools](#install-the-tools) · [Run](#run) · [First use](#first-use) · [Development](#development)
 
 ## Features
 
 - Saved connections for development, staging and production, optionally through an SSH tunnel
+- MongoDB documents: filter, sort and projection, view as tree, JSON or table, add, edit and delete; structure and indexes, explain, profiler, import, export and backup
 - Object browser and database selector
 - SQL editor with tabs, completion, formatting, run and cancel
 - Result grid with up to 1,000 rows per result, with export to CSV, JSON or SQL
@@ -53,7 +54,7 @@ The installers are not signed with a developer certificate, so the first opening
 
 ## Requirements
 
-A PostgreSQL server to connect to. To build the app from source: [Node.js](https://nodejs.org/) 24, [Rust](https://rustup.rs/) (stable) and the Tauri system libraries. [Docker](https://www.docker.com/) is only needed for the sample database and the tests.
+A PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Redis or Cassandra server to connect to. On macOS the app needs 10.15 (Catalina) or later. To build the app from source: [Node.js](https://nodejs.org/) 24, [Rust](https://rustup.rs/) (stable) and the Tauri system libraries. [Docker](https://www.docker.com/) is only needed for the sample database and the tests.
 
 ## Install the tools
 
@@ -116,6 +117,18 @@ docker compose -f dev/docker-compose.yml up -d
 | Port | `55432` |
 | Database | `shop_dev` |
 | User and password | `teiu` |
+
+The same command also starts a MySQL with the same database, user and password, on port `53306`.
+
+It also starts a Redis on port `56379`, with password `teiu` (and an ACL user `teiu` with the same one), seeded with sample keys each time it starts. `cargo test` skips the Redis tests when it is not running, except on CI.
+
+For the Sentinel and Cluster modes it starts a master on port `56380` with its Sentinel on `56381` (master name `mymaster`), and a cluster of three nodes on ports `56390` to `56392`, all with password `teiu` (none for the Sentinel).
+
+It also starts a SQL Server 2022 on port `51433`, with the same database, user and password. Choose **Trust server certificate**, since its certificate is its own. Without that server its tests are skipped, unless `CI` is set. The image exists for x86-64 only and does not start under QEMU emulation, such as on a default Apple Silicon Docker setup. Rosetta emulation may run it; that has not been tried.
+
+It also starts an Oracle Database 23ai Free on port `51521`: service name `FREEPDB1`, user and password `teiu`, SSL off. It takes about 2 GB of memory and a few minutes to be ready.
+
+And a Cassandra 5 on port `59042`, with keyspace `events`, user and password `teiu` and local datacenter `datacenter1`. It takes about a minute to start.
 
 ## First use
 

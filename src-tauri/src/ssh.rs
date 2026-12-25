@@ -581,6 +581,17 @@ impl Tunnel {
     /// dropped, and reaches the server as the SSH server would; only the server's
     /// own authentication stands in the way. Keep it no longer than needed.
     pub async fn forward(&self, host: &str, port: u16) -> Result<Forward> {
+        self.listen(host, port, false).await
+    }
+
+    /// As [`Tunnel::forward`], for a single connection: the port closes as soon
+    /// as it is made. A driver that cannot be handed a stream uses it, so that
+    /// no port stays open for as long as its session does.
+    pub async fn forward_once(&self, host: &str, port: u16) -> Result<Forward> {
+        self.listen(host, port, true).await
+    }
+
+    async fn listen(&self, host: &str, port: u16, once: bool) -> Result<Forward> {
         let unopened = |e| detailed("Could not open a local port for the SSH tunnel", e);
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
             .await
@@ -592,6 +603,7 @@ impl Tunnel {
             self.handle.clone(),
             host.to_owned(),
             port,
+            once,
             failure.clone(),
         ));
         Ok(Forward {
@@ -630,8 +642,16 @@ async fn accept(
     handle: Arc<Handle<Verifier>>,
     host: String,
     port: u16,
+    once: bool,
     failure: Arc<Mutex<Option<DbError>>>,
 ) {
+    if once {
+        if let Ok((socket, _)) = listener.accept().await {
+            drop(listener);
+            relay(socket, &handle, &host, port, &failure).await;
+        }
+        return;
+    }
     let mut relays = JoinSet::new();
     while let Ok((socket, _)) = listener.accept().await {
         while relays.try_join_next().is_some() {}

@@ -15,12 +15,16 @@ async fn connect(environment: Environment, read_only: bool) -> PgSession {
         name: "shop_dev".into(),
         host: "127.0.0.1".into(),
         port: 55432,
+        engine: Default::default(),
         database: "shop_dev".into(),
         user: "teiu".into(),
         ssl: SslMode::Prefer,
         environment,
         read_only,
         ssh: None,
+        mongo: None,
+        oracle: None,
+        redis: None,
     };
     PgSession::connect(profile, "teiu".into())
         .await
@@ -364,6 +368,7 @@ async fn exported(table: &Table, format: Format) -> String {
         format,
         column_names: true,
         guard_formulas: false,
+        engine: Default::default(),
     };
     let session: Arc<dyn Session> = table.session.clone();
     export(&path, source, options, Some(session), not_cancelled())

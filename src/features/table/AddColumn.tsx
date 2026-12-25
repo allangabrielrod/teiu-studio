@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { engineOf } from "../../app/engines";
 import { useActive, useApp, useDatabaseName, useT } from "../../app/store";
 import { api, toDbError, type ColumnDefinition, type DbError } from "../../ipc";
 import { Statement } from "./ReviewPanel";
@@ -23,6 +24,8 @@ export function AddColumn({ table, onClose, onAdded }: Props) {
   const [applying, setApplying] = useState(false);
   const edits = useRef(0);
 
+  // A Cassandra column is added empty: it has no default and cannot be required.
+  const cassandra = engineOf(active).id === "cassandra";
   const blocked = !active || active.readOnly || (active.environment === "production" && !writable);
 
   const change = (part: Partial<ColumnDefinition>) => {
@@ -69,12 +72,16 @@ export function AddColumn({ table, onClose, onAdded }: Props) {
         }}
       >
         <input aria-label={t("Name")} placeholder={t("Name")} className="mono" autoFocus disabled={applying} value={column.name} onChange={(e) => change({ name: e.target.value })} />
-        <input aria-label={t("type")} placeholder={t("Type: numeric(10,2)")} className="mono" disabled={applying} value={column.dataType} onChange={(e) => change({ dataType: e.target.value })} />
-        <input aria-label={t("Default value")} placeholder={t("Default value")} className="mono" disabled={applying} value={column.default ?? ""} onChange={(e) => change({ default: e.target.value || null })} />
-        <label className="check">
-          <input type="checkbox" disabled={applying} checked={column.nullable} onChange={(e) => change({ nullable: e.target.checked })} />
-          {t("nullable")}
-        </label>
+        <input aria-label={t("type")} placeholder={cassandra ? t("Type: list<text>") : t("Type: numeric(10,2)")} className="mono" disabled={applying} value={column.dataType} onChange={(e) => change({ dataType: e.target.value })} />
+        {!cassandra && (
+          <>
+            <input aria-label={t("Default value")} placeholder={t("Default value")} className="mono" disabled={applying} value={column.default ?? ""} onChange={(e) => change({ default: e.target.value || null })} />
+            <label className="check">
+              <input type="checkbox" disabled={applying} checked={column.nullable} onChange={(e) => change({ nullable: e.target.checked })} />
+              {t("nullable")}
+            </label>
+          </>
+        )}
         <button type="button" className="btn sp" disabled={applying} onClick={onClose}>{t("Cancel")}</button>
         <button type="submit" className="btn" disabled={applying || !column.name || !column.dataType.trim()}>{t("Review SQL")}</button>
       </form>

@@ -1,14 +1,36 @@
 import { useEffect } from "react";
 import { clockTime } from "../../app/dates";
+import { engineOf, worksWith } from "../../app/engines";
 import { useActive, useApp, useDatabaseName, useT } from "../../app/store";
 import type { StatementStats } from "../../ipc";
+import { useDocuments } from "../documents/store";
+import { parseFind } from "../documents/find";
+import { DocumentProfiler } from "./DocumentProfiler";
 import { Failure, Waiting } from "../results/ResultsPanel";
-import { CHART_MINUTES, SLOW_MS, explainable, formatMs, lastMinute, meanMs, minuteMeans, since, slowCount, slowMinutes, slowest } from "./profiler";
+import { CHART_MINUTES, SLOW_MS, explainable, formatMs, lastMinute, meanMs, minuteMeans, runnable, since, slowCount, slowMinutes, slowest } from "./profiler";
 import { POLL_MS, useProfiler } from "./store";
+import { SlowLogScreen } from "./SlowLog";
 import { errorMessage } from "../../app/errors";
 
 const PRELOAD = "shared_preload_libraries = 'pg_stat_statements'";
 const CREATE = "CREATE EXTENSION pg_stat_statements;";
+
+const SCHEMA_ON = "[mysqld]\nperformance_schema = ON";
+const CONSUMERS_ON =
+  "UPDATE performance_schema.setup_consumers SET enabled = 'YES'\nWHERE name IN ('global_instrumentation', 'statements_digest');";
+const grant = (user: string) =>
+  `GRANT SELECT ON performance_schema.events_statements_summary_by_digest TO '${user.replace(/\\/g, "\\\\").replace(/'/g, "''")}'@'%';`;
+
+const serverState = (user: string) => {
+  const login = `[${user.replace(/]/g, "]]")}]`;
+  return `-- SQL Server 2022 and later\nGRANT VIEW SERVER PERFORMANCE STATE TO ${login};\n-- SQL Server 2019 and earlier\nGRANT VIEW SERVER STATE TO ${login};`;
+};
+
+/** The grants a user needs, with the name written as Oracle reads it. */
+const oracleGrants = (user: string) => {
+  const login = /^[A-Za-z][A-Za-z0-9_$#]*$/.test(user) ? user : `"${user.replace(/"/g, "")}"`;
+  return ["v_$sqlarea", "v_$session", "v_$parameter"].map((view) => `GRANT SELECT ON sys.${view} TO ${login};`).join("\n");
+};
 
 export function ProfilerScreen() {
   const t = useT();
@@ -33,12 +55,16 @@ export function ProfilerScreen() {
       </main>
     );
   }
+  if (engineOf(active).documents) return <DocumentProfiler id={active.id} />;
+  // Redis keeps no statement statistics: its profiler is the slow log.
+  if (engineOf(active).keyValue) return <SlowLogScreen key={active.id} id={active.id} />;
   return <Profile id={active.id} target={`${active.id}/${active.host}:${active.port}/${database}`} />;
 }
 
 function Profile({ id, target }: { id: string; target: string }) {
   const t = useT();
   const { target: watched, snapshot, error, paused, watch, poll } = useProfiler();
+  const engine = engineOf(useActive()).id;
 
   useEffect(() => watch(target), [target, watch]);
   useEffect(() => {
@@ -66,7 +92,12 @@ function Profile({ id, target }: { id: string; target: string }) {
       </main>
     );
   }
-  if (snapshot.status !== "ready") return <Unavailable installed={snapshot.status === "notLoaded"} id={id} />;
+  if (snapshot.status === "notInstalled" || snapshot.status === "notLoaded") {
+    return <Unavailable installed={snapshot.status === "notLoaded"} id={id} />;
+  }
+  if (snapshot.status === "noPrivilege" && engine === "sqlserver") return <NoServerState id={id} />;
+  if (snapshot.status === "noPrivilege" && engine === "oracle") return <NoViews id={id} />;
+  if (snapshot.status !== "ready" && snapshot.status !== "profilerOff") return <NoDigests reason={snapshot.status} id={id} />;
 
   return (
     <main className="main">
@@ -107,6 +138,85 @@ function Unavailable({ installed, id }: { installed: boolean; id: string }) {
   );
 }
 
+/** What to do on a MySQL server whose statement digests cannot be read. */
+function NoDigests({ reason, id }: { reason: "performanceSchemaOff" | "digestsOff" | "noPrivilege"; id: string }) {
+  const t = useT();
+  const { copyToEditor } = useApp();
+  const user = useActive()?.user ?? "";
+  const poll = useProfiler((s) => s.poll);
+  const [problem, remedy, code] = {
+    performanceSchemaOff: ["performance_schema is turned off on this server.", "Add this to the server's configuration file and restart the server:", SCHEMA_ON],
+    digestsOff: ["The server is not collecting statement digests.", "Run this with a user allowed to change the Performance Schema settings:", CONSUMERS_ON],
+    noPrivilege: ["Your user is not allowed to read the statement digests.", "Ask an administrator to run this, with the host of your account:", grant(user)],
+  }[reason];
+  return (
+    <main className="main">
+      <section className="panel" style={{ flex: 1 }}>
+        <div className="state">
+          <b>{t("The profiler needs the statement digests of performance_schema")}</b>
+          <span>{t(problem)}</span>
+          <span className="mu">{t(remedy)}</span>
+          <pre className="mono" style={{ margin: 0 }}>{code}</pre>
+          <div style={{ display: "flex", gap: 8 }}>
+            {reason !== "performanceSchemaOff" && <button className="btn" onClick={() => copyToEditor(code)}>{t("Copy to editor")}</button>}
+            <button className="btn pri" onClick={() => void poll(id)}>{t("Check again")}</button>
+          </div>
+        </div>
+      </section>
+    </main>
+  );
+}
+
+/** What to do when a SQL Server login may not read the server's statistics. */
+function NoServerState({ id }: { id: string }) {
+  const t = useT();
+  const { copyToEditor } = useApp();
+  const user = useActive()?.user ?? "";
+  const poll = useProfiler((s) => s.poll);
+  const code = serverState(user);
+  return (
+    <main className="main">
+      <section className="panel" style={{ flex: 1 }}>
+        <div className="state">
+          <b>{t("The profiler needs permission to read the server's statistics")}</b>
+          <span>{t("Your user is not allowed to read the statistics of cached queries.")}</span>
+          <span className="mu">{t("Ask an administrator to run this in the master database. Azure SQL Database needs VIEW DATABASE STATE in the database instead.")}</span>
+          <pre className="mono" style={{ margin: 0 }}>{code}</pre>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button className="btn" onClick={() => copyToEditor(code)}>{t("Copy to editor")}</button>
+            <button className="btn pri" onClick={() => void poll(id)}>{t("Check again")}</button>
+          </div>
+        </div>
+      </section>
+    </main>
+  );
+}
+
+/** What to do when an Oracle user may not read the dynamic views. */
+function NoViews({ id }: { id: string }) {
+  const t = useT();
+  const { copyToEditor } = useApp();
+  const user = useActive()?.user ?? "";
+  const poll = useProfiler((s) => s.poll);
+  const code = oracleGrants(user);
+  return (
+    <main className="main">
+      <section className="panel" style={{ flex: 1 }}>
+        <div className="state">
+          <b>{t("The profiler needs permission to read the server's statistics")}</b>
+          <span>{t("Your user is not allowed to read the server's dynamic performance views.")}</span>
+          <span className="mu">{t("Ask an administrator to run this, signed in as SYS:")}</span>
+          <pre className="mono" style={{ margin: 0 }}>{code}</pre>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button className="btn" onClick={() => copyToEditor(code)}>{t("Copy to editor")}</button>
+            <button className="btn pri" onClick={() => void poll(id)}>{t("Check again")}</button>
+          </div>
+        </div>
+      </section>
+    </main>
+  );
+}
+
 function Card({ label, value, note, bad }: { label: string; value: string | number; note: string; bad?: boolean }) {
   return (
     <div className="stat">
@@ -117,9 +227,11 @@ function Card({ label, value, note, bad }: { label: string; value: string | numb
   );
 }
 
-function Cards() {
+export function Cards() {
   const t = useT();
   const { snapshot, samples, paused } = useProfiler();
+  const engine = engineOf(useActive()).id;
+  const cached = engine === "sqlserver" ? "by mean, of cached plans" : engine === "oracle" ? "by mean, of cached statements" : engine === "mongodb" ? "by mean, of profiled operations" : "by mean, since reset";
   if (snapshot?.status !== "ready") return null;
   const recent = lastMinute(samples, Date.now());
   const window = t(paused ? "paused" : recent ? "last minute" : "measuring…");
@@ -128,13 +240,13 @@ function Cards() {
     <div style={{ display: "flex", gap: 10 }}>
       <Card label={t("Queries / min")} value={recent?.perMinute ?? "—"} note={window} />
       <Card label={t("Mean latency")} value={recent?.meanMs != null ? formatMs(recent.meanMs) : "—"} note={window} />
-      <Card label={t("Slow queries (> 40 ms)")} value={slow} bad={slow > 0} note={t("by mean, since reset")} />
+      <Card label={t("Slow queries (> 40 ms)")} value={slow} bad={slow > 0} note={t(cached)} />
       <Card label={t("Connections")} value={`${snapshot.connections} / ${snapshot.maxConnections}`} note={t("whole server")} />
     </div>
   );
 }
 
-function Chart({ id }: { id: string }) {
+export function Chart({ id }: { id: string }) {
   const t = useT();
   const { samples, paused, recording, setPaused, record, stop } = useProfiler();
   const means = minuteMeans(samples, Date.now());
@@ -188,10 +300,11 @@ function Chart({ id }: { id: string }) {
   );
 }
 
-function Slowest() {
+export function Slowest() {
   const t = useT();
   const { snapshot, previous, recording, discard } = useProfiler();
   const language = useApp((s) => s.language);
+  const engine = engineOf(useActive()).id;
   if (snapshot?.status !== "ready") return null;
   const end = recording ? (recording.end ?? previous) : null;
   const statements = recording
@@ -199,7 +312,7 @@ function Slowest() {
     : snapshot.statements;
   const time = (at: number) => clockTime(at, language);
   const note = !recording
-    ? t("since the server's statistics were reset")
+    ? t(engine === "sqlserver" ? "of the plans still in the server's cache" : engine === "oracle" ? "of the statements still in the shared pool" : engine === "mongodb" ? "of the operations still in system.profile" : "since the server's statistics were reset")
     : recording.end
       ? t("recorded from {0} to {1}", time(recording.start.at), time(recording.end.at))
       : t("recording since {0}", time(recording.start.at));
@@ -219,7 +332,7 @@ function Slowest() {
         <div className="state"><span className="mu">{t("No queries yet")}</span></div>
       ) : (
         // The highest time of one run cannot be told for a period, only since the reset.
-        <StatementTable statements={slowest(statements)} withMax={!recording} />
+        <StatementTable statements={slowest(statements)} withMax={!recording && engine !== "oracle"} />
       )}
     </section>
   );
@@ -257,16 +370,29 @@ function StatementTable({ statements, withMax }: { statements: StatementStats[];
   );
 }
 
+const placeholders: Partial<Record<string, string>> = {
+  mysql: "Replace ? and ... with values, then explain.",
+  sqlserver: "Replace the @ parameters with values, then explain.",
+  oracle: "Replace the bind variables with values, then explain.",
+};
+
 /** Opens the planner on a new tab holding the statement. Nothing runs. */
 function ExplainLink({ query }: { query: string }) {
   const t = useT();
-  const kind = explainable(query);
-  if (!kind) return null;
+  const engine = engineOf(useActive());
+  const kind = explainable(query, engine.id);
+  if (!kind || !worksWith(engine, "plan")) return null;
   const explain = () => {
     const app = useApp.getState();
-    app.copyToEditor(query);
+    const find = engine.documents && parseFind(query);
+    if (find) {
+      useDocuments.getState().select({ connectionId: app.activeId!, database: find.database, name: find.name, view: false, query: find.query, pending: true });
+      app.show({ name: "plan" });
+      return;
+    }
+    app.copyToEditor(runnable(query, engine.id));
     if (kind === "ready") app.show({ name: "plan" });
-    else app.notify("Replace $1, $2… with values, then explain.");
+    else app.notify(placeholders[engine.id] ?? "Replace $1, $2… with values, then explain.");
   };
   return <button className="link" onClick={explain}>{t("Explain")}</button>;
 }

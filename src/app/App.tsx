@@ -5,20 +5,23 @@ import { useTableTitle } from "../features/table/views";
 import { Welcome } from "../features/connections/Welcome";
 import { HomeScreen } from "../features/home/HomeScreen";
 import { SaveDialog } from "../features/saved/SaveDialog";
+import { useDocuments } from "../features/documents/store";
 import { CommandSearch } from "../features/search/CommandSearch";
 import { Rail, StatusBar, TopBar } from "./Chrome";
 import { useIdleDisconnect } from "./idle";
 import { useScheduledBackups } from "../features/backup/schedule";
 import { isMac } from "./platform";
-import { loading, screens } from "./screens";
+import { loading, screens, Unsupported } from "./screens";
+import { engineOf, worksWith } from "./engines";
 import { opensNewTab, opensSearch, opensSettings, savesQuery } from "./shortcuts";
-import { useApp, useT } from "./store";
+import { useActive, useApp, useT } from "./store";
 import { showThemeIcon } from "../theme/appIcon";
 import { TitleBar } from "./TitleBar";
 
 export function App() {
   const t = useT();
-  const { loaded, load, theme, screen, connections, toast, language } = useApp();
+  const engine = engineOf(useActive());
+  const { loaded, load, theme, screen, connections, toast, language, keyConsole } = useApp();
 
   useEffect(() => void load(), [load]);
   useIdleDisconnect();
@@ -86,8 +89,12 @@ export function App() {
       if (!savesQuery(e)) return;
       // The webview would otherwise offer to save the page.
       e.preventDefault();
-      const { connections, screen, deleting, askSave } = useApp.getState();
-      if (connections.length > 0 && screen.name === "workspace" && !deleting) askSave(true);
+      const { connections, activeId, screen, deleting, askSave, keyConsole } = useApp.getState();
+      const { documents, keyValue } = engineOf(connections.find((c) => c.id === activeId));
+      // Only the SQL editor, the Redis console and the documents screen have something to save.
+      if (connections.length === 0 || screen.name !== "workspace" || deleting || (keyValue && !keyConsole)) return;
+      if (!documents) askSave(true);
+      else if (useDocuments.getState().selected?.connectionId === activeId) useDocuments.getState().setSaving(true);
     };
     window.addEventListener("keydown", save);
     return () => window.removeEventListener("keydown", save);
@@ -102,7 +109,8 @@ export function App() {
   const home = !welcome && screen.name === "home";
   // A table is opened from the tree and lives in the SQL workspace.
   const entry = screen.name === "form" || screen.name === "home" ? undefined : screens[screen.name === "table" ? "workspace" : screen.name];
-  const heading = screen.name === "form" ? (screen.id ? "Edit connection" : "New connection") : screen.name === "table" ? tableTitle : entry?.title;
+  const workspaceTitle = engine.documents ? "MongoDB documents" : engine.keyValue ? (keyConsole ? "Redis console" : "Redis keys") : null;
+  const heading = screen.name === "form" ? (screen.id ? "Edit connection" : "New connection") : screen.name === "table" ? tableTitle : screen.name === "workspace" && workspaceTitle ? workspaceTitle : entry?.title;
   const title = welcome || !heading ? "Teiú Studio" : `${t(heading)} — Teiú Studio`;
 
   return (
@@ -121,9 +129,12 @@ export function App() {
               <ConnectionForm key={screen.id ?? "new"} id={screen.id} />
             ) : (
               entry && (
-                <Suspense fallback={loading}>
-                  <entry.component />
-                </Suspense>
+                // The table screen keeps the object tree, so the workspace checks it itself.
+                screen.name !== "table" && !worksWith(engine, screen.name) ? <Unsupported /> : (
+                  <Suspense fallback={loading}>
+                    <entry.component />
+                  </Suspense>
+                )
               )
             )}
           </div>
