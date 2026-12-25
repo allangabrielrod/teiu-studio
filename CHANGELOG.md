@@ -8,6 +8,8 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- Columns of query results and of the table editor can be resized: drag the edge of a header,
+  double-click it to fit the content, or focus the header and use Left, Right and Enter (#185).
 - Cells of query results and of the table editor can be selected with the mouse or the
   keyboard and copied as tab-separated text, with column names, as CSV or as JSON (#178).
 - PostgreSQL: tables, views, materialized views, functions, sequences and types open in tabs,

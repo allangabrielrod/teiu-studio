@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { engineOf } from "../../app/engines";
 import { useActive, useApp, useT } from "../../app/store";
 import type { Cell, Column } from "../../ipc";
 import { walker } from "../../theme";
 import { useCellSelection } from "../results/useCellSelection";
+import { useColumnResize } from "../results/useColumnResize";
+import { contentWidth } from "../results/contentWidth";
 import { CellView } from "./CellView";
 import { JSON_TYPE } from "./diff";
 import { JsonPanel } from "./JsonPanel";
@@ -57,6 +59,15 @@ export function DataView({ table, tabs }: ViewProps) {
     isClipped: (r, c) => r < rows.length && rows[r].clipped.has(names[c]),
     rows: shownRows,
   });
+
+  const grid = useRef<HTMLTableElement>(null);
+  const resize = useColumnResize({
+    id: JSON.stringify(["table", names]),
+    current: () => [...grid.current!.tHead!.rows[0].cells].map((cell) => Math.round(cell.getBoundingClientRect().width)),
+    // Every row is in the document.
+    fit: (column) => Math.max(...[...grid.current!.rows].map((row) => contentWidth(row.cells[column]))),
+  });
+  const { widths } = resize;
 
   const cassandra = engineOf(active).id === "cassandra";
   const canWrite = (column: Column) => editable && !column.generated;
@@ -147,14 +158,21 @@ export function DataView({ table, tabs }: ViewProps) {
         </div>
       ) : (
         <div className="data grid" aria-busy={loading} {...selection.containerProps}>
-          <table>
+          <table ref={grid} className={widths && "resized"} style={widths && { width: widths.reduce((a, b) => a + b, 0) }}>
+            {widths && <colgroup>{widths.map((width, i) => <col key={i} style={{ width }} />)}</colgroup>}
             <thead>
               <tr>
-                <th>{t("change")}</th>
-                {data.columns.map((column, c) => <th key={column.name} title={column.dataType} {...selection.headerProps(c)}>
+                <th {...resize.header(0)}>
+                  {t("change")}
+                  {resize.edges(0)}
+                </th>
+                {data.columns.map((column, c) => (
+                  <th key={column.name} {...resize.header(c + 1, { title: column.dataType, ...selection.headerProps(c) })}>
                     {column.name}
                     {JSON_TYPE.test(column.dataType) && <> <span className="chip">{column.dataType}</span></>}
-                  </th>)}
+                    {resize.edges(c + 1)}
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody>
