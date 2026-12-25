@@ -75,7 +75,7 @@ export function Permissions({ overview, assistant, connection, actions }: Props)
           <button className="btn pri sp" onClick={() => void save((g) => ({ ...g, allowed: true }))}>{t("Turn on")}</button>
         </div>
       )}
-      {guard !== "session" && (
+      {(guard === "app" || guard === "depends") && (
         <div className="advice" role="note">
           {guard === "app"
             ? t("{0} has no read-only session: only the app's checks keep a read from writing. Use a database user that cannot write.", engine.name)
