@@ -26,6 +26,7 @@ pub mod ssh;
 mod store;
 mod system_integration;
 mod tsql;
+pub mod uninstall;
 
 use tauri::{DragDropEvent, Manager, WindowEvent};
 

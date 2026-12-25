@@ -1,0 +1,16 @@
+{
+  "bundle": {
+    "windows": {
+      "nsis": {
+        "installMode": "both",
+        "template": "windows/installer.nsi",
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico",
+        "sidebarImage": "windows/sidebar.bmp",
+        "headerImage": "windows/header.bmp",
+        "languages": ["English", "PortugueseBR", "SpanishInternational", "SimpChinese"],
+        "displayLanguageSelector": true
+      }
+    }
+  }
+}
