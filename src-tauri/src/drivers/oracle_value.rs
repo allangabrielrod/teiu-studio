@@ -7,7 +7,7 @@ use oracledb::{
     VectorData,
 };
 
-fn type_of(column: &Metadata) -> &str {
+pub(super) fn type_of(column: &Metadata) -> &str {
     column.db_type().name().trim_start_matches("DB_TYPE_")
 }
 

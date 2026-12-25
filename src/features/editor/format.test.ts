@@ -145,7 +145,7 @@ describe("formatSql for MySQL", () => {
 describe("formatSql for an engine without a dialect", () => {
   it("refuses the script", () => {
     // Act
-    const result = formatSql("select 1", { engine: "oracle" });
+    const result = formatSql("select 1", { engine: "cassandra" });
 
     // Assert
     expect(result).toBeNull();

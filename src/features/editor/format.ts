@@ -10,6 +10,7 @@ import type { Engine } from "../../ipc";
 import { usePreferences } from "../settings/preferences";
 import { match, type Dialect, type Token } from "./dialect";
 import { mysqlDialect } from "./mysqlDialect";
+import { oracleDialect } from "./oracleDialect";
 import { tsqlDialect } from "./tsqlDialect";
 
 export interface FormatOptions {
@@ -101,7 +102,7 @@ const postgresDialect: Dialect = {
 };
 
 /** An engine without a dialect here is not formatted. */
-const dialects: Partial<Record<Engine, Dialect>> = { postgres: postgresDialect, mysql: mysqlDialect, sqlserver: tsqlDialect };
+const dialects: Partial<Record<Engine, Dialect>> = { postgres: postgresDialect, mysql: mysqlDialect, sqlserver: tsqlDialect, oracle: oracleDialect };
 
 function comparable({ kind, text }: Token): string {
   // Unquoted names and keywords are case-insensitive, but only ASCII folds safely.

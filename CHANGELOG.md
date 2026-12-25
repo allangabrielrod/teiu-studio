@@ -8,6 +8,8 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- Oracle tables: the structure with **Add column**, the table editor, which reviews the SQL
+  before applying it in one transaction, the ER diagram, SQL inserts in export and **Format**.
 - MongoDB connections, by fields or a connection string, with TLS and SSH tunnel, an object
   browser, and a documents screen with a JSON filter, tree, JSON and table views, and adding,
   editing and deleting one document. Read-only and production connections cannot write.
@@ -24,8 +26,7 @@ All notable changes are listed here. The format follows
   types, and a PL/SQL editor with completion, `/`-terminated blocks, errors with their line,
   cancel and query timeout; history, saved queries and CSV and JSON export. Changes wait for
   `COMMIT`. Read-only and production connections only run queries, and destructive statements
-  are confirmed. The table screens, diagram, import, SQL inserts, formatter, planner, profiler
-  and backup do not work with Oracle yet.
+  are confirmed. Import, planner, profiler and backup do not work with Oracle yet.
 - Cassandra connections with contact points, local datacenter, keyspace, TLS and SSH tunnel,
   a tree of keyspaces, tables, materialized views, user types, functions and roles, and a CQL
   editor with completion that shows the partition and clustering keys of the table queried.

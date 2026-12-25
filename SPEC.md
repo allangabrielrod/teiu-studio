@@ -324,7 +324,9 @@ Screens `Main`, `Autocomplete`, `Running`, `QueryError`, `NoRows`, `Search`.
   `sql_mode` (a backslash escapes inside quotes). On MySQL only words reserved before version
   8.0 change case, plus `end` closing a `CASE` and `offset` after a `LIMIT`, since other words
   may be case-sensitive table names. A script with `DELIMITER` or a name that starts with a
-  digit stays unchanged. On SQL Server only the reserved keywords change case, each batch is
+  digit stays unchanged. On Oracle only reserved words change case, lines with only `/` stay as
+  written, and a script with PL/SQL, a SQL*Plus command, a `&` variable or anything the layout
+  would split, such as `1.5d`, stays unchanged. On SQL Server only the reserved keywords change case, each batch is
   formatted on its own and the `GO` lines stay as written. A script with a `sqlcmd` command or
   variable, a money literal, a line that starts
   with `go` without being a separator or a blank that is not ASCII stays unchanged.
@@ -416,9 +418,10 @@ same batch may still run. Cancel and the query timeout stop the running batch.
 ## Oracle
 
 **Partial.** Connections by service name, SID or TNS name, with a role and an SSH tunnel, the
-object browser, the editor, history, saved queries, CSV and JSON export and safety are done.
-The table editor and structure, the ER diagram, import, SQL inserts, the formatter, the
-planner, the profiler and backup are planned, and disabled. It needs no Oracle client
+object browser, the editor, history, saved queries, export (CSV, JSON and SQL inserts),
+[table editor and structure](#table-editor-and-structure-table-structure), the
+[ER diagram](#er-diagram-diagram), the formatter and safety are done. Import, the planner, the
+profiler and backup are planned, and disabled. It needs no Oracle client
 libraries. The driver, Oracle's own `oracledb`, is a beta. Tested against Oracle Database 23ai
 Free; the driver supports 12 and later, which has not been tried.
 
@@ -739,6 +742,24 @@ current database. When the server does not have it, the screen says so and how t
       text shows is not noticed.
     - If the columns of the table changed since the load, nothing is applied until it is
       loaded again.
+  - With Oracle, in addition:
+    - The filter is checked before anything is sent: one condition, without `;`, a parenthesis
+      without its pair, a call of anything but a built-in function, or a name that leads to a
+      user's function, as in [Safety](#safety). It runs on a read-only session, for at most 30
+      seconds a wait.
+    - Virtual, `GENERATED ALWAYS` identity, `LONG`, `XMLTYPE`, `VECTOR`, `ROWID`, `BFILE` and
+      object columns are not written. A row holding a `LONG`, object or `BFILE` value cannot be
+      deleted here, since it cannot be compared. Invisible columns are not shown.
+    - Oracle keeps empty text as `NULL`. Dates are shown and typed as `YYYY-MM-DD HH:MM:SS`,
+      time zones are required where the type has one (`WITH LOCAL TIME ZONE` is shown at
+      `+00:00`), numbers use a point, binary values are hexadecimal and at most 2,000 bytes
+      can be written, as at most 64,000 bytes of text.
+    - Text a database character set cannot hold is refused.
+    - A row or table locked by another transaction, such as one left open in the editor, is
+      waited for 10 seconds, then nothing is applied.
+    - The review has no `BEGIN`, which in Oracle opens a PL/SQL block.
+    - If the columns of the table changed since the load, nothing is applied until it is
+      loaded again.
   - With SQL Server, in addition:
     - SQL Server has no read-only transaction, so the filter is checked before anything is
       sent. It must be one condition: no `;`, no parenthesis without its pair, no second
@@ -765,6 +786,10 @@ current database. When the server does not have it, the screen says so and how t
     in hexadecimal, and a default also fills the rows already there (`WITH VALUES`). A
     default that does not fit the type is refused. The statement gives up after 10 seconds if
     the table is locked.
+  - With Oracle the type must be a built-in type, and a name typed in lower case is created in
+    upper case, as Oracle reads it unquoted. A default that does not fit the type is refused,
+    and fills the rows already there. The statement waits 10 seconds for a locked table, and
+    Oracle commits it at once.
 
 ### ER diagram (`Diagram`)
 
@@ -778,7 +803,7 @@ MySQL has no schemas below a database, so the diagram from the rail is of the cu
 picked in the top bar, with no schema selector. A connection without a database asks for one.
 The **Diagram** view of a table comes with the MySQL table screen, which is not available yet.
 
-On SQL Server the schema selector starts at `dbo`.
+On SQL Server the schema selector starts at `dbo`, and on Oracle at the user's own schema.
 
 - Tables can be dragged; **Auto arrange** puts them back, referenced tables to the left.
   Positions are not remembered after leaving the screen.
@@ -856,6 +881,15 @@ On SQL Server the schema selector starts at `dbo`.
   - A SQL Server table with an identity column turns `IDENTITY_INSERT` on and off again.
     Computed, `rowversion` and period columns are left out, so such a table, like one with an
     identity column, needs column names. A table with a `sql_variant` column is refused.
+  - Oracle's SQL inserts replay the same whatever the session's NLS settings and time zone:
+    dates and timestamps go through `TO_DATE` and `TO_TIMESTAMP` with their format, control
+    characters and `&` are written as `CHR` or `UNISTR`, long text as joined `TO_CLOB` parts,
+    and large object, binary or `LONG` values too long for a literal through a PL/SQL block
+    ended by `/` (at most 1 MB, and 32,000 bytes for `LONG` and `LONG RAW`). Virtual columns are left out and invisible ones included,
+    so such a table needs column names. A table with a `GENERATED ALWAYS` identity, object or
+    `BFILE` column is refused. Nothing is committed by the file.
+  - An Oracle query result is written by the type of each column. Results with a time zone,
+    interval, JSON, XML, vector or object values are refused: choose the table instead.
 
 File drop uses Tauri's drag-and-drop event, not HTML5 drop.
 

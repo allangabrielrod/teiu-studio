@@ -311,6 +311,7 @@ async fn replayed_results_are_the_same_without_backslash_escapes() {
         columns: vec!["a`b".into(), "b".into(), "i".into()],
         rows: rows(&events),
         binary,
+        types: Vec::new(),
     };
 
     // Act
@@ -338,6 +339,7 @@ async fn refuses_a_binary_value_that_was_cut() {
         columns: vec!["b".into()],
         rows: rows(&events),
         binary: vec![0],
+        types: Vec::new(),
     };
 
     // Act

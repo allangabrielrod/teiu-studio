@@ -9,6 +9,9 @@
 
 use crate::guard::{Risk, RiskKind};
 
+mod filter;
+pub use filter::is_condition;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     /// A keyword or an unquoted name.

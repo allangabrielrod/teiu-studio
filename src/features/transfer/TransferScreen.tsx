@@ -33,7 +33,7 @@ function ExportPanel() {
   const phase = useExport((s) => s.phase);
   const [picked, setPicked] = useState<string | null>(null);
   const [chosen, setFormat] = useState<ExportFormat>("csv");
-  const sqlInserts = ["postgres", "mysql", "sqlserver"].includes(engineOf(active).id);
+  const sqlInserts = ["postgres", "mysql", "sqlserver", "oracle"].includes(engineOf(active).id);
   const format = chosen === "sql" && !sqlInserts ? "csv" : chosen;
   const [columnNames, setColumnNames] = useState(true);
   const [guardFormulas, setGuardFormulas] = useState(true);
@@ -47,7 +47,7 @@ function ExportPanel() {
   const value = options.find((o) => o.value === picked)?.value ?? options[0]?.value;
 
   const source = (): ExportSource => {
-    if (value === "results") return { kind: "results", name: label, columns: result!.columns, rows: result!.rows, binary: result!.binary };
+    if (value === "results") return { kind: "results", name: label, columns: result!.columns, rows: result!.rows, binary: result!.binary, types: result!.types };
     const [schema, table] = JSON.parse(value!) as [string, string];
     return { kind: "table", schema, table };
   };

@@ -99,6 +99,7 @@ export type Cell = string | null;
 
 export type QueryEvent =
   | { type: "columns"; names: string[] }
+  | { type: "columnTypes"; types: string[] }
   | { type: "binaryColumns"; columns: number[] }
   | { type: "rows"; rows: Cell[][] }
   | { type: "statementEnd"; affected: number; truncated: boolean; clipped: boolean };
@@ -113,7 +114,7 @@ export interface ExportOptions {
 }
 
 export type ExportSource =
-  | { kind: "results"; name: string; columns: string[]; rows: Cell[][]; binary: number[] }
+  | { kind: "results"; name: string; columns: string[]; rows: Cell[][]; binary: number[]; types: string[] }
   | { kind: "table"; schema: string; table: string };
 
 export interface Exported {

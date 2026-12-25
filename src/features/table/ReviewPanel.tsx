@@ -28,8 +28,10 @@ export function ReviewPanel({ table }: { table: OpenTable }) {
   if (!review || !active) return null;
 
   const blocked = active.readOnly || (active.environment === "production" && !writable);
-  const begin = engineOf(active).id === "sqlserver" ? "BEGIN TRANSACTION;" : "BEGIN;";
-  const lines = [begin, ...review.statements, "COMMIT;"];
+  const engine = engineOf(active).id;
+  // Oracle starts a transaction on its own, and its `BEGIN` opens a PL/SQL block.
+  const begin = engine === "oracle" ? [] : [engine === "sqlserver" ? "BEGIN TRANSACTION;" : "BEGIN;"];
+  const lines = [...begin, ...review.statements, "COMMIT;"];
   // A value may span lines, so the numbers follow the text and not the statements.
   const count = lines.join("\n").split("\n").length;
 

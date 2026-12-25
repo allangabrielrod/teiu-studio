@@ -67,6 +67,19 @@ describe("applyEvent with binary columns", () => {
   });
 });
 
+describe("applyEvent with column types", () => {
+  it("remembers the type of each column of the result", () => {
+    // Arrange
+    const start = applyEvent(startRun(1, "c", "select 1", 0), { type: "columns", names: ["a"] });
+
+    // Act
+    const run = applyEvent(start, { type: "columnTypes", types: ["DATE"] });
+
+    // Assert
+    expect(run.types).toEqual(["DATE"]);
+  });
+});
+
 describe("applyEvent with a cut value", () => {
   it("remembers that the result holds a cut value", () => {
     // Arrange
