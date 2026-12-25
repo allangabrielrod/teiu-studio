@@ -24,6 +24,8 @@ All notable changes are listed here. The format follows
 
 ### Changed
 
+- The first run screen has a **Choose a theme** button that opens Settings, as in the design,
+  in place of the theme list (#187).
 - **Review changes** shows a diff by row, unified or side by side, with long lines wrapped and
   each row collapsible. The statements that **Apply** runs are in a **SQL** tab, and the review
   covers the table while it is open (#109).
