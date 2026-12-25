@@ -16,6 +16,13 @@ All notable changes are listed here. The format follows
   expires and deletes strings, hashes, lists, sets and sorted sets. Read-only and production
   connections cannot write, and deleting is confirmed. Sentinel and Cluster are not supported
   yet.
+- Oracle connections by service name, SID or TNS name, with role, TLS and SSH tunnel, without
+  Oracle client libraries; an object browser with packages, materialized views, synonyms and
+  types, and a PL/SQL editor with completion, `/`-terminated blocks, errors with their line,
+  cancel and query timeout; history, saved queries and CSV and JSON export. Changes wait for
+  `COMMIT`. Read-only and production connections only run queries, and destructive statements
+  are confirmed. The table screens, diagram, import, SQL inserts, formatter, planner, profiler
+  and backup do not work with Oracle yet.
 - Cassandra connections with contact points, local datacenter, keyspace, TLS and SSH tunnel,
   a tree of keyspaces, tables, materialized views, user types, functions and roles, and a CQL
   editor with completion that shows the partition and clustering keys of the table queried.

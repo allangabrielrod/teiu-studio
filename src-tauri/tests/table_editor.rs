@@ -20,6 +20,7 @@ fn profile() -> Profile {
         environment: Environment::Development,
         read_only: false,
         ssh: None,
+        oracle: None,
     }
 }
 
@@ -372,6 +373,7 @@ async fn never_writes_on_a_read_only_connection() {
     let read_only = connect(Profile {
         read_only: true,
         ssh: None,
+        oracle: None,
         ..profile()
     })
     .await;

@@ -11,6 +11,9 @@ pub mod mysql_import;
 mod mysql_plan;
 mod mysql_profile;
 mod mysql_structure;
+pub mod oracle;
+mod oracle_relay;
+mod oracle_value;
 pub mod postgres;
 mod postgres_diagram;
 mod postgres_edit;
@@ -88,6 +91,9 @@ pub async fn connect(
         Engine::Redis => Ok(Arc::new(
             redis_store::RedisSession::connect_with(profile, password, ssh).await?,
         )),
+        Engine::Oracle => Ok(Arc::new(
+            oracle::OracleSession::connect_with(profile, password, ssh).await?,
+        )),
         engine => Err(DbError::other("{0} is not supported yet").arg(engine.name())),
     }
 }
@@ -137,6 +143,38 @@ pub struct Ssh {
     pub key_file: String,
 }
 
+/// How an Oracle connection names what it connects to.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ConnectBy {
+    #[default]
+    Service,
+    Sid,
+    /// A name from `tnsnames.ora`, or a whole connect descriptor.
+    Tns,
+}
+
+/// The privilege an Oracle connection signs in with.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum OracleRole {
+    #[default]
+    Default,
+    Sysdba,
+    Sysoper,
+}
+
+/// What only Oracle connections have. The profile's `database` holds the
+/// service name, the SID or the TNS name.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct OracleOptions {
+    pub connect_by: ConnectBy,
+    pub role: OracleRole,
+    /// The folder of a wallet (`ewallet.pem`) and of `tnsnames.ora`.
+    pub wallet: String,
+}
+
 /// A saved connection. The password is never part of it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -155,6 +193,9 @@ pub struct Profile {
     pub read_only: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ssh: Option<Ssh>,
+    /// `None` for other engines, and then Oracle's defaults apply.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oracle: Option<OracleOptions>,
 }
 
 impl Profile {
@@ -641,10 +682,10 @@ mod tests {
     #[tokio::test]
     async fn refuses_to_connect_an_engine_without_a_driver() {
         // Act
-        let result = connect(profile("oracle"), String::new(), &SshAccess::default()).await;
+        let result = connect(profile("mongodb"), String::new(), &SshAccess::default()).await;
 
         // Assert
         let error = result.err().unwrap();
-        assert_eq!(error.values.args, ["Oracle"]);
+        assert_eq!(error.values.args, ["MongoDB"]);
     }
 }

@@ -91,7 +91,11 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [ ] SQL Server: backup and restore (#27)
 - [x] SQL Server: query planner and profiler (#27)
 - [ ] SQL Server: Windows and Microsoft Entra ID authentication (#27)
-- [ ] Oracle (check the state of the Rust drivers first)
+- [x] Oracle: connection, object browser, editor, history, CSV and JSON export, safety (#28)
+- [ ] Oracle: table editor, table structure and ER diagram (#28)
+- [ ] Oracle: import, SQL inserts, and backup and restore (#28)
+- [ ] Oracle: formatter, query planner and profiler (#28)
+- [ ] Oracle: wallet password, cancel over TLS, `DBMS_OUTPUT`; test against 19c and a TLS server (#28)
 - [x] Redis: standalone connection, TLS, SSH tunnel, key tree, keys screen and safety (#30)
 - [ ] Redis: Sentinel and Cluster modes (#30)
 - [ ] MongoDB

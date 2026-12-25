@@ -63,3 +63,17 @@ it("asks Cassandra for contact points, a datacenter and a keyspace", async () =>
   const labels = [...document.querySelectorAll("label.field")].map((l) => l.textContent);
   expect(labels).toEqual(expect.arrayContaining(["Contact points", "Local datacenter", "Keyspace"]));
 });
+
+it("asks for no host or port when an Oracle connection is made by TNS name", async () => {
+  // Arrange
+  const root = mount(document.body);
+  await act(async () => root.render(<ConnectionForm id={null} />));
+  await press("Oracle");
+
+  // Act
+  await press("TNS");
+
+  // Assert
+  const labels = [...document.querySelectorAll("label.field")].map((l) => l.textContent);
+  expect(labels).toEqual(["Connection name", "TNS name or descriptor", "Wallet folder", "User", "Password"]);
+});

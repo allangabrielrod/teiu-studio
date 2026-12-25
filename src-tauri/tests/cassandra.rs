@@ -32,6 +32,7 @@ fn profile() -> Profile {
         database: "events".into(),
         user: "teiu".into(),
         ssl: SslMode::Off,
+        oracle: None,
         environment: Environment::Development,
         read_only: false,
         ssh: None,

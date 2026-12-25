@@ -105,6 +105,6 @@ describe("Settings", () => {
     const html = render("about");
 
     // Assert
-    expect(html).not.toMatch(/Oracle|MongoDB/);
+    expect(html).not.toMatch(/MongoDB/);
   });
 });

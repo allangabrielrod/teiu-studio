@@ -10,6 +10,7 @@ mod history;
 pub mod import;
 mod json_file;
 mod mysql_script;
+mod oraclesql;
 mod redact;
 mod saved;
 pub mod ssh;

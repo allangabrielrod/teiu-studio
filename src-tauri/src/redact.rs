@@ -8,6 +8,7 @@ use sqlparser::tokenizer::{Token, Tokenizer, Whitespace};
 
 use crate::cql;
 use crate::drivers::Engine;
+use crate::oraclesql;
 
 /// Left unquoted on purpose: a masked statement is a syntax error if run again,
 /// so it can never set a password to the placeholder.
@@ -70,6 +71,10 @@ pub fn redact_for(engine: Engine, sql: &str) -> String {
     }
     if engine == Engine::Cassandra {
         return cql::masked(sql, MASK, |text| mentions_secret(engine, text));
+    }
+    // Oracle takes a password as a name, after `IDENTIFIED BY`.
+    if engine == Engine::Oracle {
+        return oraclesql::redact(sql, MASK);
     }
     let dialect: &dyn Dialect = match engine {
         Engine::Mysql => &MySqlDialect {},
@@ -267,5 +272,14 @@ mod tests {
 
         // Assert
         assert!(!stored.contains("hunter2"), "{stored}");
+    }
+
+    #[test]
+    fn masks_the_password_oracle_takes_as_a_name() {
+        // Act
+        let stored = redact_for(Engine::Oracle, "CREATE USER ana IDENTIFIED BY hunter2");
+
+        // Assert
+        assert_eq!(stored, "CREATE USER ana IDENTIFIED BY <redacted>");
     }
 }
