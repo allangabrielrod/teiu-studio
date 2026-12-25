@@ -14,7 +14,7 @@ A desktop tool to connect, query and manage databases, built with Tauri 2, Rust 
 
 Teiú Studio supports **PostgreSQL** and, in part, **MySQL**, **SQL Server**, **Oracle**, **MongoDB**, **Redis** and **Cassandra** (see the specification on [MySQL](SPEC.md#mysql), [SQL Server](SPEC.md#sql-server), [Oracle](SPEC.md#oracle), [MongoDB](SPEC.md#mongodb), [Redis](SPEC.md#keys-redis) and [Cassandra](SPEC.md#cassandra)). Connections stay on your computer and passwords go to the system password store. No account is needed.
 
-> **This is an early version, tested by hand and automated tests on macOS only.** Read-only mode is enforced with read-only transactions, but it is not a permission system: for a real guarantee, connect with a database user that cannot write.
+> **This is an early version, tested by hand and automated tests on macOS only.** Read-only mode uses the database's read-only session or transaction where there is one, and elsewhere the app only sends statements that read. It is not a permission system: for a real guarantee, connect with a database user that cannot write.
 
 [Features](#features) · [Install](#install) · [Requirements](#requirements) · [Install the tools](#install-the-tools) · [Run](#run) · [First use](#first-use) · [Development](#development)
 
