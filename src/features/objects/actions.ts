@@ -1,6 +1,7 @@
 /** What the tree, its menu and the object tabs do with an object. */
 import { useApp } from "../../app/store";
 import { api } from "../../ipc";
+import { useBackup } from "../backup/backup";
 import { useObjects, objectId, nodeOf, type DbObject, type ObjectView } from "./store";
 
 const quote = (name: string) => `"${name.replace(/"/g, '""')}"`;
@@ -27,6 +28,13 @@ export async function openObject(object: DbObject, view?: ObjectView) {
 export async function newQueryFor(object: DbObject) {
   if (!(await useApp.getState().openOn(object.connectionId, object.database))) return;
   useApp.getState().copyToEditor(queryFor(object));
+}
+
+/** Shows the SQL dump of the backup screen with only that table selected. */
+export async function exportDumpOf({ connectionId, database, schema, name }: DbObject) {
+  if (!(await useApp.getState().openOn(connectionId, database))) return;
+  useBackup.getState().dumpTable({ connectionId, database, schema, name });
+  useApp.getState().show({ name: "backup" });
 }
 
 export async function copyName({ name }: DbObject) {

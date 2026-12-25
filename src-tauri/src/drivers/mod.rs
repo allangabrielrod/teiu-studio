@@ -442,6 +442,25 @@ pub struct ColumnType {
     pub data_type: String,
 }
 
+/// A table of an SQL dump.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DumpTable {
+    pub schema: String,
+    pub name: String,
+    /// The planner's estimate, if the table was ever analyzed.
+    pub rows: Option<i64>,
+}
+
+/// A snapshot the server keeps for as long as this value lives.
+pub struct Snapshot {
+    pub name: String,
+    pub held: Box<dyn std::any::Any + Send + Sync>,
+}
+
+fn no_dumps(engine: Engine) -> DbError {
+    DbError::other("This is not available for {0} yet").arg(engine.name())
+}
+
 /// A table of the database the session is on.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TableRef {
@@ -656,6 +675,14 @@ pub trait Session: Send + Sync {
         None
     }
     async fn children(&self, node: &NodeRef) -> Result<Vec<Node>>;
+    /// The tables an SQL dump of `database` can hold.
+    async fn dump_tables(&self, _database: &str) -> Result<Vec<DumpTable>> {
+        Err(no_dumps(self.engine()))
+    }
+    /// A view of `database` at one moment, for the passes of an SQL dump.
+    async fn export_snapshot(&self, _database: &str) -> Result<Snapshot> {
+        Err(no_dumps(self.engine()))
+    }
     /// The statements that would create an object of the tree again.
     async fn object_definition(&self, _object: &NodeRef) -> Result<String> {
         Err(no_objects(self.engine()))

@@ -361,3 +361,20 @@ dialog.approval::backdrop { background: transparent; }
 .file-drop { display: flex; flex-direction: column; align-items: center; gap: 12px; width: 560px; box-sizing: border-box; padding: 48px 32px; border: 2px dashed var(--accent); border-radius: 14px; background: var(--surface); color: var(--text); text-align: center; }
 .file-drop b { font-size: 20px; }
 .file-names { max-width: 560px; padding: 8px 12px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--selected); color: var(--on-selected); overflow-wrap: anywhere; }
+
+/* Backup and restore: the SQL dump tab. */
+.dump-tabs { display: flex; gap: 6px; flex: none; }
+.dump-tabs .tab { height: 32px; margin: 0; }
+.dump { display: flex; gap: var(--panel-gap); flex: 1 0 460px; min-height: 0; }
+.dump-main { display: flex; flex-direction: column; gap: var(--panel-gap); flex: 1; min-width: 0; }
+.dump-tables { flex: none; max-height: 45%; }
+.dump-preview { flex: 1; }
+.dump-preview .code { flex: 1; min-height: 0; overflow: auto; padding: 10px 14px; }
+.dump-options { width: 360px; flex: none; }
+.dump-options .panel-body { flex: 1; overflow: auto; }
+.dump-name { margin-top: auto; }
+.dump-empty { color: var(--danger); }
+/* The download of the backup tools. */
+.tool-download { flex: none; }
+.tool-download progress { width: 100%; accent-color: var(--accent); }
+.tool-download .row { display: flex; gap: var(--space-8); align-items: center; }

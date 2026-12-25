@@ -28,7 +28,7 @@ Teiú Studio supports **PostgreSQL** and, in part, **MySQL**, **SQL Server**, **
 - Saved queries, query history and command search
 - Query plans, a profiler, and an ER diagram of each schema
 - Table editor and table structure; import of CSV, JSON and SQL files
-- Backup and restore, also scheduled, with `pg_dump` and `pg_restore`
+- Backup and restore, also scheduled, with `pg_dump` and `pg_restore`, and a PostgreSQL SQL dump
 - Confirmation before destructive statements, and production read-only until you enable writing
 - AI access over MCP: each assistant gets only the databases and tools you allow, with approval on request and an activity log ([details](SPEC.md#ai-access-mcp))
 - Fifteen themes, in English, Português, Español or 简体中文
@@ -51,7 +51,7 @@ The installers are not signed with a developer certificate, so the first opening
 - **Windows:** in the SmartScreen warning, choose *More info → Run anyway*.
 - **Linux:** make the AppImage executable with `chmod +x`.
 
-`SHA256SUMS`, in the same release, lets you check a download. Backup and restore also need the PostgreSQL client tools (`pg_dump` and `pg_restore`).
+`SHA256SUMS`, in the same release, lets you check a download. Backup and restore of PostgreSQL and MySQL use their client tools (`pg_dump` and `pg_restore`, `mysqldump` and `mysql`); if they are missing, the app offers to download them.
 
 ## Requirements
 

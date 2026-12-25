@@ -57,6 +57,10 @@ sha2 = "0.10"
 hmac = "0.12"
 # The app's folder, found without starting Tauri.
 dirs = "6"
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
+tar = { version = "0.4", default-features = false }
+zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
+lzma-rust2 = { version = "0.27", default-features = false, features = ["std", "xz"] }
 
 
 # macOS keeps a single instance itself.

@@ -8,7 +8,7 @@ import { Art } from "../../theme/Art";
 import { Code } from "../code/Code";
 import { Grid } from "../results/Grid";
 import { usePreferences } from "../settings/preferences";
-import { newQueryFor, openObject } from "./actions";
+import { newQueryFor, openObject, exportDumpOf } from "./actions";
 import { kindOf, nodeOf, useObjects, type ObjectTab, type ObjectView as View } from "./store";
 
 const labels: Record<View, string> = { data: "Data", columns: "Columns", indexes: "Indexes", definition: "Definition" };
@@ -35,7 +35,11 @@ export function ObjectView({ object }: { object: ObjectTab }) {
         {kind === "table" && (
           <button className="btn" onClick={() => void openTable({ ...object })}>{t("Edit data")}</button>
         )}
-        <button className="btn" disabled title={t("Not available yet")}>{t("Export SQL")}</button>
+        {kind === "table" ? (
+          <button className="btn" onClick={() => void exportDumpOf(object)}>{t("Export SQL")}</button>
+        ) : (
+          <button className="btn" disabled title={t("Only tables can be exported")}>{t("Export SQL")}</button>
+        )}
       </div>
       <div className="bar" role="tablist" style={{ minHeight: 40, paddingTop: 4, paddingBottom: 4 }}>
         {kindOf(kind).views.map((id) => (

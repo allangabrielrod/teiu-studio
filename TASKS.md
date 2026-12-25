@@ -27,6 +27,9 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [ ] The import file dialog, file drop, and cancelling from the native window
 - [ ] Backup and restore in the native window: folder and file dialogs, and finding the client
   tools when the app is opened from the Finder
+- [ ] SQL dump in the native window: the save dialog, the preview and cancelling
+- [ ] Downloaded tools actually running: no downloaded binary has been run yet, on any platform
+- [ ] Download, progress, cancel and remove in the native window, also on Windows and Linux
 - [ ] MySQL backup and restore with client tools installed on the computer (macOS, Windows,
   Linux): the tests use those of the sample database's container
 - [ ] MySQL backup with `Verify identity` against a certificate the system trusts
@@ -74,8 +77,11 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [x] Translate the remaining labels and backend messages (#82)
 - [x] PostgreSQL: object tabs, object menu with Drop and the object filter (#106)
 - [ ] Object tabs and object menu on the other engines
-- [ ] Export SQL from an object tab and its menu, once that screen exists (#105)
+- [x] Export SQL from a table's tab and its menu (#105)
+- [ ] Export SQL of views, functions and the other objects
 - [ ] Try the object tabs in the native window
+- [x] PostgreSQL: SQL dump tab in Backup and restore (#105)
+- [x] Download `pg_dump`/`pg_restore` and `mysqldump`/`mysql` when missing (#136)
 - [x] No file open: close every tab, New query, Open file and recent files (#107)
 - [x] Open `.sql` files from the system and by drag and drop (#92)
 - [x] Highlight read-only SQL and JSON on every screen that shows code (#188)

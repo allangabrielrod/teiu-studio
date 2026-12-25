@@ -196,6 +196,32 @@ SQL Server needs no tool: `backup/mssql.rs` asks `Session::server_backups`, whic
 Paths are the server's, so nothing here reads or removes a file, and the interface may name one
 (`RestoreSource::Server`), which is refused for other engines.
 
+`backup/sql_dump.rs` writes the SQL dump: `pg_dump --format=plain`, once, or once for each
+section on an exported snapshot (`Session::export_snapshot`) when some table has rows but no
+structure. The app writes the header, with `CREATE DATABASE` and `CREATE SCHEMA`.
+
+### Downloaded tools
+
+`backup/download.rs` is the app's one outgoing connection besides the databases and SSH: a
+`GET`, when the user asks, of an archive listed in `backup/download/packages.rs`, over HTTPS
+only, following redirects only between `github.com`, GitHub's download hosts and
+`cdn.mysql.com`. The interface names a package, never an address. The archive is hashed as it
+is saved and nothing is unpacked unless size and SHA-256 match. Only the tools, their libraries
+and licences are unpacked, into a temporary folder renamed into place when complete; entries
+and links that could lead elsewhere are refused.
+
+What running them rests on: the pinned hash, and whoever built the archive when it was pinned.
+MySQL's hashes are of archives whose OpenPGP signature was verified against Oracle's release
+key, `BCA4 3417 C3B4 85DD 128E C6D4 B7B3 B788 A8D3 785C`. PostgreSQL's are the digests GitHub
+publishes for the releases of `theseus-rs/postgresql-binaries`, a third party whose builds are
+not signed by the PostgreSQL project. The files are not hashed again once unpacked: whoever can
+write to the user's folders can replace them, as they can the app's settings.
+
+To change a version, verify the new archive the same way, then update the table.
+
+Tools are searched in the computer's folders and then the downloads; `find` puts every
+installed tool before any downloaded one.
+
 Schedules are kept in `backup_schedules.json`. The interface checks every minute whether one
 is due, since it knows the local time, and asks `run_scheduled_backup`, which opens a session
 of its own with the stored password. Retention happens in `backup/schedule.rs` and removes

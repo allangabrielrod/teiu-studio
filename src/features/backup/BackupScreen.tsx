@@ -5,7 +5,9 @@ import { api, type BackupContents, type DbError, type ScheduleSettings } from ".
 import { usePreferences } from "../settings/preferences";
 import { Waiting } from "../transfer/Waiting";
 import { contentsNames, fileSize, useBackup, when } from "./backup";
+import { DumpPanel } from "./DumpPanel";
 import { RestorePanel } from "./RestorePanel";
+import { DownloadedToolsPanel, DownloadOffer } from "./ToolDownload";
 import { nextRun } from "./schedule";
 import { errorDetail, errorMessage } from "../../app/errors";
 
@@ -16,7 +18,11 @@ export function BackupScreen() {
   const active = useActive();
   const connected = useApp((s) => !!s.activeId && !!s.connected[s.activeId]);
   const version = useApp((s) => (s.activeId ? (s.treeVersion[s.activeId] ?? 0) : 0));
-  const { problem, failure, restored, running, startedAt, picked } = useBackup();
+  const { problem, failure, restored, running, startedAt, picked, tab } = useBackup();
+  const current = useDatabaseName();
+  /** Only PostgreSQL has the SQL dump: MySQL's full backups are SQL already. */
+  const dumps = engineOf(active).id === "postgres";
+  const dump = dumps && tab === "dump";
   const id = active?.id;
   const documents = !!engineOf(active).documents;
   const [databases, setDatabases] = useState<string[]>([]);
@@ -37,20 +43,38 @@ export function BackupScreen() {
   return (
     <main className="main" style={{ overflow: "auto" }}>
       {connected && problem && <Problem error={problem} />}
-      <div className="panels" style={{ flex: "none" }}>
-        <BackUpPanel key={`backup-${id}`} databases={databases} />
-        <SchedulePanel key={`schedule-${id}`} databases={databases} />
-      </div>
-      <BackupList />
-      {picked && picked.connectionId === id && <RestorePanel key={JSON.stringify(picked.source)} picked={picked} databases={databases} />}
+      {connected && id && <DownloadOffer connectionId={id} missing={!!problem} />}
+      {dumps && (
+        <nav className="dump-tabs" aria-label={t("Backup type")}>
+          <button className={`tab ${dump ? "" : "on"}`} aria-current={dump ? undefined : "page"} onClick={() => useBackup.getState().showTab("full")}>
+            {t("Full backups")}
+          </button>
+          <button className={`tab ${dump ? "on" : ""}`} aria-current={dump ? "page" : undefined} onClick={() => useBackup.getState().showTab("dump")}>
+            {t("SQL dump")}
+          </button>
+        </nav>
+      )}
+      {dump ? (
+        <DumpPanel key={`${id} ${current}`} database={current} />
+      ) : (
+        <>
+          <div className="panels" style={{ flex: "none" }}>
+            <BackUpPanel key={`backup-${id}`} databases={databases} />
+            <SchedulePanel key={`schedule-${id}`} databases={databases} />
+          </div>
+          <BackupList />
+          {picked && picked.connectionId === id && <RestorePanel key={JSON.stringify(picked.source)} picked={picked} databases={databases} />}
+        </>
+      )}
       {failure && failure.connectionId === id && <Problem error={failure.error} />}
       {restored && restored === id && (
         <div role="status" className="done-note">
           {t("Restore finished.")}
         </div>
       )}
+      <DownloadedToolsPanel />
       {running && (
-        <Waiting title={t(running === "backup" ? "Backing up…" : "Restoring the backup…")} startedAt={startedAt} onCancel={() => void useBackup.getState().cancel()} />
+        <Waiting title={t(running === "backup" ? "Backing up…" : running === "dump" ? "Exporting SQL dump…" : "Restoring the backup…")} startedAt={startedAt} onCancel={() => void useBackup.getState().cancel()} />
       )}
     </main>
   );

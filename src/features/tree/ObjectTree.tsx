@@ -7,7 +7,7 @@ import { openKeys } from "../keys/request";
 import { nodeKey, useTreeMemory } from "./memory";
 import { errorMessage } from "../../app/errors";
 import { engineOf, worksWith } from "../../app/engines";
-import { askDrop, copyName, newQueryFor, openObject } from "../objects/actions";
+import { askDrop, copyName, newQueryFor, openObject, exportDumpOf } from "../objects/actions";
 import { isObjectKind, objectId, useObjects, type DbObject } from "../objects/store";
 import { matches, type Loaded as Cache } from "./filter";
 
@@ -79,7 +79,11 @@ function ObjectMenu({ object, top, item }: { object: DbObject; top: number; item
       {item("View definition", () => void openObject(object, "definition"))}
       {item("New query", () => void newQueryFor(object))}
       {item("Copy name", () => void copyName(object))}
-      <button role="menuitem" disabled title={t("Not available yet")}>{t("Export SQL dump…")}</button>
+      {object.kind === "table" ? (
+        item("Export SQL dump…", () => void exportDumpOf(object))
+      ) : (
+        <button role="menuitem" disabled title={t("Only tables can be exported")}>{t("Export SQL dump…")}</button>
+      )}
       {item("Drop…", () => void askDrop(object), "bad")}
     </div>
   );

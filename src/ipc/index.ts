@@ -471,6 +471,47 @@ export interface BackupList {
   schedules: BackupSchedule[];
 }
 
+/** A table an SQL dump can hold. */
+export interface DumpTable {
+  schema: string;
+  name: string;
+  /** The planner's estimate; `null` if the table was never analyzed. */
+  rows: number | null;
+}
+
+export interface DumpSelection {
+  schema: string;
+  name: string;
+  structure: boolean;
+  data: boolean;
+}
+
+export interface DumpOptions {
+  /** `columns` is `INSERT` with column names. */
+  format: "insert" | "columns" | "copy";
+  rowsPerInsert: number;
+  drop: boolean;
+  createDatabase: boolean;
+  owners: boolean;
+  gzip: boolean;
+}
+
+/** Client tools the app can download for a server. */
+export interface ToolOffer {
+  id: string;
+  version: string;
+  tools: [string, string];
+  /** Bytes to download. */
+  size: number;
+  origin: string;
+}
+
+export interface DownloadedTools {
+  id: string;
+  /** Bytes on disk. */
+  size: number;
+}
+
 /** A file chosen to be restored. Its path stays on the Rust side. */
 export interface RestoreFile {
   token: string;
@@ -682,6 +723,23 @@ export const api = {
   restoreBackup: (id: string, source: RestoreSource, target: RestoreTarget, encryption: string | null) =>
     invoke<void>("restore_backup", { id, source, target, encryption }),
   cancelBackup: () => invoke<void>("cancel_backup"),
+  backupToolOffer: (id: string) => invoke<ToolOffer | null>("backup_tool_offer", { id }),
+  listDownloadedTools: () => invoke<DownloadedTools[]>("list_downloaded_tools"),
+  /** `onReceived` is told the bytes downloaded so far. */
+  downloadBackupTools: (offer: string, onReceived: (bytes: number) => void) => {
+    const received = new Channel<number>();
+    received.onmessage = onReceived;
+    return invoke<void>("download_backup_tools", { package: offer, received });
+  },
+  cancelDownload: () => invoke<void>("cancel_download"),
+  removeDownloadedTools: (offer: string) => invoke<void>("remove_downloaded_tools", { package: offer }),
+  listDumpTables: (id: string, database: string) => invoke<DumpTable[]>("list_dump_tables", { id, database }),
+  previewSqlDump: (id: string, database: string, tables: DumpSelection[], options: DumpOptions) =>
+    invoke<string>("preview_sql_dump", { id, database, tables, options }),
+  /** Returns a token for the chosen file, or `null` if the dialog was dismissed. */
+  chooseDumpFile: (name: string) => invoke<string | null>("choose_dump_file", { name }),
+  exportSqlDump: (id: string, database: string, tables: DumpSelection[], options: DumpOptions, file: string) =>
+    invoke<void>("export_sql_dump", { id, database, tables, options, file }),
   /** `null` turns the schedule of the connection off. */
   setBackupSchedule: (id: string, schedule: ScheduleSettings | null) => invoke<void>("set_backup_schedule", { id, schedule }),
   runScheduledBackup: (id: string) => invoke<Backup>("run_scheduled_backup", { id }),
