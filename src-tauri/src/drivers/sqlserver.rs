@@ -429,6 +429,16 @@ fn unavailable() -> DbError {
     DbError::other("This is not available for {0} yet").arg(Engine::SqlServer.name())
 }
 
+/// Why the jobs cannot be listed, from the server's engine edition and whether
+/// the user may read them in `msdb`.
+fn no_jobs(edition: Option<&str>, may_read: Option<&str>) -> Option<&'static str> {
+    // Express, Azure SQL Database, Synapse, Azure SQL Edge and Fabric.
+    if matches!(edition, Some("4" | "5" | "6" | "9" | "11" | "12")) {
+        return Some("This server has no SQL Server Agent");
+    }
+    (may_read != Some("1")).then_some("No permission to see the jobs in msdb")
+}
+
 fn folder(label: &str, icon: &'static str, kind: &str, parent: &NodeRef) -> Node {
     Node {
         label: label.to_owned(),
@@ -570,6 +580,23 @@ impl SqlServerSession {
             .filter_map(|row| row.into_iter().next().flatten())
             .map(|label| leaf(label, icon, parent))
             .collect())
+    }
+
+    /// The names of the Agent's jobs, or why they cannot be listed.
+    async fn jobs(&self, parent: &NodeRef) -> Result<Vec<Node>> {
+        let rows = self
+            .catalog(
+                "SELECT CONVERT(int, SERVERPROPERTY('EngineEdition')), \
+                 HAS_PERMS_BY_NAME('msdb.dbo.sysjobs_view', 'OBJECT', 'SELECT')",
+            )
+            .await?;
+        let column = |at: usize| rows.first().and_then(|row| row.get(at)?.as_deref());
+        if let Some(reason) = no_jobs(column(0), column(1)) {
+            return Err(DbError::other(reason));
+        }
+        // The view shows each user the jobs their role in msdb lets them see.
+        let sql = "SELECT name FROM msdb.dbo.sysjobs_view ORDER BY name";
+        self.leaves(sql, "clock", parent).await
     }
 
     fn check_writable(&self) -> Result<()> {
@@ -717,8 +744,11 @@ impl Session for SqlServerSession {
         Ok(match at.kind.as_str() {
             "server" => vec![
                 folder("Databases", "database", "databases", at),
-                folder("Logins", "role", "logins", at),
+                folder("Security", "lock", "security", at),
+                folder("SQL Server Agent jobs", "clock", "jobs", at),
             ],
+            "security" => vec![folder("Logins", "role", "logins", at)],
+            "jobs" => self.jobs(at).await?,
             "databases" => {
                 // The system databases are left out, but not the one connected to.
                 let sql = format!(
@@ -1229,6 +1259,51 @@ mod tests {
 
         // Assert
         assert_eq!(wait, None);
+    }
+
+    #[test]
+    fn says_an_express_server_has_no_agent() {
+        // Act
+        let reason = no_jobs(Some("4"), Some("1"));
+
+        // Assert
+        assert_eq!(reason, Some("This server has no SQL Server Agent"));
+    }
+
+    #[test]
+    fn says_an_azure_sql_database_has_no_agent() {
+        // Act
+        let reason = no_jobs(Some("5"), None);
+
+        // Assert
+        assert_eq!(reason, Some("This server has no SQL Server Agent"));
+    }
+
+    #[test]
+    fn says_the_user_may_not_see_the_jobs() {
+        // Act
+        let reason = no_jobs(Some("3"), Some("0"));
+
+        // Assert
+        assert_eq!(reason, Some("No permission to see the jobs in msdb"));
+    }
+
+    #[test]
+    fn says_a_user_without_access_to_msdb_may_not_see_the_jobs() {
+        // Act
+        let reason = no_jobs(Some("2"), None);
+
+        // Assert
+        assert_eq!(reason, Some("No permission to see the jobs in msdb"));
+    }
+
+    #[test]
+    fn lists_the_jobs_of_a_managed_instance() {
+        // Act
+        let reason = no_jobs(Some("8"), Some("1"));
+
+        // Assert
+        assert_eq!(reason, None);
     }
 
     #[test]

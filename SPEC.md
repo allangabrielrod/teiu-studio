@@ -506,9 +506,16 @@ formatter, safety, [import](#import-and-export-transfer), the
 [query planner](#query-planner-plan), the [profiler](#profiler-profiler) and
 [backup and restore](#sql-server-1) are done.
 
-The tree shows the server's databases (system ones only when connected to) and logins; a
+The tree shows the server's databases (system ones only when connected to), a **Security**
+folder with the logins, and **SQL Server Agent jobs**; a
 database has its schemas and users; a schema has tables, views, stored procedures, functions,
 sequences, synonyms and types; a table has columns, constraints, indexes and triggers.
+
+The jobs folder lists names only, read from `msdb.dbo.sysjobs_view`: no history, and no
+starting or disabling a job. The view shows what the user's role in `msdb` allows: every job to
+`sysadmin` and `SQLAgentReaderRole`, their own to the other Agent roles. Without permission to
+read it, or on an edition without the Agent (Express, Azure SQL Database, Azure SQL Edge,
+Synapse, Fabric), the folder says so in place of the list.
 
 DDL running at the same time can deadlock a read of the catalog (error 1205). The app sends such
 a read again, up to three times in all, before reporting it. What the user typed, and anything
