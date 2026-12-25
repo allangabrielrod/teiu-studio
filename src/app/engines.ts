@@ -29,11 +29,14 @@ const sslModes = (strictest: string): [SslMode, string][] => [["off", "Off"], ["
 const encryption: [SslMode, string][] = [["off", "Optional"], ["require", "Mandatory"], ["verify-full", "Strict"]];
 const onOff: [SslMode, string][] = [["off", "Off"], ["require", "On"]];
 
+// Oracle's driver always checks the certificate of an encrypted connection.
+const verified: [SslMode, string][] = [["off", "Off"], ["verify-full", "On"]];
+
 export const engines: EngineInfo[] = [
   { id: "postgres", name: "PostgreSQL", badge: "PG", port: 5432, database: "postgres", sslModes: sslModes("Verify full"), supported: true, allTools: true },
   { id: "mysql", name: "MySQL", badge: "MY", port: 3306, database: "", sslModes: sslModes("Verify identity"), supported: true, allTools: false, screens: ["table", "structure", "diagram", "format", "import", "profiler", "plan", "backup"] },
   { id: "sqlserver", name: "SQL Server", badge: "MS", port: 1433, database: "master", sslModes: encryption, ssl: "require", supported: true, allTools: false, screens: ["table", "structure", "diagram", "format", "import", "plan", "profiler"] },
-  { id: "oracle", name: "Oracle", badge: "OR", port: 1521, database: "ORCL", sslModes: onOff, supported: false, allTools: false },
+  { id: "oracle", name: "Oracle", badge: "OR", port: 1521, database: "ORCL", sslModes: verified, ssl: "off", supported: true, allTools: false },
   { id: "mongodb", name: "MongoDB", badge: "MG", port: 27017, database: "admin", sslModes: onOff, supported: false, allTools: false },
   { id: "redis", name: "Redis", badge: "RD", port: 6379, database: "0", sslModes: onOff, supported: true, allTools: false, keyValue: true },
   { id: "cassandra", name: "Cassandra", badge: "CS", port: 9042, database: "", sslModes: onOff, supported: false, allTools: false },

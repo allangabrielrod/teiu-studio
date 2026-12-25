@@ -17,6 +17,7 @@ use teiu_studio_lib::backup::{
 };
 use teiu_studio_lib::drivers::keys::KeyStore;
 use teiu_studio_lib::drivers::mysql::MySqlSession;
+use teiu_studio_lib::drivers::oracle::OracleSession;
 use teiu_studio_lib::drivers::postgres::PgSession;
 use teiu_studio_lib::drivers::redis_store::RedisSession;
 use teiu_studio_lib::drivers::sqlserver::SqlServerSession;
@@ -244,6 +245,7 @@ impl Bastion {
                 method: SshMethod::Key,
                 key_file: self.dir.join("id").display().to_string(),
             }),
+            oracle: None,
         }
     }
 
@@ -1721,6 +1723,77 @@ async fn backs_up_mysql_through_the_tunnel() {
 
     // Assert
     assert_eq!(backup.unwrap().check, Check::Verified);
+}
+
+/// Skipped without the Oracle server, except under CI.
+fn oracle_answers() -> bool {
+    let answers = std::net::TcpStream::connect(("127.0.0.1", 51521)).is_ok();
+    assert!(
+        answers || std::env::var_os("CI").is_none(),
+        "the Oracle test server does not answer"
+    );
+    answers
+}
+
+async fn oracle_through(bastion: &Bastion) -> OracleSession {
+    bastion.record("", &bastion.host_key);
+    let profile = Profile {
+        engine: Engine::Oracle,
+        port: 1521,
+        database: "FREEPDB1".into(),
+        ssl: SslMode::Off,
+        ..bastion.profile()
+    };
+    OracleSession::connect_with(profile, "teiu".into(), &bastion.access(""))
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn an_oracle_connection_goes_through_the_tunnel() {
+    if !oracle_answers() {
+        return;
+    }
+    // Arrange
+    let bastion = bastion_to(51521).await;
+    let session = oracle_through(&bastion).await;
+    let mut events = Vec::new();
+
+    // Act
+    session
+        .execute("SELECT 7 FROM dual", 10, &mut |event| events.push(event))
+        .await
+        .unwrap();
+
+    // Assert
+    assert!(events.iter().any(|event| matches!(
+        event,
+        QueryEvent::Rows { rows } if rows[0][0].as_deref() == Some("7")
+    )));
+}
+
+#[tokio::test]
+async fn an_oracle_query_is_cancelled_through_the_tunnel() {
+    if !oracle_answers() {
+        return;
+    }
+    // Arrange
+    let bastion = bastion_to(51521).await;
+    let session = Arc::new(oracle_through(&bastion).await);
+    let running = session.clone();
+    let query = tokio::spawn(async move {
+        running
+            .execute("BEGIN DBMS_SESSION.SLEEP(30); END;", 10, &mut |_| {})
+            .await
+    });
+    tokio::time::sleep(Duration::from_secs(1)).await;
+
+    // Act
+    session.cancel().await.unwrap();
+    let result = query.await.unwrap();
+
+    // Assert
+    assert_eq!(result.unwrap_err().kind, ErrorKind::Cancelled);
 }
 
 #[tokio::test]

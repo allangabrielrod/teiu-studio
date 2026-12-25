@@ -15,8 +15,8 @@ use crate::drivers::keys::{KeyDetails, KeyPage, KeyStore, KeyValue, SaveOutcome}
 use crate::drivers::mysql_import;
 use crate::drivers::sqlserver_import;
 use crate::drivers::{
-    Change, ColumnDefinition, DbError, Engine, ErrorKind, HostKey, Node, NodeRef, Profile,
-    QueryEvent, Result, SchemaDiagram, ScriptSink, Session, Ssh, SshMethod, StatsSnapshot,
+    Change, ColumnDefinition, ConnectBy, DbError, Engine, ErrorKind, HostKey, Node, NodeRef,
+    Profile, QueryEvent, Result, SchemaDiagram, ScriptSink, Session, Ssh, SshMethod, StatsSnapshot,
     TableColumns, TableData, TableRef, TableStructure,
 };
 use crate::export::{self, ExportOptions, ExportSource};
@@ -100,6 +100,16 @@ impl AppState {
     }
 }
 
+/// An Oracle TNS name, and the folder it is looked up in, decide the server in
+/// place of the host and the port.
+fn tns_target(profile: &Profile) -> Option<(&str, &str)> {
+    profile
+        .oracle
+        .as_ref()
+        .filter(|o| o.connect_by == ConnectBy::Tns)
+        .map(|o| (profile.database.as_str(), o.wallet.as_str()))
+}
+
 /// Whether a password saved for `saved` may be sent where `next` points: same
 /// server, user, tunnel and way of signing in to it, with encryption no weaker.
 /// The tunnel decides which machine `host` names.
@@ -113,6 +123,7 @@ fn same_destination(saved: &Profile, next: &Profile) -> bool {
         && saved.port == next.port
         && saved.user == next.user
         && tunnel(saved) == tunnel(next)
+        && tns_target(saved) == tns_target(next)
         && next.ssl >= saved.ssl
 }
 
@@ -1166,6 +1177,7 @@ mod tests {
             environment: Environment::Development,
             read_only: false,
             ssh: None,
+            oracle: None,
         };
         let session = PgSession::connect(profile, "teiu".into())
             .await
@@ -1281,6 +1293,7 @@ mod tests {
             ssl: drivers::SslMode::Prefer,
             read_only: false,
             ssh: None,
+            oracle: None,
         }
     }
 
@@ -1531,6 +1544,7 @@ mod tests {
                 environment: Environment::Development,
                 read_only: false,
                 ssh: None,
+                oracle: None,
             };
             let id = store.save(profile).unwrap().id;
             let state = AppState::new(store, History::new(dir.clone()), dir.join("known_hosts"));
@@ -1708,7 +1722,7 @@ mod tests {
 #[cfg(test)]
 mod destination_tests {
     use super::*;
-    use crate::drivers::{Environment, SslMode};
+    use crate::drivers::{Environment, OracleOptions, SslMode};
 
     fn tunneled() -> Profile {
         Profile {
@@ -1729,6 +1743,7 @@ mod destination_tests {
                 method: SshMethod::Key,
                 key_file: "~/.ssh/id_ed25519".into(),
             }),
+            oracle: None,
         }
     }
 
@@ -1736,6 +1751,26 @@ mod destination_tests {
         let mut profile = tunneled();
         change(profile.ssh.as_mut().unwrap());
         profile
+    }
+
+    #[test]
+    fn drops_the_password_when_the_tns_name_changes() {
+        // Arrange
+        let mut old = tunneled();
+        old.oracle = Some(OracleOptions {
+            connect_by: ConnectBy::Tns,
+            ..Default::default()
+        });
+        let next = Profile {
+            database: "elsewhere".into(),
+            ..old.clone()
+        };
+
+        // Act
+        let changes = secret_changes(Some(&old), &next, Secrets::default());
+
+        // Assert
+        assert_eq!(changes.password, Some(String::new()));
     }
 
     #[test]
@@ -1819,6 +1854,7 @@ mod destination_tests {
         // Arrange
         let next = Profile {
             ssh: None,
+            oracle: None,
             ..tunneled()
         };
 

@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { useApp, useT } from "../../app/store";
-import { api, toDbError, type DbError, type Environment, type HostKey, type Profile, type SshMethod } from "../../ipc";
+import { api, toDbError, type DbError, type Environment, type HostKey, type OracleOptions, type Profile, type SshMethod } from "../../ipc";
 import { walker } from "../../theme";
 import { engineOf, engines, switchEngine } from "../../app/engines";
 import { ConnectionError } from "./ConnectionError";
@@ -8,6 +8,9 @@ import { sshDraft, tunnelSettings, typedSecret, type SshDraft } from "./tunnel";
 import { Art } from "../../theme/Art";
 
 const signIns: [SshMethod, string][] = [["key", "Private key"], ["agent", "SSH agent"], ["password", "Password"]];
+const connectBy: [OracleOptions["connectBy"], string, string][] = [["service", "Service name", "Service name"], ["sid", "SID", "SID"], ["tns", "TNS", "TNS name or descriptor"]];
+const roles: [OracleOptions["role"], string][] = [["default", "Default"], ["sysdba", "SYSDBA"], ["sysoper", "SYSOPER"]];
+const oracleDefaults: OracleOptions = { connectBy: "service", role: "default", wallet: "" };
 const environments: [Environment, string][] = [["development", "Development"], ["staging", "Staging"], ["production", "Production"]];
 
 const blank: Profile = { id: "", name: "", host: "localhost", port: 5432, database: "postgres", user: "", ssl: "prefer", environment: "development", readOnly: false };
@@ -31,6 +34,10 @@ export function ConnectionForm({ id }: { id: string | null }) {
 
   const engine = engineOf(profile);
   const sqlServer = engine.id === "sqlserver";
+  const oracle = engine.id === "oracle";
+  const options = profile.oracle ?? oracleDefaults;
+  const tns = oracle && options.connectBy === "tns";
+  const setOracle = <K extends keyof OracleOptions>(key: K, value: OracleOptions[K]) => set("oracle", { ...options, [key]: value });
   const redis = engine.id === "redis";
   // A named instance is stored as SQL Server writes it, `server\instance`.
   const [server, instance = ""] = sqlServer ? profile.host.split(/\\(.*)/) : [profile.host];
@@ -67,7 +74,7 @@ export function ConnectionForm({ id }: { id: string | null }) {
 
   const submit = async (save: boolean) => {
     const current = ++attempt.current;
-    const value = { ...profile, name: profile.name.trim() || (redis ? profile.host : profile.database), port: Number(port), ssh: tunnelSettings(sshOn, ssh) };
+    const value = { ...profile, name: profile.name.trim() || (redis ? profile.host : profile.database), port: Number(port), ssh: tunnelSettings(sshOn, ssh), oracle: oracle ? options : null };
     const secret = typedSecret(id, password);
     const keySecret = sshOn && ssh.method === "key" ? typedSecret(id, passphrase) : null;
     const loginSecret = sshOn && ssh.method === "password" ? typedSecret(id, sshPassword) : null;
@@ -140,14 +147,15 @@ export function ConnectionForm({ id }: { id: string | null }) {
           <div className="bar"><b>{engine.name}</b></div>
           <form className="form-grid" onSubmit={(e) => { e.preventDefault(); void submit(true); }}>
             {text("Connection name", profile.name, (v) => set("name", v), { placeholder: redis ? profile.host : profile.database, autoFocus: true })}
-            {sqlServer
-              ? text("Server", server, (v) => setServer(v, instance), { required: true })
-              : text("Host", profile.host, (v) => set("host", v), { required: true })}
-            {text("Port", port, setPort, { required: true, type: "number", min: 1, max: 65535 })}
+            {oracle && pills("Connect by", connectBy.map(([value, label]) => [value, label]), options.connectBy, (v) => setOracle("connectBy", v))}
+            {sqlServer && text("Server", server, (v) => setServer(v, instance), { required: true })}
+            {!sqlServer && !tns && text("Host", profile.host, (v) => set("host", v), { required: true })}
+            {!tns && text("Port", port, setPort, { required: true, type: "number", min: 1, max: 65535 })}
             {sqlServer && text("Instance name", instance, (v) => setServer(server, v))}
             {redis
               ? text("Database number", profile.database, (v) => set("database", v), { required: true, type: "number", min: 0 })
-              : text("Database", profile.database, (v) => set("database", v), { required: true })}
+              : text(oracle ? connectBy.find(([value]) => value === options.connectBy)![2] : "Database", profile.database, (v) => set("database", v), { required: true })}
+            {oracle && text("Wallet folder", options.wallet, (v) => setOracle("wallet", v))}
             {text(redis ? "User (optional)" : "User", profile.user, (v) => set("user", v), { required: !redis })}
             {text("Password", password, setPassword, { type: "password", placeholder: id ? t("Saved. Leave blank to keep it") : "" })}
             {instance && <div className="mu wide">{t("The server is asked for the port of a named instance, so Port is not used.")}</div>}
@@ -175,7 +183,10 @@ export function ConnectionForm({ id }: { id: string | null }) {
             )}
             {sqlServer
               ? pills("Encryption", engine.sslModes, profile.ssl === "prefer" ? "require" : profile.ssl, (v) => set("ssl", v))
-              : pills(redis ? "TLS" : "SSL mode", engine.sslModes, profile.ssl, (v) => set("ssl", v))}
+              : !tns && pills(redis ? "TLS" : "SSL mode", engine.sslModes, profile.ssl, (v) => set("ssl", v))}
+            {tns && <div className="mu wide">{t("The TNS name or descriptor gives the address and whether TLS is used. Names are looked up in tnsnames.ora, in the wallet folder or else in TNS_ADMIN.")}</div>}
+            {oracle && profile.ssl !== "off" && !tns && <div className="mu wide">{t("The server's certificate is checked. A query cannot be cancelled over TLS, and an SSH tunnel cannot be used with it.")}</div>}
+            {oracle && pills("Role", roles, options.role, (v) => setOracle("role", v))}
             {sqlServer && (profile.ssl === "prefer" || profile.ssl === "require") && (
               <label className="check wide">
                 <input type="checkbox" checked={profile.ssl === "prefer"} onChange={(e) => set("ssl", e.target.checked ? "prefer" : "require")} />
