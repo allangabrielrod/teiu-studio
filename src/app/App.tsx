@@ -2,6 +2,7 @@ import { Suspense, useEffect } from "react";
 import { ApprovalDialog } from "../features/approval/ApprovalDialog";
 import { ConnectionForm } from "../features/connections/ConnectionForm";
 import { DeleteDialog } from "../features/connections/DeleteDialog";
+import { DropDialog } from "../features/objects/DropDialog";
 import { useTableTitle } from "../features/table/views";
 import { Welcome } from "../features/connections/Welcome";
 import { HomeScreen } from "../features/home/HomeScreen";
@@ -143,6 +144,7 @@ export function App() {
         </>
       )}
       <DeleteDialog />
+      <DropDialog />
       <SaveDialog />
       <CommandSearch />
       <ApprovalDialog />

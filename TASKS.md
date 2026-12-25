@@ -72,6 +72,10 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [x] Planner and profiler polish: elapsed time, empty Profile tab and chart description
 - [x] Import lists only tables; **Open backups** after destructive statements that return rows
 - [x] Translate the remaining labels and backend messages (#82)
+- [x] PostgreSQL: object tabs, object menu with Drop and the object filter (#106)
+- [ ] Object tabs and object menu on the other engines
+- [ ] Export SQL from an object tab and its menu, once that screen exists (#105)
+- [ ] Try the object tabs in the native window
 
 ## Phase 3 — More engines
 
@@ -125,9 +129,14 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
   configuration with a real assistant
 - [x] Review the interface's padding, margins and gaps (#170)
 - [ ] Check the spacing in the native window on each system (#170)
+- [x] Select cells in the results grid and the table editor, and copy them (#178)
+- [ ] Try cell selection and copy in the native window on each system, with the system's Copy
+  menu and a paste into a spreadsheet (#178)
 - [x] The other tools: `sample_rows`, `er_diagram`, `run_write`, `saved_queries`, `save_query`,
   `history`, `explain`, `profile`, `export`, `import`, `list_backups`, `backup`, `restore` (#32)
 - [ ] Try `mcp` on Windows and Linux, and keychain access from it on each system
+- [x] Review changes as a diff, with the SQL in its own tab (#109)
+- [ ] Try the diff review in the native window, on each engine with the table editor (#109)
 
 ## Tests
 

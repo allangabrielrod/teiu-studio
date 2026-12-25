@@ -429,6 +429,66 @@ pub async fn tree_children(
 }
 
 #[tauri::command]
+pub async fn object_definition(
+    state: State<'_, AppState>,
+    id: String,
+    object: NodeRef,
+) -> Result<String> {
+    state.session(&id).await?.object_definition(&object).await
+}
+
+#[derive(Debug, Serialize)]
+#[serde(tag = "status", rename_all = "camelCase")]
+pub enum DropOutcome {
+    Done,
+    /// Nothing ran: this is the statement to confirm.
+    NeedsConfirmation {
+        statement: String,
+    },
+}
+
+/// Drops an object of the tree. `confirmed` is the statement the user accepted,
+/// which has to be the one that would run.
+#[tauri::command]
+pub async fn drop_object(
+    state: State<'_, AppState>,
+    id: String,
+    object: NodeRef,
+    confirmed: Option<String>,
+) -> Result<DropOutcome> {
+    drop_recorded(&state, &id, &object, confirmed.as_deref()).await
+}
+
+async fn drop_recorded(
+    state: &AppState,
+    id: &str,
+    object: &NodeRef,
+    confirmed: Option<&str>,
+) -> Result<DropOutcome> {
+    let session = state.session(id).await?;
+    // Refused before asking, so a read-only connection is never asked to confirm.
+    if !session.writable() {
+        return Err(DbError::new(
+            ErrorKind::ReadOnly,
+            "This connection is read-only",
+        ));
+    }
+    let statement = session.drop_statement(object).await?;
+    if confirmed != Some(statement.as_str()) {
+        return Ok(DropOutcome::NeedsConfirmation { statement });
+    }
+    let name = state.store.get(id)?.name;
+    let mut sent = None;
+    let result = session
+        .drop_object(object, &statement, &mut |script| {
+            sent = Some(Sent::now(script));
+        })
+        .await;
+    state.remember(id, name, sent, &result);
+    result.map(|()| DropOutcome::Done)
+}
+
+#[tauri::command]
 pub async fn completion(state: State<'_, AppState>, id: String) -> Result<Vec<TableColumns>> {
     state.session(&id).await?.completion().await
 }
@@ -1702,6 +1762,95 @@ mod tests {
             std::fs::remove_dir_all(&self.dir).unwrap();
             entries.into_iter().map(|e| e.sql).collect()
         }
+    }
+
+    /// The table of a recording, as a node of the tree.
+    fn node(recording: &Recording) -> NodeRef {
+        NodeRef {
+            kind: "table".into(),
+            database: Some(recording.table.database.clone()),
+            schema: Some(recording.table.schema.clone()),
+            name: Some(recording.table.name.clone()),
+        }
+    }
+
+    async fn drop_node(recording: &Recording, confirmed: Option<&str>) -> Result<DropOutcome> {
+        drop_recorded(&recording.state, &recording.id, &node(recording), confirmed).await
+    }
+
+    async fn exists(recording: &Recording) -> bool {
+        let session = recording.state.session(&recording.id).await.unwrap();
+        session
+            .table_structure(&recording.table)
+            .await
+            .is_ok_and(|s| !s.columns.is_empty())
+    }
+
+    /// Like `finish`, for a recording whose table was dropped.
+    fn finish_dropped(recording: Recording) -> Vec<String> {
+        let entries = recording.state.history.list().unwrap();
+        std::fs::remove_dir_all(&recording.dir).unwrap();
+        entries.into_iter().map(|e| e.sql).collect()
+    }
+
+    fn statement(recording: &Recording) -> String {
+        format!("DROP TABLE public.{};", recording.table.name)
+    }
+
+    #[tokio::test]
+    async fn a_drop_is_not_run_before_it_is_confirmed() {
+        // Arrange
+        let recording = Recording::new(true).await;
+
+        // Act
+        let outcome = drop_node(&recording, None).await.unwrap();
+
+        // Assert
+        assert!(matches!(outcome, DropOutcome::NeedsConfirmation { .. }));
+        assert!(exists(&recording).await);
+        recording.finish().await;
+    }
+
+    #[tokio::test]
+    async fn a_drop_confirmed_for_another_statement_is_not_run() {
+        // Arrange
+        let recording = Recording::new(true).await;
+
+        // Act
+        let outcome = drop_node(&recording, Some("DROP TABLE public.other;"))
+            .await
+            .unwrap();
+
+        // Assert
+        assert!(matches!(outcome, DropOutcome::NeedsConfirmation { .. }));
+        recording.finish().await;
+    }
+
+    #[tokio::test]
+    async fn a_confirmed_drop_is_recorded_in_the_history() {
+        // Arrange
+        let recording = Recording::new(true).await;
+        let sql = statement(&recording);
+
+        // Act
+        drop_node(&recording, Some(&sql)).await.unwrap();
+
+        // Assert
+        assert_eq!(finish_dropped(recording), [sql]);
+    }
+
+    #[tokio::test]
+    async fn a_read_only_session_refuses_a_drop() {
+        // Arrange
+        let recording = Recording::new(false).await;
+        let sql = statement(&recording);
+
+        // Act
+        let outcome = drop_node(&recording, Some(&sql)).await;
+
+        // Assert
+        assert_eq!(outcome.unwrap_err().kind, ErrorKind::ReadOnly);
+        recording.finish().await;
     }
 
     #[tokio::test]

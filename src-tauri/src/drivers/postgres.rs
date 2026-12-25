@@ -27,7 +27,9 @@ use super::{
     ScriptSink, Session, SslMode, StatsSnapshot, StructureColumn, TableColumns, TableData,
     TableRef, TableStructure,
 };
-use super::{postgres_diagram, postgres_edit, postgres_profile, postgres_structure};
+use super::{
+    postgres_diagram, postgres_edit, postgres_objects, postgres_profile, postgres_structure,
+};
 use crate::import::{self, ImportData, Imported};
 use crate::ssh::{Forward, SshAccess, Tunnel};
 
@@ -783,6 +785,15 @@ fn folder(label: &str, icon: &'static str, kind: &str, parent: &NodeRef) -> Node
     }
 }
 
+/// Leaves that open in a tab of their own.
+fn objects(names: Vec<String>, kind: &str, icon: &'static str, parent: &NodeRef) -> Vec<Node> {
+    let mut nodes = leaves(names, icon, parent);
+    for node in &mut nodes {
+        node.node.kind = kind.to_owned();
+    }
+    nodes
+}
+
 fn leaves(names: Vec<String>, icon: &'static str, parent: &NodeRef) -> Vec<Node> {
     names
         .into_iter()
@@ -896,8 +907,8 @@ impl Session for PgSession {
                     })
                     .collect()
             }
-            "sequences" => leaves(self.names(database, RELATIONS, &[schema, "S"]).await?, "sequence", at),
-            "functions" => leaves(
+            "sequences" => objects(self.names(database, RELATIONS, &[schema, "S"]).await?, "sequence", "sequence", at),
+            "functions" => objects(
                 self.names(
                     database,
                     "SELECT p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')' \
@@ -907,9 +918,10 @@ impl Session for PgSession {
                 )
                 .await?,
                 "function",
+                "function",
                 at,
             ),
-            "types" => leaves(
+            "types" => objects(
                 self.names(
                     database,
                     "SELECT t.typname::text FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace \
@@ -918,6 +930,7 @@ impl Session for PgSession {
                     &[schema],
                 )
                 .await?,
+                "type",
                 "type",
                 at,
             ),
@@ -963,6 +976,42 @@ impl Session for PgSession {
             }
             other => return Err(DbError::other("Unknown tree node: {0}").arg(other)),
         })
+    }
+
+    async fn object_definition(&self, object: &NodeRef) -> Result<String> {
+        let client = self.meta(object.database.as_deref()).await?;
+        postgres_objects::definition(&client, object).await
+    }
+
+    async fn drop_statement(&self, object: &NodeRef) -> Result<String> {
+        let client = self.meta(object.database.as_deref()).await?;
+        postgres_objects::drop_statement(&client, object).await
+    }
+
+    async fn drop_object(
+        &self,
+        object: &NodeRef,
+        statement: &str,
+        sent: ScriptSink<'_>,
+    ) -> Result<()> {
+        self.check_writable()?;
+        if object.database.as_deref() != Some(self.profile.database.as_str()) {
+            return Err(DbError::other("This object belongs to another database"));
+        }
+        let client = self.open_session(&self.profile.database).await?;
+        // Fail instead of queueing every other query behind the lock.
+        let begin = "SET lock_timeout = '10s'; BEGIN";
+        client
+            .batch_execute(begin)
+            .await
+            .map_err(|e| db_error(e, begin))?;
+        sent(statement);
+        // The extended protocol runs a single statement.
+        client
+            .execute(statement, &[])
+            .await
+            .map_err(|e| db_error(e, statement))?;
+        commit(&client).await
     }
 
     async fn execute(&self, sql: &str, limit: usize, sink: EventSink<'_>) -> Result<()> {
@@ -1861,5 +1910,104 @@ mod tests {
 
         // Assert
         assert!(!closable);
+    }
+
+    /// Creates a schema of its own, reads one object's script and drops the schema.
+    async fn script_of(ddl: &str, kind: &str, name: &str, drop: bool) -> String {
+        let session = session().await;
+        let schema = format!("Obj_{}", uuid::Uuid::new_v4().simple());
+        let setup = format!("CREATE SCHEMA \"{schema}\"; SET search_path = \"{schema}\"; {ddl}");
+        run(&session, &setup).await.unwrap();
+        let object = NodeRef {
+            kind: kind.into(),
+            database: Some("shop_dev".into()),
+            schema: Some(schema.clone()),
+            name: Some(name.into()),
+        };
+        let script = if drop {
+            session.drop_statement(&object).await
+        } else {
+            session.object_definition(&object).await
+        };
+        run(&session, &format!("DROP SCHEMA \"{schema}\" CASCADE"))
+            .await
+            .unwrap();
+        script.unwrap().replace(&schema, "s")
+    }
+
+    #[tokio::test]
+    async fn a_drop_statement_quotes_names_that_need_it() {
+        // Act
+        let script = script_of(
+            r#"CREATE TABLE "Odd ""name" (n int)"#,
+            "table",
+            "Odd \"name",
+            true,
+        )
+        .await;
+
+        // Assert
+        assert_eq!(script, r#"DROP TABLE "s"."Odd ""name";"#);
+    }
+
+    #[tokio::test]
+    async fn a_drop_statement_names_one_overload_of_a_function() {
+        // Arrange
+        let ddl = "CREATE FUNCTION f(a int) RETURNS int LANGUAGE sql AS 'SELECT 1'; \
+                   CREATE FUNCTION f(a text) RETURNS int LANGUAGE sql AS 'SELECT 2'";
+
+        // Act
+        let script = script_of(ddl, "function", "f(a text)", true).await;
+
+        // Assert
+        assert_eq!(script, "DROP FUNCTION \"s\".f(a text);");
+    }
+
+    #[tokio::test]
+    async fn a_table_definition_has_its_columns_constraints_and_indexes() {
+        // Arrange
+        let ddl = "CREATE TABLE t (id int PRIMARY KEY, label text NOT NULL DEFAULT 'x'); \
+                   CREATE INDEX t_label ON t (label)";
+
+        // Act
+        let script = script_of(ddl, "table", "t", false).await;
+
+        // Assert
+        assert!(
+            script.contains("label text DEFAULT 'x'::text NOT NULL"),
+            "{script}"
+        );
+        assert!(
+            script.contains("CONSTRAINT t_pkey PRIMARY KEY (id)"),
+            "{script}"
+        );
+        assert!(script.contains("CREATE INDEX t_label ON"), "{script}");
+    }
+
+    #[tokio::test]
+    async fn a_view_definition_is_a_create_view() {
+        // Act
+        let script = script_of("CREATE VIEW v AS SELECT 1 AS one", "view", "v", false).await;
+
+        // Assert
+        assert!(script.starts_with("CREATE VIEW \"s\".v AS\n"), "{script}");
+    }
+
+    #[tokio::test]
+    async fn a_sequence_definition_is_a_create_sequence() {
+        // Act
+        let script = script_of("CREATE SEQUENCE q START 5", "sequence", "q", false).await;
+
+        // Assert
+        assert!(script.contains("START WITH 5"), "{script}");
+    }
+
+    #[tokio::test]
+    async fn an_enum_definition_quotes_its_labels() {
+        // Act
+        let script = script_of("CREATE TYPE e AS ENUM ('a', 'it''s')", "type", "e", false).await;
+
+        // Assert
+        assert_eq!(script, "CREATE TYPE \"s\".e AS ENUM ('a', 'it''s');");
     }
 }
