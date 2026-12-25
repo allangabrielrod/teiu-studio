@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { keyLabel } from "../../app/shortcuts";
 import { useT } from "../../app/store";
 import type { Cell, Column } from "../../ipc";
+import { Code } from "../code/Code";
 import * as doc from "./jsonDoc";
 import { JsonTree } from "./JsonTree";
 
@@ -20,21 +21,6 @@ interface Props {
   /** Missing when the value can only be read. */
   onSave?(value: Cell): void;
   onClose(): void;
-}
-
-/** Highlights the text behind the text box. */
-function Highlight({ text }: { text: string }) {
-  const parts = text.split(/("(?:\\.|[^"\\\n])*"?(?:(?=\s*:))?|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null|[{}[\],:])/);
-  return (
-    <pre className="jhl" aria-hidden="true">
-      {parts.map((part, i) => {
-        if (!(i % 2)) return part;
-        const kind = part.startsWith('"') ? (/^\s*:/.test(parts[i + 1]) ? "tk" : "ts") : /^[{}[\],:]$/.test(part) ? "tp" : "tn";
-        return <span key={i} className={kind}>{part}</span>;
-      })}
-      {"\n"}
-    </pre>
-  );
 }
 
 const initialDraft = (value: Cell | undefined) =>
@@ -111,7 +97,10 @@ export function JsonPanel({ column, where, engine, value, original, clipped, onS
       ) : (
         <div className="jed">
           <div className="jstack">
-            <Highlight text={draft ?? ""} />
+            <pre className="jhl" aria-hidden="true">
+              <Code code={draft ?? ""} engine="json" />
+              {"\n"}
+            </pre>
             <textarea
               className="jta"
               aria-label={t("JSON text")}

@@ -32,6 +32,9 @@ All notable changes are listed here. The format follows
 
 ### Fixed
 
+- Code is highlighted wherever it is read: object definitions, query plans, confirmations, AI
+  access requests, the profiler's setup code, **Add column**, the review's **SQL** tab, MongoDB
+  documents and Redis JSON values (#188).
 - SQL Server: browsing the tree, opening a table or its structure and the other reads of the
   catalog no longer fail with a deadlock (error 1205) while tables are being changed.
 

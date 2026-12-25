@@ -57,4 +57,15 @@ describe("confirmation of a risky statement", () => {
     // Assert
     expect(host.textContent).toContain("1.234.567");
   });
+
+  it("highlights the statement without changing its text", async () => {
+    // Arrange
+    const sql = "DELETE FROM a /* b */\r\n\tWHERE c = 'd\u202E';";
+
+    // Act
+    await act(async () => root.render(<ConfirmDialog sql={sql} risks={[]} onConfirm={() => {}} onCancel={() => {}} />));
+
+    // Assert
+    expect(document.querySelector("pre")!.textContent).toBe(sql);
+  });
 });
