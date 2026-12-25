@@ -105,6 +105,15 @@ pub fn set_password(id: &str, password: &str) -> Result<()> {
     result.map_err(DbError::other)
 }
 
+/// Removes every password kept for a connection.
+pub fn forget_secrets(id: &str) -> Result<()> {
+    // All three are tried, whatever happens to one of them.
+    let password = set_password(id, "");
+    let passphrase = set_passphrase(id, "");
+    let ssh_password = set_ssh_password(id, "");
+    password.and(passphrase).and(ssh_password)
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs;

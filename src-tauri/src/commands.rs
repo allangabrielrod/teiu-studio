@@ -379,9 +379,7 @@ pub async fn delete_connection(
     mcp.forget_connection(&id)?;
     backups.forget(&id)?;
     state.sessions.lock().await.remove(&id);
-    store::set_password(&id, "")?;
-    store::set_passphrase(&id, "")?;
-    store::set_ssh_password(&id, "")?;
+    store::forget_secrets(&id)?;
     state.store.remove(&id)
 }
 
