@@ -1335,7 +1335,8 @@ Shortcuts, Editor, Connections and safety, and About are done. Backups has the d
 ## AI access (MCP)
 
 Screens `Mcp` and `McpApproval`. **Partial.** The server, the permissions, the approval bridge,
-the activity log and the tools below work. The two screens do not exist yet.
+the activity log and the tools below work, and so do the `Mcp` screen and the approval
+dialog (`McpApproval`).
 
 Teiú Studio runs an MCP server that assistants start with:
 
@@ -1419,11 +1420,24 @@ command that rewrites part of a string. `history`, `saved_queries` and `profile`
 a single read is shown with its strings and numbers masked, and other statements by their
 first word.
 
+The screen has the server's switch, the assistants, the databases (every saved connection,
+each with its own switch; a denied one can still be set up), the presets, the **Tools** and
+**Limits** of the chosen assistant and database, **Revoke on all databases**, **Delete
+assistant** and the activity log, read again every few seconds. **Add assistant** asks only for
+a name, then shows the configuration with its token, once, with **Copy config**. **Copy config**
+on the screen makes a new token for the chosen assistant, after a confirmation, since the one in
+use cannot be shown again.
+
 A request that must be asked is denied when the app is not running, its window is closed or
 minimized, or the dialog is not listening. It runs only exactly as shown.
 
-A write request opens a dialog with the database, the number of rows and the statement, with
-**Deny** and **Allow once**. No answer in 60 seconds means deny. A tool that changes data is
+A request that must be asked, a read included, opens a dialog **(Done)** whose title says what
+is wanted, with the connection, database, environment, the number of rows when known and the
+request, with **Deny** and **Allow once**. No answer in 60 seconds means deny, and so does
+`Escape`; `Enter` presses nothing. The request is shown whole, in the order it is written, with
+control, bidirectional and other invisible characters written as their code points. Requests
+are shown one at a time, the oldest first, and **Allow once** is off for the first second of
+each, so a click meant for something else approves nothing. A tool that changes data is
 asked about every time. An activity log keeps time,
 assistant, database, request and result. **Revoke on all databases** removes an assistant's
 access. Passwords and connection settings are never exposed.

@@ -147,3 +147,44 @@ button.home-row:hover { background: var(--surface-2); }
 .key-rows { max-height: 320px; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
 .key-row { display: flex; gap: 6px; }
 .key-row input { flex: 1; min-width: 0; }
+
+/* AI access */
+.srv { flex: none; flex-direction: row; align-items: center; gap: 16px; padding: 12px 16px; }
+.command { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); user-select: text; -webkit-user-select: text; }
+.column { width: 200px; flex: none; padding: 8px; gap: 4px; }
+.column .list { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 4px; }
+.cli { flex: none; display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 8px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--text); font: inherit; overflow-wrap: anywhere; }
+.cli[aria-pressed="true"], .dbrow.on { background: var(--selected); color: var(--on-selected); }
+.cli span { font-size: 11px; opacity: .85; }
+.dbrow { flex: none; display: flex; align-items: center; gap: 6px; padding-right: 8px; border-radius: 6px; }
+.dbrow .cli { flex: 1; min-width: 0; }
+.dbrow.on .cli { color: var(--on-selected); }
+.sw.sm { width: 34px; height: 20px; }
+.sw.sm i { width: 14px; height: 14px; }
+.dbrow.on .sw[aria-checked="true"] { border-color: var(--on-selected); }
+.deny, .advice { flex: none; display: flex; align-items: center; gap: 10px; margin: 8px 12px 0; padding: 6px 8px 6px 12px; border: 1px solid var(--danger); border-radius: 8px; }
+.deny b { color: var(--danger); }
+.advice { border-color: var(--border-strong); font-size: 12px; }
+.tools { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 0 18px; padding: 0 12px; align-content: start; }
+.tools .cap { padding: 6px 0 1px; }
+.tool { display: flex; align-items: center; gap: 8px; height: 30px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.tool b { overflow: hidden; text-overflow: ellipsis; }
+.tool code { font-size: 11px; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.tool .seg { margin-left: auto; flex: none; padding: 1px; }
+.tool .seg button { height: 22px; padding: 0 9px; font-size: 12px; }
+.rule { display: flex; align-items: center; gap: 10px; justify-content: space-between; padding: 9px 12px; border-bottom: 1px solid var(--border); }
+.unhide { border: 0; padding: 0; background: transparent; color: inherit; font: inherit; }
+.foot { flex: none; margin-top: auto; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 8px 12px; font-size: 12px; }
+.foot > span { flex: 1; min-width: 200px; }
+.snippet { margin: 0; max-height: 300px; overflow: auto; padding: 10px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+td.request { max-width: 0; width: 100%; overflow: hidden; text-overflow: ellipsis; }
+
+/* Approval of an assistant's request. A modal dialog, so it is above everything else. */
+dialog.approval { position: fixed; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 16px; border: 0; color: var(--text); }
+dialog.approval::backdrop { background: transparent; }
+.approval .dlg { width: 640px; max-width: 100%; max-height: 100%; overflow: auto; }
+.approval .dlg > * { flex: none; }
+.approval pre { flex: 0 1 auto; min-height: 120px; max-height: 45vh; margin: 0; overflow: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); padding: 8px 14px; white-space: break-spaces; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+/* In the order it is written: right-to-left text cannot rearrange what is read. */
+.approval .logical { direction: ltr; unicode-bidi: bidi-override; overflow-wrap: anywhere; }
+.approval .unseen { border: 1px solid var(--danger); border-radius: 4px; padding: 0 3px; color: var(--danger); font-size: 11px; }

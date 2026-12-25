@@ -231,10 +231,15 @@ impl EngineTools for Mongo {
                 );
             }
         }
-        Ok(query.text(&CollectionRef {
+        let mut statement = query.text(&CollectionRef {
             database: find.database.clone(),
             name: find.collection.clone(),
-        }))
+        });
+        // What the user is asked to approve says where the reading starts.
+        if find.skip > 0 {
+            statement.push_str(&format!("\nskip {}", find.skip));
+        }
+        Ok(statement)
     }
 
     async fn run_read(
@@ -586,6 +591,19 @@ mod tests {
                     .is_ok()
             })
             .collect()
+    }
+
+    #[test]
+    fn says_how_many_documents_a_find_skips() {
+        // Arrange
+        let mut args = read("", "");
+        args.find.as_mut().unwrap().skip = 40;
+
+        // Act
+        let statement = Mongo.check_read(&args, &Hidden::default());
+
+        // Assert
+        assert_eq!(statement.as_deref(), Ok("find shop.users\nskip 40"));
     }
 
     #[test]
