@@ -51,6 +51,42 @@ A desktop tool to connect, query and manage SQL and NoSQL databases.
 - Shortcuts show `⌘` on macOS and `Ctrl` elsewhere.
 - Text in the window chrome is not selectable, and the webview context menu is replaced.
 
+## Installers and first setup
+
+### macOS disk image
+
+**Partial**: the layout was built and read back from the image, not looked at in Finder. Screen
+`DiskImage`.
+
+- The window is 660 × 420, with the app on the left, the Applications folder on the right, and a
+  background with the heading and the arrow in 1x and Retina (`src-tauri/dmg`, made by
+  `render.sh` from `background.html`).
+- The heading is in English for every system language: a disk image has one background.
+- Finder draws the window frame, both icons and their names, so the folder is the system's and
+  the names are in Finder's font.
+- Finder writes the names in black, or white in dark mode, over any background picture. Each
+  has a mid-tone plate behind it, not in the design, to stay legible on the dark background.
+- The release workflow keeps the layout step, which the bundler skips on CI, and fails when the
+  image has no layout.
+
+### Linux system integration
+
+**Partial**: not tried on Linux. Screen `Integration`.
+
+- Shown on the first run of the AppImage, `.deb` and `.rpm`, and never again after **Apply** or
+  **Not now**. **Not now** changes nothing. It is not shown on macOS, Windows or unpacked builds.
+- **Open .sql files with Teiú Studio** makes it the default app for `application/sql`, keeping
+  the other applications in the list behind it. It turns **Show in "Open with"** on.
+- **Show in "Open with"** and **Add to the applications menu** are choices for the AppImage.
+  The `.deb` and `.rpm` declare both themselves, so there they show ticked and disabled, with
+  "The installed package already does this" under **Open with**.
+- Only the user's XDG folders are written, without elevated privileges: `mimeapps.list`, and
+  for the AppImage a desktop entry (`teiu-studio-appimage.desktop`) and its icon.
+  `update-desktop-database` refreshes the user's folder when the system has it.
+- **Settings › System integration**, not in the design, shows what the system has and takes each
+  choice back. An AppImage that was moved leaves the menu until a choice is changed there.
+- Colors come from the theme, and the icon follows it.
+
 ## Layout
 
 The working screens share one frame:
@@ -391,7 +427,8 @@ hidden. The design's wording is used: issue #107 says "No SQL file open".
 
 ### SQL files
 
-**Partial**: the installers were not tried on any system. Screens `DropFile` and `DropOpened`.
+**Partial**: the installers were not tried on any system. See also
+[Installers and first setup](#installers-and-first-setup). Screens `DropFile` and `DropOpened`.
 
 - A `.sql` file opens in a new tab from **Open file…**, the recent files, a drop on the window,
   or the system. **Nothing in it runs until Run is pressed**, and the usual confirmations

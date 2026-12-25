@@ -7,6 +7,8 @@ import { useTableTitle } from "../features/table/views";
 import { Welcome } from "../features/connections/Welcome";
 import { FileOpening } from "../features/files/FileOpening";
 import { HomeScreen } from "../features/home/HomeScreen";
+import { IntegrationScreen } from "../features/integration/IntegrationScreen";
+import { useIntegration } from "../features/integration/store";
 import { SaveDialog } from "../features/saved/SaveDialog";
 import { useDocuments } from "../features/documents/store";
 import { CommandSearch } from "../features/search/CommandSearch";
@@ -27,7 +29,10 @@ export function App() {
   const { loaded, load, theme, screen, connections, toast, language, keyConsole } = useApp();
   const fileOpen = useApp((s) => s.tabs.some((tab) => tab.file));
 
+  const settingUp = useIntegration((s) => s.asking);
+
   useEffect(() => void load(), [load]);
+  useEffect(() => void useIntegration.getState().load(), []);
   useIdleDisconnect();
   useScheduledBackups(loaded);
   useEffect(() => void (document.documentElement.lang = language), [language]);
@@ -116,12 +121,14 @@ export function App() {
   const entry = screen.name === "form" || screen.name === "home" ? undefined : screens[screen.name === "table" ? "workspace" : screen.name];
   const workspaceTitle = engine.documents ? "MongoDB documents" : engine.keyValue ? (keyConsole ? "Redis console" : "Redis keys") : null;
   const heading = screen.name === "form" ? (screen.id ? "Edit connection" : "New connection") : screen.name === "table" ? tableTitle : screen.name === "workspace" && workspaceTitle ? workspaceTitle : entry?.title;
-  const title = welcome || !heading ? "Teiú Studio" : `${t(heading)} — Teiú Studio`;
+  const title = settingUp || welcome || !heading ? "Teiú Studio" : `${t(heading)} — Teiú Studio`;
 
   return (
     <div className={`app t-${theme}`}>
       <TitleBar title={title} />
-      {welcome ? (
+      {settingUp ? (
+        <IntegrationScreen />
+      ) : welcome ? (
         <Welcome />
       ) : home ? (
         <HomeScreen />
