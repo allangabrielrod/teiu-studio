@@ -3,6 +3,7 @@ import { api, toDbError, type DbError, type HostKey, type OpenedFile, type Profi
 import { translate, type Language } from "../i18n";
 import { applyEvent, startRun, type Run } from "../features/results/run";
 import { useTables, type OpenTable } from "../features/table/store";
+import { useUsers } from "../features/users/store";
 import { useObjects } from "../features/objects/store";
 import { usePreferences } from "../features/settings/preferences";
 import { forgetUsed, markUsed } from "../features/home/lastUsed";
@@ -14,7 +15,7 @@ import { engineOf } from "./engines";
 
 export type ToolName =
   | "workspace" | "saved" | "history" | "plan" | "profiler"
-  | "diagram" | "transfer" | "backup" | "mcp" | "settings";
+  | "diagram" | "transfer" | "backup" | "mcp" | "settings" | "users";
 export type Screen = { name: "home" } | { name: ToolName } | { name: "form"; id: string | null } | { name: "table"; table: OpenTable };
 /** `savedId` links the tab to the saved query it was opened from or saved as; `file` is the path it was read from. */
 export interface Tab { id: number; label: string; sql: string; savedId?: string; file?: string }
@@ -351,6 +352,7 @@ export const useApp = create<State>()((set, get) => {
       dropSession(profile.id);
       // It may point at another server now, where the pending edits do not belong.
       useTables.getState().forget(profile.id);
+      useUsers.getState().forget(profile.id);
       useObjects.getState().forget(profile.id);
       set((s) => ({ databases: without(s.databases, profile.id) }));
       await get().load();
@@ -367,6 +369,7 @@ export const useApp = create<State>()((set, get) => {
         await api.deleteConnection(id);
         dropSession(id);
         useTables.getState().forget(id);
+        useUsers.getState().forget(id);
         useObjects.getState().forget(id);
         useTreeMemory.getState().forget(id);
         forgetUsed(id);

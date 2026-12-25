@@ -82,6 +82,16 @@ The table editor opens a new session for each read and each apply, so it never j
 transaction left open in the editor. Adding a column in the structure view does the same;
 reading the structure uses the catalog client.
 
+## Users and permissions
+
+`Session::roles` gives the `RoleStore` of an engine that manages them (`drivers/roles.rs`);
+`role_commands.rs` is what the screen calls, and `drivers/postgres_roles.rs` implements it.
+The interface sends edits, never SQL. `preview` writes the statements, keeps them in the
+session and returns them with passwords masked and a token; `apply` takes the token. It runs
+on a session of its own, in one transaction: it first compares the versions of the roles and
+tables with the ones loaded, then runs the statements, then reads the server again, because
+`GRANT` and `REVOKE` only warn when they cannot do what they say.
+
 ## Documents
 
 A MongoDB session is not SQL: `Session::documents` gives its `DocumentStore`

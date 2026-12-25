@@ -378,3 +378,13 @@ dialog.approval::backdrop { background: transparent; }
 .tool-download { flex: none; }
 .tool-download progress { width: 100%; accent-color: var(--accent); }
 .tool-download .row { display: flex; gap: var(--space-8); align-items: center; }
+
+/* Users and permissions */
+.panel.users { flex: 1; position: relative; }
+.upane select { height: 28px; }
+label.chip { gap: 6px; cursor: pointer; }
+.dbox.udlg { width: 440px; max-height: 90%; overflow: auto; padding: 24px; gap: 16px; }
+.dbox.udlg h2 { display: flex; align-items: center; gap: 10px; }
+.dbox.udlg.udrop { width: 520px; }
+.udrop .gsql { flex: none; }
+.urowf input[type=text], .urowf input[type=password] { flex: 1; min-width: 0; }

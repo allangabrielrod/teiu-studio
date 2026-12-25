@@ -10,6 +10,7 @@ import { engineOf, worksWith } from "../../app/engines";
 import { askDrop, copyName, newQueryFor, openObject, exportDumpOf } from "../objects/actions";
 import { isObjectKind, objectId, useObjects, type DbObject } from "../objects/store";
 import { matches, type Loaded as Cache } from "./filter";
+import { openUsers } from "../users/open";
 
 const server = { kind: "server" };
 
@@ -196,8 +197,11 @@ function Item({ item, ...level }: Level & { item: TreeNode }) {
     useDocuments.getState().select(collection!);
     void useApp.getState().open(connectionId);
   };
+  // The Login/Group roles folder, and each role in it, open the users screen.
+  const role = (kind === "roles" || item.icon === "role") && worksWith(engine, "users") ? (item.dir ? {} : { selected: item.label }) : null;
   const pick = () => {
-    if (object) void openObject(object);
+    if (role) void openUsers(connectionId, role);
+    else if (object) void openObject(object);
     else if (column) void openObject(column, "columns");
     else if (table) void openTable(table);
     else if (keys) void openKeys(connectionId, database, kind === "key" ? { key: name } : { prefix: name });

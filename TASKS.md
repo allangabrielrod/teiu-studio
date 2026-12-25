@@ -81,6 +81,10 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [ ] Export SQL of views, functions and the other objects
 - [ ] Try the object tabs in the native window
 - [x] PostgreSQL: SQL dump tab in Backup and restore (#105)
+- [x] PostgreSQL: users, groups, table privileges, review and apply (#137, #138, #139, #140)
+- [ ] Try the users and permissions screens in the native window, and as a role with
+  `CREATEROLE` that is not a superuser
+- [ ] Users and permissions for MySQL, SQL Server and Oracle (#141)
 - [x] Download `pg_dump`/`pg_restore` and `mysqldump`/`mysql` when missing (#136)
 - [x] No file open: close every tab, New query, Open file and recent files (#107)
 - [x] Open `.sql` files from the system and by drag and drop (#92)

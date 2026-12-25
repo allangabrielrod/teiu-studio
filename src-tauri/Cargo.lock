@@ -7121,6 +7121,7 @@ dependencies = [
  "objc2-app-kit",
  "objc2-foundation",
  "oracledb",
+ "postgres-protocol",
  "rand 0.10.5",
  "redis",
  "reqwest",
