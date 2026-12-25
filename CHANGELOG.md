@@ -11,6 +11,12 @@ All notable changes are listed here. The format follows
 - Cells of query results and of the table editor can be selected with the mouse or the
   keyboard and copied as tab-separated text, with column names, as CSV or as JSON (#178).
 
+### Changed
+
+- **Review changes** shows a diff by row, unified or side by side, with long lines wrapped and
+  each row collapsible. The statements that **Apply** runs are in a **SQL** tab, and the review
+  covers the table while it is open (#109).
+
 ## [0.4.0] - 2026-12-25
 
 AI access: assistants can work with your databases over MCP, under permissions you set.

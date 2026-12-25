@@ -130,6 +130,8 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [x] The other tools: `sample_rows`, `er_diagram`, `run_write`, `saved_queries`, `save_query`,
   `history`, `explain`, `profile`, `export`, `import`, `list_backups`, `backup`, `restore` (#32)
 - [ ] Try `mcp` on Windows and Linux, and keychain access from it on each system
+- [x] Review changes as a diff, with the SQL in its own tab (#109)
+- [ ] Try the diff review in the native window, on each engine with the table editor (#109)
 
 ## Tests
 
