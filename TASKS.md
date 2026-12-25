@@ -30,6 +30,8 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [ ] MySQL backup and restore with client tools installed on the computer (macOS, Windows,
   Linux): the tests use those of the sample database's container
 - [ ] MySQL backup with `Verify identity` against a certificate the system trusts
+- [ ] SQL Server backup and restore against SQL Server 2022 and on Windows (the tests use Azure
+  SQL Edge), with a login that is not `sysadmin`, and in the native window
 - [ ] A scheduled backup firing in the native window, with the password read from the system
   store while the app is in the background
 - [ ] Native window on macOS, including the position of the window buttons
@@ -88,7 +90,7 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [x] SQL Server: table editor and table structure (#27)
 - [x] SQL Server: ER diagram, SQL inserts in export and formatter (#27)
 - [x] SQL Server: import of CSV, JSON and SQL files (#27)
-- [ ] SQL Server: backup and restore (#27)
+- [x] SQL Server: backup and restore (#150)
 - [x] SQL Server: query planner and profiler (#27)
 - [ ] SQL Server: Windows and Microsoft Entra ID authentication (#27)
 - [x] Oracle: connection, object browser, editor, history, CSV and JSON export, safety (#28)

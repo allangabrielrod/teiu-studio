@@ -14,7 +14,7 @@ React (src/)  ──invoke──▶  commands.rs  ──▶  Session trait  ─�
                            cql.rs ────▶  CQL statements, read-only check and risks
                            export.rs ──▶  CSV, JSON and SQL files
                            import.rs ◀──  CSV, JSON and SQL files
-                           backup.rs ──▶  pg_dump, pg_restore, mysqldump, mysql, backups.json
+                           backup.rs ──▶  pg_dump, pg_restore, mysqldump, mysql, backups.json; SQL Server's BACKUP
 ```
 
 The interface never talks to a database and never receives a stored password.
@@ -176,6 +176,11 @@ documentation advises over `MYSQL_PWD`; it is removed when the tool first answer
 killed run left is swept at startup. No other option file is read. The client runs in binary
 mode with `system` and its commands off, and `backup/mysql/check.rs` reads the whole file
 first, refusing what reaches another database. `cargo test` uses `dev/mysql-tools`.
+
+SQL Server needs no tool: `backup/mssql.rs` asks `Session::server_backups`, which
+`drivers/sqlserver_backup.rs` answers with `BACKUP` and `RESTORE` on a connection to `master`.
+Paths are the server's, so nothing here reads or removes a file, and the interface may name one
+(`RestoreSource::Server`), which is refused for other engines.
 
 Schedules are kept in `backup_schedules.json`. The interface checks every minute whether one
 is due, since it knows the local time, and asks `run_scheduled_backup`, which opens a session

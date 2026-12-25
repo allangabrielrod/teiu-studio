@@ -8,6 +8,9 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- SQL Server backup and restore, manual and scheduled, with SQL Server's own `BACKUP` and
+  `RESTORE`. The files stay on the server's disk. Restores are verified first, and replacing a
+  database leaves it untouched if the restore fails.
 - MongoDB connections, by fields or a connection string, with TLS and SSH tunnel, an object
   browser, and a documents screen with a JSON filter, tree, JSON and table views, and adding,
   editing and deleting one document. Read-only and production connections cannot write.
