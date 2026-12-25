@@ -10,7 +10,9 @@ All notable changes are listed here. The format follows
 
 - AI access, first part: `teiu-studio mcp` lets an assistant describe the schema and read from
   the connections it was given, on every engine, with hidden columns, row and time limits and
-  an activity log. It is off by default, and the screen to set it up comes next.
+  an activity log. It is off by default.
+- The **AI access (MCP)** screen: the server's switch, assistants and their configuration,
+  presets, tools, limits and hidden columns per database, revoking, and the activity log.
 - Oracle tables: the structure with **Add column**, the table editor, which reviews the SQL
   before applying it in one transaction, the ER diagram, SQL inserts in export and **Format**.
 - MongoDB: sort and projection, history and saved queries, a structure view with the fields of
