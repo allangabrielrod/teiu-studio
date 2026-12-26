@@ -421,7 +421,7 @@ rows stay plain, as do texts over 100,000 characters.
 
 **Done**. Screen `EmptyEditor`. With every tab closed the editor shows the mascot, **No file
 open**, **New query** with its shortcut, **Open file…** and the recent files; the results are
-hidden. The design's wording is used: issue #107 says "No SQL file open".
+hidden. There is no tab bar and no **+** there: **New query** does that. The design's wording is used: issue #107 says "No SQL file open".
 
 - **Recent files** are the last 10 files opened by any means, newest first, the same for every
   connection. Only their paths are kept, in the app's data folder; the full path shows on
