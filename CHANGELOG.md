@@ -6,12 +6,14 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-26
+
 ### Added
 
 - The app updates itself: it looks for a new version at launch and once a day, and downloads,
   verifies and installs it when you ask, now or when you quit. **Settings › Updates** has the
   switches. The editor tabs keep their text across the restart. This is a new connection, to
-  github.com (#224).
+  github.com (#224). Updating starts with the next version: install this one by hand.
 
 ### Changed
 
