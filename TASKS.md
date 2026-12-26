@@ -27,6 +27,9 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [ ] The import file dialog, file drop, and cancelling from the native window
 - [ ] Backup and restore in the native window: folder and file dialogs, and finding the client
   tools when the app is opened from the Finder
+- [ ] SQL dump in the native window: the save dialog, the preview and cancelling
+- [ ] Downloaded tools actually running: no downloaded binary has been run yet, on any platform
+- [ ] Download, progress, cancel and remove in the native window, also on Windows and Linux
 - [ ] MySQL backup and restore with client tools installed on the computer (macOS, Windows,
   Linux): the tests use those of the sample database's container
 - [ ] MySQL backup with `Verify identity` against a certificate the system trusts
@@ -61,6 +64,10 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [x] Home screen (`WelcomeBack`)
 - [x] Settings screen: themes, language, shortcuts and about
 - [x] Editor preferences
+- [x] Editor font and indentation (#200)
+- [ ] Try the editor font in the native window on each system: installed and typed fonts (also
+  ones installed by the user on macOS), bundled fonts offline, grid widths with other fonts, and
+  the license files in the installers (#200)
 - [x] App icon that follows the theme, and full-tile icon on Windows and Linux
 - [x] Safety preferences: query timeout and idle disconnect; the guards are locked on
 - [x] Backup preferences
@@ -72,6 +79,39 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [x] Planner and profiler polish: elapsed time, empty Profile tab and chart description
 - [x] Import lists only tables; **Open backups** after destructive statements that return rows
 - [x] Translate the remaining labels and backend messages (#82)
+- [x] PostgreSQL: object tabs, object menu with Drop and the object filter (#106)
+- [ ] Object tabs and object menu on the other engines
+- [x] Export SQL from a table's tab and its menu (#105)
+- [ ] Export SQL of views, functions and the other objects
+- [ ] Try the object tabs in the native window
+- [x] PostgreSQL: SQL dump tab in Backup and restore (#105)
+- [x] PostgreSQL: users, groups, table privileges, review and apply (#137, #138, #139, #140)
+- [ ] Try the users and permissions screens in the native window, and as a role with
+  `CREATEROLE` that is not a superuser
+- [x] Users and permissions for MySQL, SQL Server and Oracle (#141)
+- [ ] Try them in the native window, on SQL Server 2022 (only Azure SQL Edge was at hand), on
+  Azure SQL Database, on Oracle 19, and with accounts that are not administrators
+- [x] Download `pg_dump`/`pg_restore` and `mysqldump`/`mysql` when missing (#136)
+- [x] No file open: close every tab, New query, Open file and recent files (#107)
+- [x] Open `.sql` files from the system and by drag and drop (#92)
+- [x] Highlight read-only SQL and JSON on every screen that shows code (#188)
+- [ ] Try the highlighting in the native window, in each theme (#188)
+- [ ] Try `.sql` files on the built installers: double-click and Open with on each system, the
+  drop overlay in the native window, and the second launch on Windows and Linux (#92)
+- [x] macOS disk image window (#101)
+- [ ] Look at the disk image window in Finder, in light and dark mode, and at the one built by
+  a release rehearsal (#101)
+- [x] Linux first run system integration screen and its Settings section (#102)
+- [ ] Try the system integration on Linux, with the AppImage, `.deb` and `.rpm` (#102)
+
+## Windows installer
+
+- [x] Branding and four languages, who to install for, options, finish page (#93 to #98)
+- [x] Right-click entry for `.sql` files (#99)
+- [x] Uninstaller that deletes app data and passwords when asked (#100)
+- [ ] Try the installer on Windows 10 and 11: each page in each language, both scopes, each
+  option on and off, upgrade over 0.4.0, uninstall with and without app data (#93 to #100)
+- [ ] Decide whether the release keeps offering the MSI, which has none of this
 
 ## Phase 3 — More engines
 
@@ -92,6 +132,10 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [x] SQL Server: import of CSV, JSON and SQL files (#27)
 - [x] SQL Server: backup and restore (#150)
 - [x] SQL Server: query planner and profiler (#27)
+- [x] SQL Server: catalog reads chosen as deadlock victim are sent again (#172)
+- [x] SQL Server: Security folder and Agent job names in the tree (#186)
+- [ ] SQL Server: try the jobs list against a server with an Agent, and the folder in the native
+  window (#186)
 - [ ] SQL Server: Windows and Microsoft Entra ID authentication (#27)
 - [x] Oracle: connection, object browser, editor, history, CSV and JSON export, safety (#28)
 - [x] Oracle: table editor, table structure, ER diagram, SQL inserts and formatter (#151)
@@ -124,9 +168,28 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
   configuration with a real assistant
 - [x] Review the interface's padding, margins and gaps (#170)
 - [ ] Check the spacing in the native window on each system (#170)
+- [x] Select cells in the results grid and the table editor, and copy them (#178)
+- [ ] Try cell selection and copy in the native window on each system, with the system's Copy
+  menu and a paste into a spreadsheet (#178)
+- [x] Resize columns in the results grid and the table editor's data (#185)
+- [x] Every row in the table editor's data, drawing only the rows in view
+- [ ] Try column resizing in the native window on each system (#185)
 - [x] The other tools: `sample_rows`, `er_diagram`, `run_write`, `saved_queries`, `save_query`,
   `history`, `explain`, `profile`, `export`, `import`, `list_backups`, `backup`, `restore` (#32)
 - [ ] Try `mcp` on Windows and Linux, and keychain access from it on each system
+- [x] Review changes as a diff, with the SQL in its own tab (#109)
+- [ ] Try the diff review in the native window, on each engine with the table editor (#109)
+- [x] View and edit `json` and `jsonb` values in a tree or as text (#108)
+- [ ] Try the JSON panel in the native window, on each engine with JSON columns (#108)
+
+## Server versions (#194)
+
+- [x] Read the version on connect, warn below the oldest supported one and disable what needs a
+  newer server
+- [ ] Confirm the oldest supported version of each engine
+- [ ] Try SQL Server 2017 to 2025 and Oracle 19c, which did not run on the development computer
+- [ ] Try the warning and the disabled features in the native window
+- [ ] Decide on MariaDB
 
 ## Tests
 
@@ -134,6 +197,8 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 
 ## Release
 
+- [x] Install script for macOS and Linux (`install.sh`)
+- [x] Landing page at teiu.studio (`site/`), published by the site workflow
 - [x] Release workflow on version tags, creating a draft GitHub release
 - [x] x64 and ARM64 builds for macOS, Linux and Windows, built by the release workflow
 - [ ] Cover the same targets in the CI build

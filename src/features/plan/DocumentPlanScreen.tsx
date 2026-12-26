@@ -2,6 +2,7 @@
 import { useMemo, useState } from "react";
 import { useActive, useApp, useT } from "../../app/store";
 import { api, toDbError, type DbError } from "../../ipc";
+import { Code } from "../code/Code";
 import { findText, noQuery } from "../documents/find";
 import { useDocuments, type OpenCollection } from "../documents/store";
 import { Failure, Waiting } from "../results/ResultsPanel";
@@ -85,7 +86,7 @@ function Explain({ id, collection }: { id: string; collection: OpenCollection })
           ) : (
             <div className="state">
               <pre className="mono sql-box">
-                {findText(collection.database, collection.name, query)}
+                <Code code={findText(collection.database, collection.name, query)} engine="json" />
               </pre>
               <span className="mu">{t("Explaining runs the find to measure it. It writes nothing.")}</span>
             </div>

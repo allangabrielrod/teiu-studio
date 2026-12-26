@@ -15,6 +15,7 @@
 //! arguments, and a password file would put the password on disk. The encryption
 //! password never leaves this process.
 
+use crate::versions::Feature;
 use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufReader, Read, Write};
@@ -33,11 +34,15 @@ use crate::drivers::{DbError, Engine, Environment, ErrorKind, Profile, Result, S
 use crate::json_file;
 use crate::ssh::Forward;
 
+mod download;
 mod mongo;
 mod mssql;
 mod mysql;
 mod schedule;
+mod sql_dump;
+pub use download::{Downloads, Installed, Offer, offer};
 pub use schedule::{Repeat, Schedule, ScheduleSettings, run_scheduled};
+pub use sql_dump::{DataFormat, DumpJob, DumpOptions, Selected, export, preview};
 
 /// The first line of a file encrypted with `age`.
 const AGE_HEADER: &[u8] = b"age-encryption.org/";
@@ -236,7 +241,13 @@ fn major_version(output: &str) -> Option<u32> {
         .ok()
 }
 
-/// Every `name` in `dirs`, oldest version first.
+/// The order tools are tried in: what the user installed before what the app
+/// downloaded, and the oldest version first.
+fn preference(tool: &Tool) -> (bool, u32) {
+    (download::is_downloaded(&tool.path), tool.major)
+}
+
+/// Every `name` in `dirs`, installed ones first, each group oldest first.
 pub fn find(name: &str, dirs: &[PathBuf]) -> Vec<Tool> {
     let file = format!("{name}{}", std::env::consts::EXE_SUFFIX);
     let mut tools: Vec<Tool> = Vec::new();
@@ -252,7 +263,7 @@ pub fn find(name: &str, dirs: &[PathBuf]) -> Vec<Tool> {
             tools.push(Tool { path, major });
         }
     }
-    tools.sort_by_key(|t| t.major);
+    tools.sort_by_key(preference);
     tools
 }
 
@@ -663,6 +674,7 @@ async fn prepare(
     session: &dyn Session,
     dirs: &[PathBuf],
 ) -> Result<(Tool, PathBuf)> {
+    session.require(Feature::Backup).await?;
     let server = session.server_version().await?;
     let dump = match session.engine() {
         Engine::Mysql => mysql::tool("mysqldump", dirs, server)?,
@@ -887,6 +899,7 @@ pub async fn restore(
     dirs: &[PathBuf],
     cancel: watch::Receiver<bool>,
 ) -> Result<()> {
+    session.require(Feature::Backup).await?;
     match session.engine() {
         Engine::SqlServer => return mssql::restore(session, job, cancel).await,
         Engine::Mysql => return mysql::restore(session, job, dirs, cancel).await,

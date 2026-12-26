@@ -3,11 +3,14 @@ import { errorMessage } from "../../app/errors";
 import { Modal } from "../../app/Modal";
 import { useActive, useApp, useT } from "../../app/store";
 import { api, toDbError, type DbError, type DocumentPage, type FindQuery, type Profile, type ShownDocument } from "../../ipc";
+import { Code } from "../code/Code";
 import { usePreferences } from "../settings/preferences";
+import { DocumentEditor } from "./DocumentEditor";
+import { deleteCommand, fieldsOf, isDirty, useDocumentDraft, toText, type Draft } from "./edit";
 import { findText, noQuery } from "./find";
 import { useDocuments, type OpenCollection } from "./store";
 import { Structure } from "./Structure";
-import { cell, Fields, read } from "./values";
+import { cell, Fields, read, colorOf } from "./values";
 
 const PAGE = 50;
 const views = ["Tree", "JSON", "Table", "Structure"] as const;
@@ -61,9 +64,6 @@ export function DocumentsScreen() {
   );
 }
 
-/** `original` is absent for a new document. */
-interface Draft { original?: string; text: string }
-
 function Collection({ profile, collection, canWrite }: { profile: Profile; collection: OpenCollection; canWrite: boolean }) {
   const t = useT();
   const [boxes, setBoxes] = useState<FindQuery>(collection.query ?? noQuery);
@@ -74,7 +74,19 @@ function Collection({ profile, collection, canWrite }: { profile: Profile; colle
   const [page, setPage] = useState<DocumentPage | null>(null);
   const [error, setError] = useState<DbError | null>(null);
   const [view, setView] = useState<View>("Tree");
-  const [draft, setDraft] = useState<Draft | null>(null);
+  const owner = `${profile.id} ${collection.database}.${collection.name}`;
+  const stored = useDocumentDraft((s) => s.draft);
+  const draft = stored?.owner === owner ? stored : null;
+  const setDraft = (next: Draft | null) => {
+    setRefused(null);
+    useDocumentDraft.setState({ draft: next });
+  };
+  /** The server's answer to the last save. */
+  const [refused, setRefused] = useState<DbError | null>(null);
+  const [writing, setWriting] = useState(false);
+  /** What waits for the unsaved changes to be discarded. */
+  const [leaving, setLeaving] = useState<{ next: Draft | null } | null>(null);
+  const [doomed, setDoomed] = useState<string | null>(null);
   /** Only the answer to the last find is shown. */
   const latest = useRef(0);
   const id = profile.id;
@@ -114,6 +126,53 @@ function Collection({ profile, collection, canWrite }: { profile: Profile; colle
     useDocuments.getState().applied(boxes);
     useDocuments.getState().setSaving(true);
   };
+  /** Moves the editor elsewhere, asking first when that would lose what was typed. */
+  const leave = (next: Draft | null) => {
+    const editing = useDocumentDraft.getState().draft;
+    if (editing?.owner === owner && isDirty(editing)) setLeaving({ next });
+    else setDraft(next);
+  };
+  const edit = (document: ShownDocument) => {
+    if (!canWrite || !document.editable || draft?.original === document.text) return;
+    leave({ owner, original: document.text, fields: fieldsOf(document.text), tab: "fields", text: "", bad: null });
+  };
+  const write = async () => {
+    const { original, fields } = draft!;
+    const text = draft!.tab === "json" ? draft!.text : toText(fields);
+    setRefused(null);
+    setWriting(true);
+    try {
+      if (original === undefined) await api.insertDocument(profile.id, target, text);
+      else await api.replaceDocument(profile.id, target, original, text);
+      setDraft(null);
+      again();
+    } catch (e) {
+      // What was typed stays.
+      setRefused(toDbError(e));
+    } finally {
+      setWriting(false);
+    }
+  };
+  const editor = draft && (
+    <DocumentEditor
+      key="editor"
+      draft={draft}
+      collection={collection.name}
+      locked={!canWrite || writing}
+      failure={refused && (
+        <div role="alert" style={{ color: "var(--danger)" }}>
+          {errorMessage(t, refused)}
+          {refused.detail && <div className="mono">{refused.detail}</div>}
+        </div>
+      )}
+      onChange={(next) => useDocumentDraft.setState({ draft: next })}
+      onSave={() => void write()}
+      onCancel={() => leave(null)}
+    />
+  );
+  const cards = view === "Tree" || view === "JSON";
+  /** The draft of a document that the page does not hold, a new one included, goes on top. */
+  const above = !!draft && !page?.documents.some((d) => d.text === draft.original);
   const skip = asked?.skip ?? 0;
   const count = page?.total;
   const readOnly = canWrite ? undefined : t(collection.view ? "Views are read-only." : "This connection is read-only");
@@ -123,7 +182,7 @@ function Collection({ profile, collection, canWrite }: { profile: Profile; colle
       <form onSubmit={(e) => { e.preventDefault(); find(); }}>
         <div className="bar">
           <input aria-label={t("Filter")} className="mono" style={{ flex: 1 }} value={boxes.filter} onChange={(e) => setBoxes({ ...boxes, filter: e.target.value })} placeholder='{ "field": "value" }' autoComplete="off" autoCapitalize="off" spellCheck={false} />
-          <button type="button" className="btn" disabled={!canWrite} title={readOnly} onClick={() => setDraft({ text: "{\n  \n}" })}>{t("Add document")}</button>
+          <button type="button" className="btn" disabled={!canWrite} title={readOnly} onClick={() => { setView((v) => (v === "Table" || v === "Structure" ? "Tree" : v)); leave({ owner, fields: [], tab: "fields", text: "", bad: null }); }}>{t("Add document")}</button>
           <button type="submit" className="btn pri">{t("Find")}</button>
         </div>
         <div className="bar">
@@ -156,40 +215,104 @@ function Collection({ profile, collection, canWrite }: { profile: Profile; colle
           </div>
         )}
         {asked && !error && !page && <div className="state"><span className="mu">…</span></div>}
-        {page && page.documents.length === 0 && <div className="state"><span className="mu">{t("No documents match.")}</span></div>}
-        {page && page.documents.length > 0 && (
-          view === "Table"
-            ? <Table documents={page.documents} />
-            : (
-              <div className="doc-list">
-                {page.documents.map((document, i) => (
-                  <Card key={i} document={document} raw={view === "JSON"} readOnly={readOnly} onEdit={() => setDraft({ original: document.text, text: document.text })} />
-                ))}
-              </div>
-            )
+        {page && page.documents.length === 0 && !draft && <div className="state"><span className="mu">{t("No documents match.")}</span></div>}
+        {page && page.documents.length > 0 && view === "Table" && <Table documents={page.documents} />}
+        {cards && (above || (page?.documents.length ?? 0) > 0) && (
+          <div className="doc-list">
+            {above && editor}
+            {page?.documents.map((document, i) =>
+              draft && draft.original === document.text ? editor : (
+                <Card key={i} document={document} raw={view === "JSON"} readOnly={readOnly} onEdit={() => edit(document)} onDelete={() => setDoomed(document.text)} />
+              ),
+            )}
+          </div>
         )}
         </>}
       </div>
-      {draft && <Editor profile={profile} collection={collection} draft={draft} onClose={() => setDraft(null)} onDone={() => { setDraft(null); again(); }} />}
+      {leaving && (
+        <Modal label={t("Discard changes")} onClose={() => setLeaving(null)}>
+          <h2>{t("Discard your changes?")}</h2>
+          <div>{t("The value you edited has not been saved.")}</div>
+          <div className="acts">
+            <button className="btn" onClick={() => setLeaving(null)}>{t("Keep editing")}</button>
+            <button className="btn bad" onClick={() => { setDraft(leaving.next); setLeaving(null); }}>{t("Discard changes")}</button>
+          </div>
+        </Modal>
+      )}
+      {doomed !== null && (
+        <Delete
+          profile={profile}
+          collection={collection}
+          original={doomed}
+          onClose={() => setDoomed(null)}
+          onDone={() => {
+            setDoomed(null);
+            if (draft?.original === doomed) setDraft(null);
+            again();
+          }}
+        />
+      )}
     </>
   );
 }
 
-function Card({ document, raw, readOnly, onEdit }: { document: ShownDocument; raw: boolean; readOnly?: string; onEdit(): void }) {
+function Card({ document, raw, readOnly, onEdit, onDelete }: { document: ShownDocument; raw: boolean; readOnly?: string; onEdit(): void; onDelete(): void }) {
   const t = useT();
   const fields = raw ? null : read(document.text);
+  const locked = !!readOnly || !document.editable;
+  const why = readOnly ?? (document.editable ? undefined : t("This document cannot be edited here without changing it."));
   return (
     <article className="mono doc">
-      <div style={{ flex: 1, minWidth: 0, lineHeight: "21px", overflowWrap: "anywhere", userSelect: "text" }}>
-        {fields ? <Fields fields={fields} /> : <pre className="mono" style={{ margin: 0, whiteSpace: "pre-wrap" }}>{document.text}</pre>}
+      <div style={{ flex: 1, minWidth: 0, lineHeight: "21px", overflowWrap: "anywhere", userSelect: "text" }} onDoubleClick={onEdit}>
+        {fields ? <Fields fields={fields} /> : <pre className="mono" style={{ margin: 0, whiteSpace: "pre-wrap" }}><Code code={document.text} engine="json" /></pre>}
       </div>
-      <button
-        type="button" className="btn" disabled={!!readOnly || !document.editable} onClick={onEdit}
-        title={readOnly ?? (document.editable ? undefined : t("This document cannot be edited here without changing it."))}
-      >
-        {t("Edit")}
-      </button>
+      <div className="macts">
+        <button type="button" className="btn" disabled={locked} onClick={onEdit} title={why}>{t("Edit")}</button>
+        <button type="button" className="btn bad" disabled={locked} onClick={onDelete} title={why}>{t("Delete")}</button>
+      </div>
     </article>
+  );
+}
+
+function Delete({ profile, collection, original, onClose, onDone }: { profile: Profile; collection: OpenCollection; original: string; onClose(): void; onDone(): void }) {
+  const t = useT();
+  const [typed, setTyped] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<DbError | null>(null);
+  const production = profile.environment === "production";
+  const remove = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.deleteDocument(profile.id, { database: collection.database, name: collection.name }, original, true);
+      onDone();
+    } catch (e) {
+      setError(toDbError(e));
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal label={t("Delete this document?")} onClose={onClose}>
+      <h2>{t("Delete this document?")}</h2>
+      <div>{collection.database}.{collection.name} · {profile.name}</div>
+      <pre className="mono sql-box"><Code code={deleteCommand(original, collection.name)} engine="mongodb" guarded /></pre>
+      {production && (
+        <label className="field">
+          {t("Type {0} to continue", profile.name)}
+          <input value={typed} onChange={(e) => setTyped(e.target.value)} autoFocus />
+        </label>
+      )}
+      {error && (
+        <div role="alert" style={{ color: "var(--danger)" }}>
+          {errorMessage(t, error)}
+          {error.detail && <div className="mono">{error.detail}</div>}
+        </div>
+      )}
+      <div className="acts">
+        <button className="btn" onClick={onClose} autoFocus={!production}>{t("Cancel")}</button>
+        <button className="btn bad" disabled={busy || (production && typed !== profile.name)} onClick={() => void remove()}>{t("Delete document")}</button>
+      </div>
+    </Modal>
   );
 }
 
@@ -204,77 +327,10 @@ function Table({ documents }: { documents: ShownDocument[] }) {
       <tbody>
         {rows.map((row, i) => (
           <tr key={i}>
-            {columns.map((column) => <td key={column} style={{ maxWidth: 320, overflow: "hidden", textOverflow: "ellipsis" }}>{column in row ? cell(row[column]) : ""}</td>)}
+            {columns.map((column) => <td key={column} style={{ maxWidth: 320, overflow: "hidden", textOverflow: "ellipsis" }}>{column in row && <span className={colorOf(row[column])}>{cell(row[column])}</span>}</td>)}
           </tr>
         ))}
       </tbody>
     </table>
-  );
-}
-
-function Editor({ profile, collection, draft, onClose, onDone }: { profile: Profile; collection: OpenCollection; draft: Draft; onClose(): void; onDone(): void }) {
-  const t = useT();
-  const [text, setText] = useState(draft.text);
-  const [confirming, setConfirming] = useState(false);
-  const [typed, setTyped] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<DbError | null>(null);
-  const target = { database: collection.database, name: collection.name };
-  const { original } = draft;
-  const production = profile.environment === "production";
-
-  const write = async (send: () => Promise<void>) => {
-    setBusy(true);
-    setError(null);
-    try {
-      await send();
-      onDone();
-    } catch (e) {
-      setError(toDbError(e));
-      setBusy(false);
-    }
-  };
-  const save = () =>
-    write(() => (original === undefined ? api.insertDocument(profile.id, target, text) : api.replaceDocument(profile.id, target, original, text)));
-  const failure = error && (
-    <div role="alert" style={{ color: "var(--danger)" }}>
-      {errorMessage(t, error)}
-      {error.detail && <div className="mono">{error.detail}</div>}
-    </div>
-  );
-
-  if (confirming && original !== undefined) {
-    return (
-      <Modal label={t("Delete this document?")} onClose={onClose}>
-        <h2>{t("Delete this document?")}</h2>
-        <div>{collection.database}.{collection.name} · {profile.name}</div>
-        <pre className="mono sql-box">{original}</pre>
-        {production && (
-          <label className="field">
-            {t("Type {0} to continue", profile.name)}
-            <input value={typed} onChange={(e) => setTyped(e.target.value)} autoFocus />
-          </label>
-        )}
-        {failure}
-        <div className="acts">
-          <button className="btn" onClick={onClose} autoFocus={!production}>{t("Cancel")}</button>
-          <button className="btn bad" disabled={busy || (production && typed !== profile.name)} onClick={() => void write(() => api.deleteDocument(profile.id, target, original, true))}>{t("Delete")}</button>
-        </div>
-      </Modal>
-    );
-  }
-
-  const title = t(original === undefined ? "New document" : "Edit document");
-  return (
-    <Modal label={title} onClose={onClose} width={640}>
-      <h2>{title}</h2>
-      <textarea aria-label={title} className="mono" rows={18} value={text} onChange={(e) => setText(e.target.value)} autoFocus spellCheck={false} autoCapitalize="off" autoCorrect="off" />
-      {failure}
-      <div className="acts">
-        {original !== undefined && <button className="btn bad lead" onClick={() => { setError(null); setConfirming(true); }}>{t("Delete")}</button>}
-        <button className="btn" onClick={onClose}>{t("Cancel")}</button>
-        <button className="btn pri" disabled={busy} onClick={() => void save()}>{t("Save")}</button>
-      </div>
-    </Modal>
   );
 }

@@ -7,7 +7,6 @@ const data: TableData = {
   primaryKey: ["id"],
   rows: [["1", "paid"]],
   clipped: [],
-  truncated: false,
 };
 const [row] = rowsOf(data);
 const key = [{ column: "id", value: "1" }];

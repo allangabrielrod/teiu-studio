@@ -1,4 +1,5 @@
 import type { ComponentType } from "react";
+import { missingFeature } from "../../app/server";
 import { useApp, useT } from "../../app/store";
 import { DiagramView } from "../diagram/DiagramView";
 import { DataView } from "./DataView";
@@ -22,6 +23,8 @@ export function TableScreen({ table }: { table: OpenTable }) {
   const database = useApp((s) => s.databases[table.connectionId] ?? s.connections.find((c) => c.id === table.connectionId)?.database);
   const connected = useApp((s) => !!s.connected[table.connectionId]);
   const openTable = useApp((s) => s.openTable);
+  const server = useApp((s) => s.servers[table.connectionId]);
+  const noStructure = missingFeature(t, server, "structure");
 
   const tabs = (
     <>
@@ -32,6 +35,8 @@ export function TableScreen({ table }: { table: OpenTable }) {
           className={`tab ${view.id === current.id ? "on" : ""}`}
           aria-current={view.id === current.id ? "page" : undefined}
           onClick={() => setView(table, view.id)}
+          disabled={view.id === "structure" && !!noStructure}
+          title={view.id === "structure" ? noStructure : undefined}
         >
           {t(view.label)}
         </button>

@@ -4,6 +4,7 @@ import { screens } from "../../app/screens";
 import { opensSearch } from "../../app/shortcuts";
 import { useActive, useApp, useDatabaseName, useT, type ToolName } from "../../app/store";
 import { useSaved } from "../saved/saved";
+import { openUsers } from "../users/open";
 import { search, type Result } from "./search";
 
 /** The commands that open a screen, in the order of the design. */
@@ -49,6 +50,12 @@ function useResults(): Result[] {
     ...(connections.length > 0 ? [command("New query", () => { newTab(); show({ name: "workspace" }); })] : []),
     command("New connection", () => show({ name: "form", id: null })),
     ...commands.filter(([, name]) => screens[name] && worksWith(engine, name)).map(([label, name]) => command(label, () => show({ name }))),
+    ...(active && worksWith(engine, "users")
+      ? [
+          command("Users and permissions", () => void openUsers(active.id, { scope: "users" })),
+          command("Groups and members", () => void openUsers(active.id, { scope: "groups" })),
+        ]
+      : []),
   ];
 }
 

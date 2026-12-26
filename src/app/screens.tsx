@@ -21,6 +21,7 @@ const BackupScreen = lazy(async () => ({ default: (await import("../features/bac
 const DiagramScreen = lazy(async () => ({ default: (await import("../features/diagram/DiagramScreen")).DiagramScreen }));
 const DocumentsScreen = lazy(async () => ({ default: (await import("../features/documents/DocumentsScreen")).DocumentsScreen }));
 const McpScreen = lazy(async () => ({ default: (await import("../features/mcp/McpScreen")).McpScreen }));
+const UsersScreen = lazy(async () => ({ default: (await import("../features/users/UsersScreen")).UsersScreen }));
 const TableScreen = lazy(async () => ({ default: (await import("../features/table/TableScreen")).TableScreen }));
 
 /** Holds the place of a screen while it loads. */
@@ -72,10 +73,22 @@ function DiagramWorkspace() {
   );
 }
 
+function UsersWorkspace() {
+  return (
+    <>
+      <ObjectTree />
+      <Suspense fallback={loading}>
+        <UsersScreen />
+      </Suspense>
+    </>
+  );
+}
+
 /** The screens that exist. A tool in the rail is enabled once it is registered here. */
 export const screens: Partial<Record<ToolName, ScreenEntry>> = {
   workspace: { title: "SQL workspace", component: SqlWorkspace },
   settings: { title: "Settings", component: Settings },
+  users: { title: "Users and permissions", component: UsersWorkspace },
   plan: { title: "Query planner", component: PlanScreen },
   profiler: { title: "Profiler", component: ProfilerScreen },
   history: { title: "Query history", component: HistoryScreen },

@@ -7,5 +7,10 @@ fn main() {
     if std::env::args().nth(1).as_deref() == Some("mcp") {
         std::process::exit(teiu_studio_lib::mcp::run_stdio());
     }
+    // Run by the Windows uninstaller, before it removes the program.
+    #[cfg(windows)]
+    if std::env::args().nth(1).as_deref() == Some("purge-app-data") {
+        std::process::exit(teiu_studio_lib::uninstall::run());
+    }
     teiu_studio_lib::run()
 }

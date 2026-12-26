@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
+import { useBackup } from "../backup/backup";
 
 vi.mock("../../ipc", () => ({ api: {}, toDbError: (e: unknown) => ({ kind: "other", message: String(e) }) }));
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
@@ -110,6 +111,18 @@ it("offers the backups after a destructive statement that returns an empty resul
 
   // Assert
   expect(openBackups(host)).toBeDefined();
+});
+
+it("opens the full backups, which restore, from the offer", async () => {
+  // Arrange
+  const host = await renderAffected(true);
+  useBackup.setState({ tab: "dump" });
+
+  // Act
+  await act(async () => openBackups(host)!.click());
+
+  // Assert
+  expect(useBackup.getState().tab).toBe("full");
 });
 
 it("does not offer the backups over the rows of an ordinary query", async () => {

@@ -6,8 +6,9 @@ use std::time::Duration;
 
 use teiu_studio_lib::drivers::cassandra::{self, CassandraSession};
 use teiu_studio_lib::drivers::{
-    Change, ClusteringKey, ColumnDefinition, ColumnValue, DbError, Engine, Environment, ErrorKind,
-    NodeRef, Profile, QueryEvent, ReadItem, Result, Session, SslMode, TableKeys, TableRef,
+    ALL_ROWS, Change, ClusteringKey, ColumnDefinition, ColumnValue, DbError, Engine, Environment,
+    ErrorKind, NodeRef, Profile, QueryEvent, ReadItem, Result, Session, SslMode, TableKeys,
+    TableRef,
 };
 use teiu_studio_lib::export::{ExportOptions, ExportSource, Format, export};
 use teiu_studio_lib::import::{ImportData, Rows, parse_csv};
@@ -1345,4 +1346,30 @@ async fn names_the_keyspace_of_a_table_of_the_tree() {
             .iter()
             .all(|n| n.node.schema.as_deref() == Some("events"))
     );
+}
+
+#[tokio::test]
+async fn reads_every_row_with_the_largest_limit() {
+    if !server() {
+        return;
+    }
+    // Arrange
+    let keyspace =
+        Keyspace::new("CREATE TABLE ks.many (part int, id int, PRIMARY KEY (part, id))").await;
+    // More than the 1,000 rows of one page.
+    for id in 0..1100 {
+        keyspace
+            .run(&format!("INSERT INTO ks.many (part, id) VALUES (1, {id})"))
+            .await;
+    }
+
+    // Act
+    let data = keyspace
+        .session
+        .table_rows(&keyspace.table("many"), "", ALL_ROWS)
+        .await;
+    keyspace.drop_keyspace().await;
+
+    // Assert
+    assert_eq!(data.unwrap().rows.len(), 1100);
 }

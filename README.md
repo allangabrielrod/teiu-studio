@@ -7,6 +7,8 @@
 
 # Teiú Studio
 
+[teiu.studio](https://teiu.studio)
+
 [![CI](https://github.com/allangabrielrod/teiu-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/allangabrielrod/teiu-studio/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-A3DF72.svg)](LICENSE.md)
 
@@ -24,11 +26,12 @@ Teiú Studio supports **PostgreSQL** and, in part, **MySQL**, **SQL Server**, **
 - MongoDB documents: filter, sort and projection, view as tree, JSON or table, add, edit and delete; structure and indexes, explain, profiler, import, export and backup
 - Object browser and database selector
 - SQL editor with tabs, completion, formatting, run and cancel
-- Result grid with up to 1,000 rows per result, with export to CSV, JSON or SQL
+- Result grid with every row of a result, with export to CSV, JSON or SQL
 - Saved queries, query history and command search
 - Query plans, a profiler, and an ER diagram of each schema
 - Table editor and table structure; import of CSV, JSON and SQL files
-- Backup and restore, also scheduled, with `pg_dump` and `pg_restore`
+- Users, groups and table privileges on PostgreSQL, MySQL, SQL Server and Oracle
+- Backup and restore, also scheduled, with `pg_dump` and `pg_restore`, and a PostgreSQL SQL dump
 - Confirmation before destructive statements, and production read-only until you enable writing
 - AI access over MCP: each assistant gets only the databases and tools you allow, with approval on request and an activity log ([details](SPEC.md#ai-access-mcp))
 - Fifteen themes, in English, Português, Español or 简体中文
@@ -37,7 +40,15 @@ See [TASKS.md](TASKS.md) for what is next.
 
 ## Install
 
-Download the installer for your system from the [releases](https://github.com/allangabrielrod/teiu-studio/releases) page: `arm64` for Apple silicon and other ARM computers, `x64` for the rest.
+On macOS and Linux, this installs the newest release and checks its checksum:
+
+```sh
+curl -fsSL https://teiu.studio/install.sh | sh
+```
+
+On Linux it installs the `.deb` or `.rpm` with `sudo`, or else the AppImage. A download made this way is not quarantined by macOS, so the app opens without the warning described below.
+
+Or download the installer for your system from the [releases](https://github.com/allangabrielrod/teiu-studio/releases) page: `arm64` for Apple silicon and other ARM computers, `x64` for the rest.
 
 | System | Files |
 |---|---|
@@ -51,11 +62,13 @@ The installers are not signed with a developer certificate, so the first opening
 - **Windows:** in the SmartScreen warning, choose *More info → Run anyway*.
 - **Linux:** make the AppImage executable with `chmod +x`.
 
-`SHA256SUMS`, in the same release, lets you check a download. Backup and restore also need the PostgreSQL client tools (`pg_dump` and `pg_restore`).
+`SHA256SUMS`, in the same release, lets you check a download. Backup and restore of PostgreSQL and MySQL use their client tools (`pg_dump` and `pg_restore`, `mysqldump` and `mysql`); if they are missing, the app offers to download them.
 
 ## Requirements
 
-A PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Redis or Cassandra server to connect to. On macOS the app needs 10.15 (Catalina) or later. To build the app from source: [Node.js](https://nodejs.org/) 24, [Rust](https://rustup.rs/) (stable) and the Tauri system libraries. [Docker](https://www.docker.com/) is only needed for the sample database and the tests.
+A server to connect to. The oldest supported versions are PostgreSQL 15, MySQL 8.4, SQL Server 2017, Oracle 19c, MongoDB 7.0, Redis 6.2 and Cassandra 4.0; older ones connect with a warning, and MariaDB is not supported. Not every version was tried: see [server versions](SPEC.md#server-versions).
+
+On macOS the app needs 10.15 (Catalina) or later. To build the app from source: [Node.js](https://nodejs.org/) 24, [Rust](https://rustup.rs/) (stable) and the Tauri system libraries. [Docker](https://www.docker.com/) is only needed for the sample database and the tests.
 
 ## Install the tools
 

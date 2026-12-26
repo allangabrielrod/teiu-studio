@@ -7,6 +7,7 @@
 //! every write (documents, imports, indexes, the profiler's level, a restored
 //! database) checks that writing is enabled.
 
+use crate::versions::{Release, Version};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 
@@ -682,7 +683,7 @@ impl Session for MongoSession {
         unsupported()
     }
 
-    async fn server_version(&self) -> Result<u32> {
+    async fn release(&self) -> Result<Release> {
         let reply = self
             .client
             .database("admin")
@@ -692,7 +693,8 @@ impl Session for MongoSession {
         reply
             .get_str("version")
             .ok()
-            .and_then(|version| version.split('.').next()?.parse().ok())
+            .and_then(Version::parse)
+            .map(Into::into)
             .ok_or_else(|| DbError::other("The server did not say its version"))
     }
 

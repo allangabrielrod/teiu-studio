@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { clockTime, shortDate } from "../../app/dates";
 import { useApp } from "../../app/store";
 import { translate } from "../../i18n";
-import { api, toDbError, type Backup, type BackupContents, type BackupSchedule, type DbError, type RestoreSource, type RestoreTarget, type ScheduleSettings } from "../../ipc";
+import { api, toDbError, type Backup, type BackupContents, type BackupSchedule, type DbError, type DumpOptions, type DumpSelection, type RestoreSource, type RestoreTarget, type ScheduleSettings } from "../../ipc";
 import { nextRun } from "./schedule";
 
 /** What the user picked to restore. */
@@ -25,6 +25,21 @@ export interface NewBackup {
   encryption: string | null;
 }
 
+/** A table picked in the object tree to be exported alone. */
+export interface OnlyTable {
+  connectionId: string;
+  database: string;
+  schema: string;
+  name: string;
+}
+
+export interface NewDump {
+  database: string;
+  tables: DumpSelection[];
+  options: DumpOptions;
+  fileName: string;
+}
+
 interface BackupState {
   folder: string;
   /** Newest first. */
@@ -32,7 +47,7 @@ interface BackupState {
   schedules: BackupSchedule[];
   /** Why this computer cannot back up or restore the connected server. */
   problem: DbError | null;
-  running: "backup" | "restore" | null;
+  running: "backup" | "restore" | "dump" | null;
   /** The connection of what is running. */
   runningOn: string | null;
   startedAt: number;
@@ -41,6 +56,14 @@ interface BackupState {
   failure: { connectionId: string; error: DbError } | null;
   /** The connection whose last restore finished. */
   restored: string | null;
+  /** The tab of the screen: full backups or the SQL dump. */
+  tab: "full" | "dump";
+  /** The one table the SQL dump starts with, instead of all of them. */
+  only: OnlyTable | null;
+  showTab(tab: "full" | "dump"): void;
+  dumpTable(only: OnlyTable): void;
+  selectAll(): void;
+  exportDump(connectionId: string, dump: NewDump): Promise<void>;
   load(): Promise<void>;
   checkTools(connectionId: string): Promise<void>;
   chooseFolder(): Promise<void>;
@@ -63,7 +86,7 @@ export const useBackup = create<BackupState>()((set, get) => {
     if (found.kind === "cancelled") useApp.getState().notifyError(error);
     else set({ failure: { connectionId, error: found } });
   };
-  const start = (running: "backup" | "restore", runningOn: string) =>
+  const start = (running: "backup" | "restore" | "dump", runningOn: string) =>
     set({ running, runningOn, startedAt: performance.now(), failure: null, restored: null });
 
   let checking = false;
@@ -98,6 +121,25 @@ export const useBackup = create<BackupState>()((set, get) => {
     picked: null,
     failure: null,
     restored: null,
+    tab: "dump",
+    only: null,
+    showTab: (tab) => set({ tab, failure: null }),
+    dumpTable: (only) => set({ tab: "dump", only, failure: null }),
+    selectAll: () => set({ only: null }),
+    async exportDump(connectionId, { database, tables, options, fileName }) {
+      if (get().running) return;
+      try {
+        const file = await api.chooseDumpFile(fileName);
+        if (!file || get().running) return;
+        start("dump", connectionId);
+        await api.exportSqlDump(connectionId, database, tables, options, file);
+        useApp.getState().notify("Dump saved");
+      } catch (error) {
+        failed(connectionId, error);
+      } finally {
+        if (get().running === "dump") set({ running: null, runningOn: null });
+      }
+    },
 
     async load() {
       try {

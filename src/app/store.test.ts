@@ -124,15 +124,12 @@ describe("run", () => {
     useApp.setState({ activeId: "a", connected: { a: true }, runs: {}, plans: {}, tabId: 1 });
   });
 
-  it("keeps as many rows as the row limit says", async () => {
-    // Arrange
-    usePreferences.getState().set("rowLimit", 100);
-
+  it("asks for the whole result", async () => {
     // Act
     await useApp.getState().run("select 1");
 
     // Assert
-    expect(runQuery).toHaveBeenCalledWith("a", "select 1", 100, false, 30, expect.any(Function));
+    expect(runQuery).toHaveBeenCalledWith("a", "select 1", false, 30, expect.any(Function));
   });
 
   it("sends the SQL as written", async () => {
@@ -140,7 +137,7 @@ describe("run", () => {
     await useApp.getState().run("select * from orders");
 
     // Assert
-    expect(runQuery).toHaveBeenCalledWith("a", "select * from orders", 1000, false, 30, expect.any(Function));
+    expect(runQuery).toHaveBeenCalledWith("a", "select * from orders", false, 30, expect.any(Function));
   });
 });
 
@@ -263,7 +260,7 @@ it("keeps how long the first result took", async () => {
   // Arrange
   useApp.setState({ activeId: "a", connected: { a: true }, runs: {}, plans: {}, tabId: 1 });
   runQuery.mockImplementationOnce(async (...args: unknown[]) => {
-    (args[5] as (event: unknown) => void)({ type: "columns", names: ["n"] });
+    (args[4] as (event: unknown) => void)({ type: "columns", names: ["n"] });
     return { status: "done" };
   });
 
@@ -406,7 +403,7 @@ describe("the query timeout", () => {
     await useApp.getState().run("select 1");
 
     // Assert
-    expect(runQuery).toHaveBeenCalledWith("a", "select 1", expect.any(Number), false, 30, expect.any(Function));
+    expect(runQuery).toHaveBeenCalledWith("a", "select 1", false, 30, expect.any(Function));
   });
 });
 

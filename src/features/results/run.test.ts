@@ -5,30 +5,30 @@ import { columnWidths } from "./widths";
 describe("applyEvent", () => {
   const start = startRun(1, "c", "select 1", 0);
 
-  const truncatedRun = () => {
+  const twoBatches = () => {
     let run = applyEvent(start, { type: "columns", names: ["n"] });
     run = applyEvent(run, { type: "rows", rows: [["1"]] });
     return applyEvent(run, { type: "rows", rows: [["2"]] });
   };
-  const end = { type: "statementEnd", affected: 5, truncated: true, clipped: false } as const;
+  const end = { type: "statementEnd", affected: 5, truncated: false, clipped: false } as const;
 
   it("accumulates the rows of a result", () => {
     // Act
-    const run = truncatedRun();
+    const run = twoBatches();
 
     // Assert
     expect(run.rows).toEqual([["1"], ["2"]]);
   });
 
-  it("reports that a result was truncated", () => {
+  it("reports how many rows a statement affected", () => {
     // Arrange
-    const received = truncatedRun();
+    const received = twoBatches();
 
     // Act
     const run = applyEvent(received, end);
 
     // Assert
-    expect(run).toMatchObject({ affected: 5, truncated: true });
+    expect(run).toMatchObject({ affected: 5 });
   });
 
   it("shows only the last result set of a script", () => {

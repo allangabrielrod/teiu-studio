@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { engineOf, worksWith } from "../../app/engines";
+import { useBackup } from "../backup/backup";
 import { useActive, useApp, useT } from "../../app/store";
 import type { DbError } from "../../ipc";
 import { walker } from "../../theme";
@@ -35,8 +36,7 @@ export function ResultsPanel({ mode, setMode }: { mode: Mode; setMode(mode: Mode
   if (run?.status === "done") {
     // CQL does not say how many rows a write changed.
     const counted = run.columns ? t("{0} rows", run.rows.length) : engineOf(active).id === "cassandra" ? "" : t("{0} rows affected", run.affected);
-    const cut = run.truncated ? ` · ${t("showing the first {0}", run.rows.length)}` : "";
-    summary = [`${counted}${cut}`, `${Math.round(run.elapsedMs)} ms`].filter(Boolean).join(" · ");
+    summary = [counted, `${Math.round(run.elapsedMs)} ms`].filter(Boolean).join(" · ");
   }
 
   return (
@@ -117,7 +117,7 @@ function Body({ run }: { run: Run | undefined }) {
       return (
         <>
           {run.destructive && worksWith(engineOf(active), "backup") && <div className="bar"><BackupOffer /></div>}
-          <Grid columns={run.columns} rows={run.rows} />
+          <Grid columns={run.columns} rows={run.rows} clipped={run.clipped} />
         </>
       );
   }
@@ -130,7 +130,16 @@ function BackupOffer() {
   return (
     <>
       <span className="mu">{t("Restore from a backup if this was a mistake.")}</span>
-      <button className="btn" onClick={() => useApp.getState().show({ name: "backup" })}>{t("Open backups")}</button>
+      <button
+        className="btn"
+        onClick={() => {
+          // Restoring is on the full backups, not on the SQL dump the screen opens with.
+          useBackup.getState().showTab("full");
+          useApp.getState().show({ name: "backup" });
+        }}
+      >
+        {t("Open backups")}
+      </button>
     </>
   );
 }

@@ -6,6 +6,102 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-26
+
+### Added
+
+- An install script for macOS and Linux: `curl -fsSL … | sh`, see the README.
+- Settings › Editor: choose the code font (four bundled families, an installed one or a typed
+  name), its size from 10 to 24 px, line height, weight and ligatures, with a live preview,
+  and whether result grids use it too. Indentation can be spaces or tabs, 2, 4 or 8 wide,
+  replacing **Tab width** (#200).
+- The server's version is read on connect and shown in the status bar. A version older than the
+  oldest supported one, or MariaDB, gets a warning, and what the server cannot do is disabled,
+  saying which version it needs (#194).
+- PostgreSQL: a **Users and permissions** screen, opened from **Login/Group roles**, to create,
+  change and delete users and groups, their memberships and table privileges. Changes are
+  reviewed as a diff and SQL and applied in one transaction; passwords are sent as
+  SCRAM-SHA-256 verifiers and never stored (#137, #138, #139, #140).
+- MySQL, SQL Server and Oracle: **Users and permissions**, with their accounts, logins and
+  roles and table privileges. MySQL and Oracle commit each statement, so the review says the
+  changes are not all-or-nothing, and a failure says what stayed applied. These servers take a
+  new password in the statement; it is masked everywhere in the app (#141).
+- PostgreSQL: an **SQL dump** tab in Backup and restore writes tables to a `.sql` script, with a
+  preview and options for data format, `DROP`, `CREATE DATABASE`, owners and gzip. **Export
+  SQL** of a table opens it (#105).
+- When `pg_dump`/`pg_restore` or `mysqldump`/`mysql` are missing, the backup screen offers to
+  download them: pinned versions, checked by SHA-256, removable. This is a new connection, to
+  github.com or cdn.mysql.com, made only when you ask (#136).
+- Columns of query results and of the table editor can be resized: drag the edge of a header,
+  double-click it to fit the content, or focus the header and use Left, Right and Enter (#185).
+- Cells of query results and of the table editor can be selected with the mouse or the
+  keyboard and copied as tab-separated text, with column names, as CSV or as JSON (#178).
+- PostgreSQL: tables, views, materialized views, functions, sequences and types open in tabs,
+  with their data, columns, indexes and definition.
+- PostgreSQL: a menu on each object, with **New query**, **Copy name** and **Drop…**, which
+  asks for confirmation.
+- A **Filter objects** field above the object tree.
+- In the table editor, `json` and `jsonb` values open in a side panel to view and edit them as a
+  tree or as text, with validation. Numbers keep every digit (#108).
+- macOS: the disk image opens a window that shows to drag Teiú Studio to Applications (#101).
+- Linux: the first run asks whether Teiú Studio opens `.sql` files and, for the AppImage, shows
+  in "Open with" and in the applications menu. **Settings › System integration** changes it
+  later (#102).
+- Open `.sql` files in editor tabs: from **Open file…**, by dropping them on the window, or
+  from the system with the file association. Nothing runs until you press Run.
+- Windows installer: the app's branding in English, Portuguese (Brazil), Spanish and Chinese,
+  a choice between installing for you or for everyone, and options to open `.sql` files, add
+  **Open with Teiú Studio** to their right-click menu and create the shortcuts (#93 to #99).
+- Windows uninstaller: **Also delete app data**, unchecked, removes connections, saved
+  queries, history, settings and saved passwords, and keeps backups and `.sql` files (#100).
+- Every editor tab can be closed. With none open you get **New query**, **Open file…** and your
+  recent files.
+- SQL Server: the tree has a **SQL Server Agent jobs** folder with the names of the jobs, and
+  says when the server has no Agent or you may not see them (#186).
+
+### Changed
+
+- Redis keys: **New key** creates one of any of the five types, with an expiry; a button under
+  a value adds an element to it; auto refresh is a switch.
+- Redis keys: a value is edited where it is shown, with the commands that saving runs; the
+  list refreshes on its own when asked to, and can be resized.
+- Redis has no **Keys** and **Console** tabs: **New query** opens the console, and the
+  **SQL workspace** button goes back to the keys.
+- JSON is colored while it is typed in a MongoDB document and in a Redis value, and the
+  values of MongoDB's **Table** view are colored too.
+- MongoDB documents are edited in their card, field by field with types or as JSON, with the
+  command that saving runs; each card has **Delete**.
+- Restoring says beside **Start restore**, in a visible color, why it is off.
+- The screen with no file open has no **+** button above it: **New query** does the same.
+- Queries and **View data** bring every row: there is no row limit, and the setting is gone.
+- The table editor shows every row of a table, not the first 1,000, and draws only those in
+  view. Its columns keep their widths while scrolling, and a long value is cut with an
+  ellipsis until the column is widened.
+- The password store is asked once for each secret while the app is open, not at each
+  operation.
+- **Backup and restore** opens on the SQL dump tab, which is now the first. The list of
+  downloaded tools is in **Settings › Backups**. The notice about missing tools is on both tabs.
+- The first run screen has a **Choose a theme** button that opens Settings, as in the design,
+  in place of the theme list (#187).
+- **Review changes** shows a diff by row, unified or side by side, with long lines wrapped and
+  each row collapsible. The statements that **Apply** runs are in a **SQL** tab, and the review
+  covers the table while it is open (#109).
+- PostgreSQL: clicking a table in the tree opens its tab. The table editor is one click away,
+  in **Edit data**.
+- SQL Server: **Logins** is inside a **Security** folder in the tree (#186).
+
+### Fixed
+
+- One notice, not two, says that the backup tools are missing and offers to download them.
+- The preview on the SQL dump tab is highlighted as SQL.
+- The query planner works with MySQL 9, whose plans it could not read (#194).
+- The object tree opens on MariaDB and MySQL 5.7, which refused one of its settings (#194).
+- Code is highlighted wherever it is read: object definitions, query plans, confirmations, AI
+  access requests, the profiler's setup code, **Add column**, the review's **SQL** tab, MongoDB
+  documents and Redis JSON values (#188).
+- SQL Server: browsing the tree, opening a table or its structure and the other reads of the
+  catalog no longer fail with a deadlock (error 1205) while tables are being changed.
+
 ## [0.4.0] - 2026-12-25
 
 AI access: assistants can work with your databases over MCP, under permissions you set.

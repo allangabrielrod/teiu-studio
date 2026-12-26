@@ -1,8 +1,10 @@
 import { create } from "zustand";
-import { api, toDbError, type DbError, type HostKey, type Profile, type Risk, type SavedQuery, type TableColumns } from "../ipc";
+import { api, toDbError, type DbError, type HostKey, type OpenedFile, type Profile, type Risk, type ServerInfo, type SavedQuery, type TableColumns } from "../ipc";
 import { translate, type Language } from "../i18n";
 import { applyEvent, startRun, type Run } from "../features/results/run";
 import { useTables, type OpenTable } from "../features/table/store";
+import { useUsers } from "../features/users/store";
+import { useObjects } from "../features/objects/store";
 import { usePreferences } from "../features/settings/preferences";
 import { forgetUsed, markUsed } from "../features/home/lastUsed";
 import { readDatabases, useTreeMemory, writeDatabases } from "../features/tree/memory";
@@ -10,13 +12,14 @@ import { loadArt } from "../theme";
 import { parseFind } from "../features/documents/find";
 import { useDocuments } from "../features/documents/store";
 import { engineOf } from "./engines";
+import { serverWarning } from "./server";
 
 export type ToolName =
   | "workspace" | "saved" | "history" | "plan" | "profiler"
-  | "diagram" | "transfer" | "backup" | "mcp" | "settings";
+  | "diagram" | "transfer" | "backup" | "mcp" | "settings" | "users";
 export type Screen = { name: "home" } | { name: ToolName } | { name: "form"; id: string | null } | { name: "table"; table: OpenTable };
-/** `savedId` links the tab to the saved query it was opened from or saved as. */
-export interface Tab { id: number; label: string; sql: string; savedId?: string }
+/** `savedId` links the tab to the saved query it was opened from or saved as; `file` is the path it was read from. */
+export interface Tab { id: number; label: string; sql: string; savedId?: string; file?: string }
 /** The last EXPLAIN ANALYZE of a tab. */
 export interface Explain {
   seq: number;
@@ -38,6 +41,8 @@ interface State {
   activeId: string | null;
   connected: Record<string, boolean>;
   connecting: string | null;
+  /** The server each open session is on. */
+  servers: Record<string, ServerInfo>;
   connectError: DbError | null;
   writable: Record<string, boolean>;
   completion: Record<string, TableColumns[]>;
@@ -92,6 +97,8 @@ interface State {
   askDelete(id: string | null): void;
   remove(id: string): Promise<void>;
   newTab(): void;
+  /** Loads each file into its own tab and tells why the others did not open. Runs nothing. */
+  openFiles(files: OpenedFile[]): void;
   /** Loads a query into a new tab, on its connection if it still exists. Does not run it. */
   openQuery(sql: string, connectionId: string): Promise<void>;
   clearHistory(): Promise<void>;
@@ -159,6 +166,7 @@ export const useApp = create<State>()((set, get) => {
   const dropSession = (id: string) =>
     set((s) => ({
       connected: without(s.connected, id),
+      servers: without(s.servers, id),
       writable: without(s.writable, id),
       completion: without(s.completion, id),
       treeVersion: { ...s.treeVersion, [id]: (s.treeVersion[id] ?? 0) + 1 },
@@ -166,6 +174,13 @@ export const useApp = create<State>()((set, get) => {
       plans: otherConnections(s.plans, id),
       connectError: s.activeId === id ? null : s.connectError,
     }));
+
+  /** Keeps what the new session said of its server, and warns of an unsupported one. */
+  const opened = (id: string, server: ServerInfo | null | undefined) => {
+    set((s) => ({ servers: server ? { ...s.servers, [id]: server } : without(s.servers, id) }));
+    const warning = serverWarning(server);
+    if (warning) get().notify(...warning);
+  };
 
   const savedChanged = () => set((s) => ({ savedVersion: s.savedVersion + 1 }));
 
@@ -190,6 +205,7 @@ export const useApp = create<State>()((set, get) => {
     activeId: null,
     connected: {},
     connecting: null,
+    servers: {},
     connectError: null,
     writable: {},
     completion: {},
@@ -246,24 +262,28 @@ export const useApp = create<State>()((set, get) => {
     },
 
     async open(id) {
+      // Another connection is shown with its editor, not the object left on screen.
+      if (get().activeId !== id) useObjects.getState().deselect();
       set({ activeId: id, screen: { name: "workspace" }, connectError: null });
       if (get().connected[id]) markUsed(id);
       if (get().connected[id] || get().connecting === id) return;
       set({ connecting: id });
       const picked = get().databases[id];
       try {
+        let server;
         try {
-          await api.connect(id, picked ?? null);
+          server = await api.connect(id, picked ?? null);
         } catch (error) {
           if (!picked) throw error;
           // The picked database may be gone. It is forgotten only if the saved one opens,
           // so that a server that is down does not lose it.
-          await api.connect(id, null);
+          server = await api.connect(id, null);
           set((s) => ({ databases: without(s.databases, id) }));
           get().notify("Could not open {0}. Opened the default database.", picked);
         }
         set((s) => ({ connected: { ...s.connected, [id]: true } }));
         markUsed(id);
+        opened(id, server);
         void loadCompletion(id);
       } catch (error) {
         if (get().activeId === id) set({ connectError: toDbError(error) });
@@ -281,7 +301,7 @@ export const useApp = create<State>()((set, get) => {
       // Nothing may run on the old session while the new one opens.
       set((s) => ({ connected: without(s.connected, id), connecting: id }));
       try {
-        await api.connect(id, database);
+        const server = await api.connect(id, database);
         // The new session starts read-only again where that applies.
         set((s) => ({
           connected: { ...s.connected, [id]: true },
@@ -291,6 +311,7 @@ export const useApp = create<State>()((set, get) => {
           runs: otherConnections(s.runs, id),
           plans: otherConnections(s.plans, id),
         }));
+        opened(id, server);
         void loadCompletion(id);
       } catch (error) {
         // The previous session is still open.
@@ -330,6 +351,7 @@ export const useApp = create<State>()((set, get) => {
       if (!closed) return;
       set((s) => ({
         connected: without(s.connected, id),
+        servers: without(s.servers, id),
         writable: without(s.writable, id),
         completion: without(s.completion, id),
         treeVersion: { ...s.treeVersion, [id]: (s.treeVersion[id] ?? 0) + 1 },
@@ -346,6 +368,8 @@ export const useApp = create<State>()((set, get) => {
       dropSession(profile.id);
       // It may point at another server now, where the pending edits do not belong.
       useTables.getState().forget(profile.id);
+      useUsers.getState().forget(profile.id);
+      useObjects.getState().forget(profile.id);
       set((s) => ({ databases: without(s.databases, profile.id) }));
       await get().load();
       await get().open(profile.id);
@@ -361,6 +385,8 @@ export const useApp = create<State>()((set, get) => {
         await api.deleteConnection(id);
         dropSession(id);
         useTables.getState().forget(id);
+        useUsers.getState().forget(id);
+        useObjects.getState().forget(id);
         useTreeMemory.getState().forget(id);
         forgetUsed(id);
         set((s) => ({
@@ -377,7 +403,32 @@ export const useApp = create<State>()((set, get) => {
 
     newTab() {
       const id = ++tabSeq;
+      useObjects.getState().deselect();
       set((s) => ({ tabs: [...s.tabs, { id, label: `query_${id}.sql`, sql: "" }], tabId: id, selection: "", keyConsole: true }));
+    },
+    openFiles(files) {
+      for (const file of files) {
+        if (file.status === "refused") report(file.error);
+        else {
+          // The tab that already shows the file as it is now is picked instead of repeated.
+          const shown = get().tabs.find((t) => t.file === file.path && t.sql === file.text);
+          if (shown) get().pickTab(shown.id);
+          else {
+            const id = ++tabSeq;
+            set((s) => ({ tabs: [...s.tabs, { id, label: file.name, sql: file.text, file: file.path }], tabId: id }));
+          }
+        }
+      }
+      if (!files.some((file) => file.status === "opened")) return;
+      // An object tab would stay over the query tabs.
+      useObjects.getState().deselect();
+      const { activeId, connections, screen } = get();
+      // A MongoDB connection has no editor to show the tab in.
+      const hidden = engineOf(connections.find((c) => c.id === activeId)).documents;
+      set({ selection: "", keyConsole: true, ...(hidden && { activeId: null, connectError: null }) });
+      // Leaving the form would lose what was typed in it.
+      if (screen.name === "form") get().notify("Opened in a new tab");
+      else set({ screen: { name: "workspace" } });
     },
     async openQuery(sql, connectionId) {
       if (await openFind(sql, connectionId)) return;
@@ -398,6 +449,8 @@ export const useApp = create<State>()((set, get) => {
     savedChanged,
     askSave(open) {
       if (!open) return set({ saving: null });
+      // An object tab hides the editor: there is nothing on screen to save.
+      if (useObjects.getState().activeId) return;
       const { tabs, tabId } = get();
       if (tabs.find((t) => t.id === tabId)?.sql.trim()) set({ saving: tabId });
       else get().notify("Write a query before saving");
@@ -489,13 +542,18 @@ export const useApp = create<State>()((set, get) => {
     },
     closeTab(id) {
       set((s) => {
-        if (s.tabs.length === 1 || s.runs[id]?.status === "running" || s.plans[id]?.status === "running") return {};
+        if (s.runs[id]?.status === "running" || s.plans[id]?.status === "running") return {};
         const index = s.tabs.findIndex((t) => t.id === id);
         const tabs = s.tabs.filter((t) => t.id !== id);
+        // With no tab left there is no selection either.
+        if (tabs.length === 0) return { tabs, tabId: 0, selection: "" };
         return { tabs, tabId: s.tabId === id ? tabs[Math.max(0, index - 1)].id : s.tabId };
       });
     },
-    pickTab: (tabId) => set({ tabId }),
+    pickTab(tabId) {
+      useObjects.getState().deselect();
+      set({ tabId });
+    },
     setSql: (tabId, sql) => set((s) => ({ tabs: s.tabs.map((t) => (t.id === tabId ? { ...t, sql } : t)) })),
 
     async run(sql, confirmed = false) {
@@ -512,8 +570,8 @@ export const useApp = create<State>()((set, get) => {
       const finish = (change: Partial<Run>) =>
         updateRun(tabId, number, (run) => ({ ...run, ...change, elapsedMs: performance.now() - run.startedAt }));
       try {
-        const { rowLimit, queryTimeout } = usePreferences.getState().values;
-        const outcome = await api.runQuery(id, sql, rowLimit, confirmed, queryTimeout, (event) =>
+        const { queryTimeout } = usePreferences.getState().values;
+        const outcome = await api.runQuery(id, sql, confirmed, queryTimeout, (event) =>
           updateRun(tabId, number, (run) => ({ ...applyEvent(run, event), firstMs: run.firstMs ?? performance.now() - run.startedAt })),
         );
         if (outcome.status === "needsConfirmation") finish({ status: "confirm", risks: outcome.risks });
