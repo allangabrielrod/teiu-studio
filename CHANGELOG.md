@@ -6,6 +6,10 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- macOS: in the disk image window, the names sit inside their green labels.
+
 ## [0.5.0] - 2026-12-26
 
 ### Added
