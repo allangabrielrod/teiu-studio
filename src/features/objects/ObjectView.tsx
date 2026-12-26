@@ -7,7 +7,6 @@ import { walker } from "../../theme";
 import { Art } from "../../theme/Art";
 import { Code } from "../code/Code";
 import { Grid } from "../results/Grid";
-import { usePreferences } from "../settings/preferences";
 import { newQueryFor, openObject, exportDumpOf } from "./actions";
 import { kindOf, nodeOf, useObjects, type ObjectTab, type ObjectView as View } from "./store";
 
@@ -94,15 +93,13 @@ const tableOf = ({ database, schema, name }: ObjectTab) => ({ database, schema, 
 
 function Data({ object }: { object: ObjectTab }) {
   const t = useT();
-  const limit = usePreferences((s) => s.values.rowLimit);
   // Read in a read-only transaction of its own.
-  const { value, error } = useRead(() => api.tableRows(object.connectionId, tableOf(object), "", limit));
+  const { value, error } = useRead(() => api.tableRows(object.connectionId, tableOf(object), "", null));
   if (!value) return <Pending error={error} />;
   if (value.rows.length === 0) return <div className="state"><b>{t("0 rows")}</b></div>;
   return (
     <>
       <Grid columns={value.columns.map((c) => c.name)} rows={value.rows} />
-      {value.truncated && <div className="note-line mu">{t("showing the first {0}", value.rows.length)}</div>}
     </>
   );
 }

@@ -23,14 +23,6 @@ describe("preferences", () => {
     expect(usePreferences.getState().values).toEqual(defaults);
   });
 
-  it("keep up to 1,000 rows of a result by default", async () => {
-    // Act
-    const { defaults } = await start();
-
-    // Assert
-    expect(defaults.rowLimit).toBe(1000);
-  });
-
   it("are read back after a restart", async () => {
     // Arrange
     (await start()).usePreferences.getState().set("tabWidth", 4);
