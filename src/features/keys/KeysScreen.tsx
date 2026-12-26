@@ -8,7 +8,8 @@ import { ConnectionError } from "../connections/ConnectionError";
 import { commands, isDirty, problem, rowsOf, useKeyDraft, valueOf, type Draft, type Editable } from "./edit";
 import { isJson, timeLeft, valueText } from "./format";
 import { startingWith, useKeysRequest } from "./request";
-import { ValueEditor } from "./ValueEditor";
+import { NewKeyDialog } from "./NewKeyDialog";
+import { labels, ValueEditor } from "./ValueEditor";
 import { KEY_REFRESH, defaults, usePreferences } from "../settings/preferences";
 
 export function KeysScreen() {
@@ -56,7 +57,7 @@ export function KeysScreen() {
   );
 }
 
-type Dialog = { kind: "delete" } | { kind: "expiry" } | { kind: "leave"; key: string | null } | { kind: "drop"; value: KeyValue; removed: number } | null;
+type Dialog = { kind: "delete" } | { kind: "expiry" } | { kind: "leave"; key: string | null; create?: boolean } | { kind: "new" } | { kind: "drop"; value: KeyValue; removed: number } | null;
 
 /** The narrowest the list and the value beside it may be. */
 const LIST_MIN = 220;
@@ -84,6 +85,7 @@ function Keys({ profile, database }: { profile: Profile; database: string }) {
   const [selected, setSelected] = useState<string | null>(draft?.details.key ?? null);
   const [details, setDetails] = useState<KeyDetails | null>(draft?.details ?? null);
   const every = usePreferences((s) => s.values.keysRefresh);
+  const interval = usePreferences((s) => s.values.keysInterval);
   const width = usePreferences((s) => s.values.keysListWidth);
   const language = useApp((s) => s.language);
   /** When the list was last read. */
@@ -203,6 +205,22 @@ function Keys({ profile, database }: { profile: Profile; database: string }) {
   const cancel = () => (draft && isDirty(draft) ? setDialog({ kind: "leave", key: null }) : setDraft(null));
 
   const list = useRef<HTMLElement>(null);
+  const setEvery = (seconds: number) => {
+    usePreferences.getState().set("keysRefresh", seconds);
+    if (seconds) usePreferences.getState().set("keysInterval", seconds);
+  };
+  const openNew = () => {
+    if (draft && isDirty(draft)) return setDialog({ kind: "leave", key: null, create: true });
+    setDraft(null);
+    setDialog({ kind: "new" });
+  };
+  const created = async (key: string, kind: string) => {
+    setDialog(null);
+    useApp.getState().notify("Key created");
+    setKeys((before) => [...before.filter((k) => k.key !== key), { key, kind }]);
+    await read(key);
+    list.current?.querySelector('.key-item[aria-pressed="true"]')?.scrollIntoView?.({ block: "nearest" });
+  };
   const resize = (next: number) => {
     const room = (list.current?.parentElement?.getBoundingClientRect().width ?? 0) - VALUE_MIN;
     usePreferences.getState().set("keysListWidth", Math.round(Math.max(LIST_MIN, room > 0 ? Math.min(next, room) : next)));
@@ -299,6 +317,13 @@ function Keys({ profile, database }: { profile: Profile; database: string }) {
     const value = details.value as Editable;
     setDraft({ owner, details: { ...details, value }, text: value.type === "string" ? value.value : "", rows: rowsOf(value) });
   };
+  /** Opens the editor on a new element, after those the key has. */
+  const addElement = () => {
+    if (readOnly || uneditable || !details) return;
+    const value = details.value as Editable;
+    const rows = rowsOf(value);
+    setDraft({ owner, details: { ...details, value }, text: "", rows: [...rows, { id: rows.length, a: "", b: value.type === "zset" ? "0" : "" }], focus: rows.length });
+  };
   const unsaveable = !draft || readOnly || !!problem(draft) || !commands(draft).length;
   const submit = () => void (!unsaveable && save(valueOf(draft!), false));
 
@@ -320,14 +345,18 @@ function Keys({ profile, database }: { profile: Profile; database: string }) {
           <form onSubmit={(e) => { e.preventDefault(); void load(pattern, null); }} className="row">
             <input aria-label={t("Key pattern")} title={t("Key pattern")} value={pattern} onChange={(e) => setPattern(e.target.value)} className="mono key-pattern" autoCapitalize="off" autoComplete="off" spellCheck={false} />
           </form>
+          <button type="button" className="btn pri rnew" disabled={readOnly} title={readOnly ? t("This connection is read-only") : undefined} onClick={openNew}>+ {t("New key")}</button>
           <div className="rtools">
-            <label>
-              <span>{t("Auto refresh")}</span>
-              <select value={every} onChange={(e) => usePreferences.getState().set("keysRefresh", Number(e.target.value))}>
-                {KEY_REFRESH.map((seconds) => <option key={seconds} value={seconds}>{seconds ? `${seconds} s` : t("Off")}</option>)}
+            <button type="button" className={`sw ${every ? "on" : ""}`} role="switch" aria-checked={!!every} aria-label={t("Auto refresh")} title={t("Auto refresh")} onClick={() => setEvery(every ? 0 : interval)}>
+              <i />
+            </button>
+            <span className="rlabel">{t("Auto refresh")}</span>
+            <span className="rctl">
+              <select aria-label={t("Refresh interval")} value={every || interval} disabled={!every} onChange={(e) => setEvery(Number(e.target.value))}>
+                {KEY_REFRESH.filter(Boolean).map((seconds) => <option key={seconds} value={seconds}>{`${seconds} s`}</option>)}
               </select>
-            </label>
-            <button type="button" className="btn" disabled={!!draft || loading} aria-label={t("Refresh now")} title={t("Refresh now")} onClick={() => void refresh()}>↻</button>
+              <button type="button" className="btn" disabled={!!draft || loading} aria-label={t("Refresh now")} title={t("Refresh now")} onClick={() => void refresh()}>↻</button>
+            </span>
           </div>
           <div className="rstamp">
             <i className={every && !draft ? "live" : ""} />
@@ -381,6 +410,11 @@ function Keys({ profile, database }: { profile: Profile; database: string }) {
               ) : (
                 <pre className="mono key-value" title={readOnly || uneditable ? undefined : t("Double-click to edit")} onDoubleClick={edit}><Code code={valueText(details.value)} engine={isJson(details.value) ? "json" : "redis"} /></pre>
               )}
+              {!draft && !uneditable && details.value.type !== "string" && details.value.type !== "other" && (
+                <div className="radd">
+                  <button type="button" className="btn" disabled={readOnly} title={locked} onClick={addElement}>+ {t(labels[details.value.type].add)}</button>
+                </div>
+              )}
             </>
           ) : (
             <div className="state"><span className="mu">{selected === null ? t("Pick a key to see its value.") : "…"}</span></div>
@@ -422,12 +456,21 @@ function Keys({ profile, database }: { profile: Profile; database: string }) {
                 setDialog(null);
                 setDraft(null);
                 if (next !== null) void read(next);
+                else if (dialog.create) setDialog({ kind: "new" });
               }}
             >
               {t("Discard changes")}
             </button>
           </div>
         </Modal>
+      )}
+      {dialog?.kind === "new" && (
+        <NewKeyDialog
+          id={id}
+          taken={keys.map((k) => k.key)}
+          onCreated={(key, kind) => void created(key, kind)}
+          onClose={() => setDialog(null)}
+        />
       )}
       {dialog?.kind === "expiry" && details && (
         <ExpiryDialog

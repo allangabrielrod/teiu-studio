@@ -821,6 +821,8 @@ export const api = {
   /** Refused when the key no longer holds `old`. */
   saveKey: (id: string, key: string, old: KeyValue, value: KeyValue, confirmed: boolean) =>
     invoke<SaveKeyOutcome>("save_key", { id, key, old, new: value, confirmed }),
+  /** Writes a new key; refused if one with that name exists. */
+  createKey: (id: string, key: string, value: KeyValue, seconds: number | null) => invoke<void>("create_key", { id, key, value, seconds }),
   deleteKey: (id: string, key: string, confirmed: boolean) => invoke<void>("delete_key", { id, key, confirmed }),
   slowLog: (id: string) => invoke<SlowLog>("slow_log", { id }),
   /** Resolves with `null` when the save dialog is dismissed. `cancelExport` stops it. */

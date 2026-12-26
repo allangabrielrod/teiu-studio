@@ -1619,9 +1619,13 @@ history.
   with **Format** for JSON, and the others as rows. **Commands to run** lists what saving sends.
   **Cmd/Ctrl+Enter** saves and **Esc** cancels; leaving a changed value asks first, and the edit
   is kept while another screen is open. It writes only what changed, keeps the expiry, and is refused if the key changed since
-  it was read. An edit that drops elements asks first. It cannot create or rename a key, or
-  change its type.
-- **Auto refresh** (off, 1, 5, 10 or 30 seconds, off at first) and **Refresh now** read the list,
+  it was read. An edit that drops elements asks first. It cannot rename a key or change its
+  type.
+- **Add field**, **Add item** or **Add member**, under the value shown, opens the editor on a
+  new element.
+- **New key** takes a name, a type, an expiry in seconds or none, and the value or its
+  elements, and shows the commands. A name that exists is refused and left as it is.
+- **Auto refresh** (a switch, off at first, with an interval of 1, 5, 10 or 30 seconds) and **Refresh now** read the list,
   as far as it was loaded, and the key shown again. It waits while a value is edited, a dialog
   is open or the window is hidden. The line under it says when the list was last read.
 - The list is resized by dragging the handle beside it, or with the arrow keys on it; a double

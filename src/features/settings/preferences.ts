@@ -42,6 +42,8 @@ export interface Preferences {
   encryptBackups: boolean;
   /** Seconds between readings of the Redis keys screen; 0 is off. */
   keysRefresh: number;
+  /** The interval picked, kept while auto refresh is off. */
+  keysInterval: number;
   /** In pixels, the width of its list of keys. */
   keysListWidth: number;
 }
@@ -65,6 +67,7 @@ export const defaults: Preferences = {
   compressBackups: true,
   encryptBackups: false,
   keysRefresh: 0,
+  keysInterval: 5,
   keysListWidth: 320,
 };
 
@@ -84,6 +87,7 @@ function offered(values: Preferences): Preferences {
     lineHeight: oneOf(LINE_HEIGHTS, values.lineHeight, defaults.lineHeight),
     fontWeight: oneOf(FONT_WEIGHTS, values.fontWeight, defaults.fontWeight),
     keysRefresh: oneOf(KEY_REFRESH, values.keysRefresh, defaults.keysRefresh),
+    keysInterval: oneOf(KEY_REFRESH.filter(Boolean), values.keysInterval, defaults.keysInterval),
     keysListWidth: Number(values.keysListWidth) || defaults.keysListWidth,
   };
 }

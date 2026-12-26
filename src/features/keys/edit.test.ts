@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { commands, isScore, problem, rowsOf, type Draft, type Editable } from "./edit";
+import { commands, isScore, problem, rowsOf, type Draft, type Editable, newCommands } from "./edit";
 
 function draft(value: Editable, rows = rowsOf(value), ttl: number | null = null): Draft {
   return { owner: "r:0", details: { key: "k", kind: value.type, ttl, value, truncated: false, binary: false }, text: value.type === "string" ? value.value : "", rows };
@@ -82,5 +82,25 @@ describe("what keeps an edit from being saved", () => {
   it("reads infinity as a score", () => {
     // Assert
     expect(isScore("-inf")).toBe(true);
+  });
+});
+
+describe("the commands of a new key", () => {
+  const form = { name: "k", type: "string" as const, ttl: "", text: "v", rows: [] };
+
+  it("sets a string with its expiry, without replacing one", () => {
+    // Act
+    const lines = newCommands({ ...form, ttl: "60" });
+
+    // Assert
+    expect(lines).toEqual(["SET k v EX 60 NX"]);
+  });
+
+  it("writes a sorted set and its expiry in one transaction", () => {
+    // Act
+    const lines = newCommands({ ...form, type: "zset", ttl: "60", rows: [{ id: 0, a: "ana", b: "2" }] });
+
+    // Assert
+    expect(lines).toEqual(["MULTI", "ZADD k 2 ana", "EXPIRE k 60", "EXEC"]);
   });
 });

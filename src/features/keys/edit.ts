@@ -14,6 +14,8 @@ export interface Draft {
   details: KeyDetails & { value: Editable };
   text: string;
   rows: Row[];
+  /** The row the editor opens on, when not the first. */
+  focus?: number;
 }
 
 /** Kept outside the screen, so that leaving it does not lose what was typed. */
@@ -73,7 +75,7 @@ export function problem(draft: Draft): string | null {
 }
 
 /** A word as `redis-cli` reads it. Keys and values arrive already escaped with backslashes. */
-const word = (text: string) => (/^[^\s"'\\]+$/.test(text) ? text : `"${text.replace(/"/g, '\\"').replace(/\n/g, "\\n").replace(/\r/g, "\\r").replace(/\t/g, "\\t")}"`);
+export const word = (text: string) => (/^[^\s"'\\]+$/.test(text) ? text : `"${text.replace(/"/g, '\\"').replace(/\n/g, "\\n").replace(/\r/g, "\\r").replace(/\t/g, "\\t")}"`);
 
 /** The commands saving runs, in the order the app sends them (see `redis_store.rs`). */
 export function commands(draft: Draft): string[] {
@@ -111,3 +113,65 @@ export function commands(draft: Draft): string[] {
 
 /** Whether leaving would lose something, a value that cannot be saved as it is included. */
 export const isDirty = (draft: Draft) => commands(draft).length > 0 || (draft.details.value.type !== "string" && !draft.rows.length);
+
+export type NewType = Editable["type"];
+
+/** What the New key dialog holds. */
+export interface NewKey {
+  name: string;
+  type: NewType;
+  ttl: string;
+  text: string;
+  rows: Row[];
+}
+
+const filled = ({ rows }: NewKey) => rows.filter((r) => r.a !== "");
+
+/** What is wrong with what was typed. A form left empty is not wrong, only not ready. */
+export function newProblem(form: NewKey, taken: string[]): string | null {
+  const { type, rows } = form;
+  if (taken.includes(form.name)) return "A key with this name already exists.";
+  if (form.ttl.trim() && !/^[1-9]\d{0,8}$/.test(form.ttl.trim())) return "Expiry must be a whole number of seconds.";
+  if (type === "string") return null;
+  if (rows.some((r) => r.a === "" && r.b !== "")) return type === "hash" ? "Field names cannot be empty." : "Members cannot be empty.";
+  const names = filled(form).map((r) => r.a);
+  if (type !== "list" && new Set(names).size !== names.length) return type === "hash" ? "Field names must be unique." : "Members must be unique.";
+  if (type === "zset" && filled(form).some((r) => !isScore(r.b))) return "Scores must be numbers.";
+  return null;
+}
+
+export const isReady = (form: NewKey, taken: string[]) =>
+  !newProblem(form, taken) && form.name !== "" && (form.type === "string" ? form.text !== "" : filled(form).length > 0);
+
+export function newValue(form: NewKey): Editable {
+  const rows = filled(form);
+  const pairs = rows.map((r): [string, string] => [r.a, r.b]);
+  switch (form.type) {
+    case "string":
+      return { type: "string", value: form.text };
+    case "hash":
+      return { type: "hash", fields: pairs };
+    case "zset":
+      return { type: "zset", members: pairs.map(([member, score]) => [member, score.trim()]) };
+    case "list":
+      return { type: "list", items: rows.map((r) => r.a) };
+    case "set":
+      return { type: "set", members: rows.map((r) => r.a) };
+  }
+}
+
+/** The commands that have the effect of creating the key. */
+export function newCommands(form: NewKey): string[] {
+  const key = word(form.name);
+  const ttl = form.ttl.trim();
+  const value = newValue(form);
+  if (value.type === "string") return [`SET ${key} ${word(value.value)}${ttl ? ` EX ${ttl}` : ""} NX`];
+  const words =
+    value.type === "hash" ? ["HSET", ...value.fields.flat()]
+    : value.type === "zset" ? ["ZADD", ...value.members.flatMap(([member, score]) => [score, member])]
+    : value.type === "list" ? ["RPUSH", ...value.items]
+    : ["SADD", ...value.members];
+  const [name, ...rest] = words;
+  const body = `${name} ${key} ${rest.map(word).join(" ")}`;
+  return ttl ? ["MULTI", body, `EXPIRE ${key} ${ttl}`, "EXEC"] : [body];
+}

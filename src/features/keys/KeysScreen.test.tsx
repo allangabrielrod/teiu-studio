@@ -8,7 +8,8 @@ const scanKeys = vi.fn();
 const readKey = vi.fn();
 const deleteKey = vi.fn();
 const saveKey = vi.fn();
-vi.mock("../../ipc", () => ({ api: { scanKeys, readKey, deleteKey, saveKey }, toDbError: (e: unknown) => e }));
+const createKey = vi.fn();
+vi.mock("../../ipc", () => ({ api: { scanKeys, readKey, deleteKey, saveKey, createKey }, toDbError: (e: unknown) => e }));
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -48,6 +49,7 @@ beforeEach(() => {
   scanKeys.mockResolvedValue({ keys: [{ key: "cart:1", kind: "list" }], cursor: null });
   readKey.mockResolvedValue(cart);
   deleteKey.mockResolvedValue(undefined);
+  createKey.mockResolvedValue(undefined);
   saveKey.mockResolvedValue({ status: "needsConfirmation", removed: 1 });
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
@@ -231,5 +233,74 @@ describe("the keys screen", () => {
 
     // Assert
     expect(scanKeys).not.toHaveBeenCalled();
+  });
+
+  const startNewKey = async (profile: Profile) => {
+    await show(profile);
+    await click(button("+ New key"));
+    await type(host.querySelector<HTMLInputElement>('.knew input[placeholder="user:1002"]')!, "cart:2");
+  };
+  const pickType = (value: string) =>
+    act(async () => {
+      const select = host.querySelector<HTMLSelectElement>(".knew select")!;
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(select, value);
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+
+  it("creates a key with what was typed", async () => {
+    // Arrange
+    await startNewKey(redis);
+    await pickType("set");
+    await type(host.querySelector<HTMLInputElement>('input[aria-label="Member 1"]')!, "red");
+
+    // Act
+    await click(button("Create key"));
+
+    // Assert
+    expect(createKey).toHaveBeenCalledWith("r", "cart:2", { type: "set", members: ["red"] }, null);
+  });
+
+  it("does not create a key named like one listed", async () => {
+    // Arrange
+    await startNewKey(redis);
+    await pickType("set");
+    await type(host.querySelector<HTMLInputElement>('input[aria-label="Member 1"]')!, "red");
+
+    // Act
+    await type(host.querySelector<HTMLInputElement>('.knew input[placeholder="user:1002"]')!, "cart:1");
+
+    // Assert
+    expect(button("Create key").disabled).toBe(true);
+  });
+
+  it("does not offer a new key on a read-only connection", async () => {
+    // Act
+    await show({ ...redis, readOnly: true });
+
+    // Assert
+    expect(button("+ New key").disabled).toBe(true);
+  });
+
+  it("opens the editor on a new element from the value shown", async () => {
+    // Arrange
+    await showKey(redis);
+
+    // Act
+    await click(button("+ Add item"));
+
+    // Assert
+    expect(document.activeElement).toBe(host.querySelector('input[aria-label="Item 3"]'));
+  });
+
+  it("turns auto refresh back on at the interval picked before", async () => {
+    // Arrange
+    usePreferences.setState({ values: { ...defaults, keysInterval: 10 } });
+    await show(redis);
+
+    // Act
+    await click(host.querySelector('[role="switch"]')!);
+
+    // Assert
+    expect(usePreferences.getState().values.keysRefresh).toBe(10);
   });
 });

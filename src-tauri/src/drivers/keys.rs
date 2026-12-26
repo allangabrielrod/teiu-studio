@@ -6,7 +6,7 @@
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
-use super::Result;
+use super::{DbError, Result};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -129,6 +129,22 @@ pub trait KeyStore: Send + Sync {
         new: &KeyValue,
         confirmed: bool,
     ) -> Result<SaveOutcome>;
+    /// Writes a new key that expires in `seconds`, or never. One that exists is
+    /// left as it is and the answer is an error.
+    async fn create(&self, key: &str, value: KeyValue, seconds: Option<u32>) -> Result<()> {
+        if seconds == Some(0) {
+            return Err(DbError::other("The expiry must be at least 1 second"));
+        }
+        let entry = StoredKey {
+            key: key.into(),
+            ttl_ms: seconds.map(|s| u64::from(s) * 1000),
+            value,
+        };
+        if self.restore(&entry, false).await? {
+            return Ok(());
+        }
+        Err(DbError::other("A key with this name already exists."))
+    }
     /// Deletes a key. It does nothing unless `confirmed`.
     async fn delete(&self, key: &str, confirmed: bool) -> Result<()>;
     /// Reads all of a key, however long.

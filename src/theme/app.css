@@ -176,7 +176,7 @@ button.home-row:hover { background: var(--surface-2); }
 .key-item[aria-pressed="true"] { background: var(--selected); color: var(--on-selected); }
 .key-item span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .key-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.key-value { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: var(--space-12); line-height: 22px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.key-value { flex: 0 1 auto; min-height: 0; overflow: auto; margin: 0; padding: var(--space-12); line-height: 22px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 .key-edit { display: flex; flex-direction: column; gap: 12px; }
 .key-edit input { padding: 6px 10px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--bg); color: var(--text); }
 
@@ -340,7 +340,7 @@ dialog.approval::backdrop { background: transparent; }
 .done-note { padding: var(--space-12); border-radius: 10px; background: var(--selected); color: var(--on-selected); }
 
 /* Redis keys: the list gives up width before the value does. */
-.key-panel { flex: 0 1 auto; min-width: 220px; padding: var(--space-8); gap: var(--space-8); }
+.key-panel { flex: 0 1 auto; min-width: 220px; padding: var(--space-12); gap: var(--space-8); }
 /* The handle between the list and the value is the gap. */
 .panels.keys { gap: 0; }
 .key-detail { flex: 1; min-width: 0; }
@@ -348,15 +348,21 @@ dialog.approval::backdrop { background: transparent; }
 .vsplit::after { content: ""; position: absolute; left: 50%; top: 50%; width: 4px; height: 48px; margin: -24px 0 0 -2px; border-radius: 2px; background: var(--border-strong); }
 .vsplit:hover::after, .vsplit:focus-visible::after, .vsplit:active::after { background: var(--accent); top: 0; height: 100%; margin-top: 0; }
 .vsplit:focus-visible { outline: none; }
-.rtools { display: flex; align-items: center; justify-content: space-between; gap: var(--space-8); }
-.rtools label { display: flex; align-items: center; gap: var(--space-8); font-size: 12px; min-width: 0; }
-.rtools label span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rnew { flex: none; justify-content: center; }
+.rtools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); margin-top: var(--space-4); }
+.rtools .sw { width: 36px; height: 20px; flex: none; padding: 2px; border-radius: 99px; border: 1px solid var(--border-strong); background: var(--surface-2); display: flex; cursor: pointer; }
+.rtools .sw i { width: 14px; height: 14px; border-radius: 99px; background: var(--muted); }
+.rtools .sw.on { background: var(--accent); border-color: var(--accent); justify-content: flex-end; }
+.rtools .sw.on i { background: var(--bg); }
+.rtools .rlabel { flex: 1 0 auto; font-size: 12px; white-space: nowrap; }
+.rtools .rctl { display: flex; gap: var(--space-8); margin-left: auto; }
+.rtools select:disabled { opacity: .5; }
 .rtools select, .rtools .btn { height: 28px; }
 .rtools .btn { flex: none; }
-.rstamp { display: flex; align-items: center; gap: var(--space-8); font-size: 11px; color: var(--muted); padding: 0 2px var(--space-8); border-bottom: 1px solid var(--border); }
+.rstamp { display: flex; align-items: center; gap: 6px; margin-top: calc(-1 * var(--space-4)); font-size: 11px; line-height: 16px; color: var(--muted); padding: 0 0 var(--space-12); border-bottom: 1px solid var(--border); }
 .rstamp i { width: 7px; height: 7px; border-radius: 50%; background: var(--border-strong); flex: none; }
 .rstamp i.live { background: var(--accent); }
-.redit { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--space-8); padding: var(--space-12) var(--space-16); overflow: auto; }
+.redit { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--space-8); padding: var(--space-12); overflow: auto; }
 .redit input, .redit textarea { border: 1px solid var(--border-strong); border-radius: 6px; background: var(--bg); color: var(--text); min-width: 0; user-select: text; -webkit-user-select: text; }
 .redit input.bad { border-color: var(--danger); }
 .rtext { flex: 1; min-height: 160px; padding: var(--space-8) var(--space-12); line-height: 22px; resize: none; }
@@ -367,6 +373,17 @@ dialog.approval::backdrop { background: transparent; }
 .rhead { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
 .rdel { height: 32px; border: 0; border-radius: 6px; background: transparent; color: var(--text); font-size: 18px; }
 .rdel:hover, .rdel:focus-visible { background: var(--surface-2); }
+.key-detail > .bar:not(.ebar) { padding: var(--space-8) var(--space-12); }
+.radd { flex: none; padding: 0 var(--space-12) var(--space-12); }
+.knew { display: flex; flex-direction: column; gap: var(--space-12); }
+.kf { display: flex; flex-direction: column; gap: var(--space-4); font-size: 12px; color: var(--muted); min-width: 0; }
+.knew input, .knew select, .knew textarea { color: var(--text); font-size: 13px; min-width: 0; width: 100%; height: 32px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--bg); user-select: text; -webkit-user-select: text; }
+.knew textarea { height: 96px; padding: var(--space-8) 10px; }
+.knew input.bad { border-color: var(--danger); }
+.kpair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-12); }
+.knew .rrow.two.zs { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) 32px; }
+.kcmd .cap { padding: 0 0 6px; }
+.kcmd pre { margin: 0; padding: var(--space-8) var(--space-12); background: var(--bg); border-radius: 8px; line-height: 22px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 .rline { display: flex; align-items: center; gap: var(--space-8); min-height: 32px; flex: none; }
 .rerr { padding: var(--space-8) var(--space-12); font-size: 12px; border: 1px solid var(--border-strong); border-left: 3px solid var(--danger); border-radius: 6px; }
 .rcmds { margin-top: auto; padding-top: var(--space-8); border-top: 1px solid var(--border); }
