@@ -17,6 +17,8 @@ export function DumpPanel({ database }: { database: string }) {
   const version = useApp((s) => (s.activeId ? (s.treeVersion[s.activeId] ?? 0) : 0));
   const language = useApp((s) => s.language);
   const running = useBackup((s) => s.running);
+  /** The tools do not work: the notice above says why, and the preview waits for them. */
+  const unavailable = useBackup((s) => !!s.problem);
   const picked = useBackup((s) => s.only);
   const only = picked && picked.connectionId === id && picked.database === database ? picked : null;
   const [tables, setTables] = useState<DumpTable[] | null>(null);
@@ -49,7 +51,7 @@ export function DumpPanel({ database }: { database: string }) {
 
   useEffect(() => {
     setPreview("");
-    if (!id || !connected || !chosen.length) return;
+    if (!id || !connected || unavailable || !chosen.length) return;
     let stale = false;
     const timer = setTimeout(() => {
       api.previewSqlDump(id, database, chosen, options).then(
@@ -61,7 +63,7 @@ export function DumpPanel({ database }: { database: string }) {
       stale = true;
       clearTimeout(timer);
     };
-  }, [id, connected, database, request]);
+  }, [id, connected, unavailable, database, request]);
 
   const check = (key: string, box: "structure" | "data", value: boolean) => {
     // Checking a box of the Quick method starts a custom choice from everything.
@@ -175,7 +177,7 @@ export function DumpPanel({ database }: { database: string }) {
           {empty && <div className="dump-empty" role="alert">{t("Select at least one table.")}</div>}
           <button
             className="btn pri"
-            disabled={!connected || !chosen.length || !!running || !fileName.trim()}
+            disabled={!connected || unavailable || !chosen.length || !!running || !fileName.trim()}
             onClick={() => void useBackup.getState().exportDump(id!, { database, tables: chosen, options, fileName: fileName.trim() })}
           >
             {t("Export dump")}

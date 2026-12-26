@@ -169,7 +169,7 @@ describe("the tabs", () => {
     expect(host.querySelector('[aria-label="Downloaded tools"]')).toBeNull();
   });
 
-  it("shows no notice about missing tools on the SQL dump", async () => {
+  it("offers the missing tools on the SQL dump in one notice", async () => {
     // Arrange
     api.checkBackupTools.mockRejectedValue({ kind: "other", message: "{0} was not found on this computer" });
 
@@ -177,7 +177,36 @@ describe("the tabs", () => {
     await render();
 
     // Assert
-    expect(host.querySelector(".tool-download, .main > .err")).toBeNull();
+    expect([host.querySelectorAll('[role="alert"]').length, !!host.querySelector('.tool-download [role="alert"]')]).toEqual([1, true]);
+  });
+
+  it("asks for no preview while the tools are missing", async () => {
+    // Arrange
+    api.checkBackupTools.mockRejectedValue({ kind: "other", message: "{0} was not found on this computer" });
+    vi.useFakeTimers();
+    await render();
+
+    // Act
+    await act(() => vi.runAllTimersAsync());
+    vi.useRealTimers();
+
+    // Assert
+    expect(api.previewSqlDump).not.toHaveBeenCalled();
+  });
+
+  it("reads the preview once the tools are there", async () => {
+    // Arrange
+    api.checkBackupTools.mockRejectedValue({ kind: "other", message: "{0} was not found on this computer" });
+    vi.useFakeTimers();
+    await render();
+
+    // Act
+    await act(async () => useBackup.setState({ problem: null }));
+    await act(() => vi.runAllTimersAsync());
+    vi.useRealTimers();
+
+    // Assert
+    expect(api.previewSqlDump).toHaveBeenCalled();
   });
 });
 
