@@ -12,6 +12,10 @@ const api = vi.hoisted(() => ({
 vi.mock("../../ipc", () => ({ api, toDbError: (e: unknown) => ({ kind: "sql", message: String(e) }) }));
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+// jsdom has no layout: the virtualizer needs a size to render rows.
+vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 300 });
+Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 600 });
 
 const { useApp } = await import("../../app/store");
 const { TableScreen } = await import("./TableScreen");
@@ -67,7 +71,6 @@ describe("a Cassandra table", () => {
     primaryKey: ["id"],
     rows: [["1", "Ana"]],
     clipped: [],
-    truncated: false,
   };
   const profile = { id: "a", name: "a", engine: "cassandra" as const, host: "h", port: 9042, database: "shop_dev", user: "u", ssl: "off" as const, environment: "development" as const, readOnly: false };
 

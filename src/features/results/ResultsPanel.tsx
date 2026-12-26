@@ -36,8 +36,7 @@ export function ResultsPanel({ mode, setMode }: { mode: Mode; setMode(mode: Mode
   if (run?.status === "done") {
     // CQL does not say how many rows a write changed.
     const counted = run.columns ? t("{0} rows", run.rows.length) : engineOf(active).id === "cassandra" ? "" : t("{0} rows affected", run.affected);
-    const cut = run.truncated ? ` · ${t("showing the first {0}", run.rows.length)}` : "";
-    summary = [`${counted}${cut}`, `${Math.round(run.elapsedMs)} ms`].filter(Boolean).join(" · ");
+    summary = [counted, `${Math.round(run.elapsedMs)} ms`].filter(Boolean).join(" · ");
   }
 
   return (

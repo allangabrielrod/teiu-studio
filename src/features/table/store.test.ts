@@ -10,7 +10,7 @@ const state = () => useTables.getState().tables[tableKey(table)];
 
 beforeEach(async () => {
   vi.resetAllMocks();
-  api.tableRows.mockResolvedValue({ columns: [], primaryKey: ["id"], rows: [], clipped: [], truncated: false });
+  api.tableRows.mockResolvedValue({ columns: [], primaryKey: ["id"], rows: [], clipped: [] });
   api.previewChanges.mockResolvedValue(["INSERT"]);
   useTables.setState({ tables: {} });
   useTables.getState().addRow(table);

@@ -92,6 +92,7 @@ export function CellView({ label, value, old, deleted, onChange, select, json }:
   return (
     <td
       {...select}
+      title={value ?? undefined}
       tabIndex={onChange ? 0 : undefined}
       onDoubleClick={start}
       onKeyDown={(e) => {

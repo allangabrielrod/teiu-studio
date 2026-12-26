@@ -50,14 +50,6 @@ describe("resultWarnings", () => {
     expect(warnings).toEqual([]);
   });
 
-  it("says how many rows a truncated result holds", () => {
-    // Act
-    const warnings = resultWarnings({ ...done, truncated: true });
-
-    // Assert
-    expect(warnings).toEqual([[expect.stringContaining("The query is not run again"), 1]]);
-  });
-
   it("says that values were cut", () => {
     // Act
     const warnings = resultWarnings({ ...done, clipped: true });

@@ -1271,7 +1271,7 @@ impl Session for PgSession {
                 .collect::<Result<Vec<_>>>()?;
             sql = format!("{sql} ORDER BY {}", order.join(", "));
         }
-        sql = format!("{sql} LIMIT {}", limit + 1);
+        sql = format!("{sql} LIMIT {limit}");
         let found = client
             .query(&sql, &[])
             .await
@@ -1280,7 +1280,6 @@ impl Session for PgSession {
         let mut clipped = Vec::new();
         let rows = found
             .iter()
-            .take(limit)
             .enumerate()
             .map(|(r, row)| {
                 (0..columns.len())
@@ -1301,7 +1300,6 @@ impl Session for PgSession {
             primary_key,
             rows,
             clipped,
-            truncated: found.len() > limit,
         })
     }
 

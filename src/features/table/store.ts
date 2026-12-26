@@ -3,8 +3,6 @@ import { create } from "zustand";
 import { api, toDbError, type Change, type DbError, type TableData, type TableRef } from "../../ipc";
 import * as edit from "./changes";
 
-export const TABLE_ROW_LIMIT = 1000;
-
 export interface OpenTable extends TableRef {
   connectionId: string;
 }
@@ -71,7 +69,7 @@ export const useTables = create<Tables>()((set, get) => {
       const number = (loads[tableKey(table)] = (loads[tableKey(table)] ?? 0) + 1);
       patch(table, { loading: true, loadError: null, filter });
       try {
-        const data = await api.tableRows(table.connectionId, tableRef(table), filter, TABLE_ROW_LIMIT);
+        const data = await api.tableRows(table.connectionId, tableRef(table), filter);
         if (loads[tableKey(table)] === number) patch(table, { data, loading: false });
       } catch (error) {
         if (loads[tableKey(table)] === number) patch(table, { loading: false, loadError: toDbError(error) });

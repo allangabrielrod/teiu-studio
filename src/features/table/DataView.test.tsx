@@ -7,6 +7,10 @@ const api = vi.hoisted(() => ({ tableRows: vi.fn() }));
 vi.mock("../../ipc", () => ({ api, toDbError: (e: unknown) => ({ kind: "sql", message: String(e) }) }));
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+// jsdom has no layout: the virtualizer needs a size to render rows.
+vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 300 });
+Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 600 });
 
 const { DataView } = await import("./DataView");
 const { useColumnWidths } = await import("../results/useColumnResize");
@@ -33,7 +37,6 @@ describe("DataView", () => {
       primaryKey: ["id"],
       rows: [["1", "fresh"]],
       clipped: [],
-      truncated: false,
     });
     const pending = { key: [{ column: "id", value: "1" }], original: { id: "1" }, clipped: [], values: {}, deleted: true };
     useTables.setState({ tables: { [tableKey(table)]: { ...emptyTable, changed: { '["1"]': pending } } } });
@@ -54,7 +57,6 @@ describe("DataView cell selection", () => {
     primaryKey: ["id"],
     rows: [["1", "fresh"]],
     clipped: [] as [number, number][],
-    truncated: false,
   };
   const key = [{ column: "id", value: "1" }];
   const pending = { key, original: { id: "1", note: "fresh" }, clipped: [], values: {}, deleted: false };
@@ -188,6 +190,126 @@ describe("DataView cell selection", () => {
     await resize(host, 2, "Enter");
 
     // Assert
-    expect(col(host, 2)).toBe(134);
+    expect(col(host, 2)).toBe(128);
+  });
+});
+
+describe("DataView with many rows", () => {
+  const data = {
+    columns: ["id", "note"].map((name) => ({ name, dataType: "text", nullable: true, generated: false })),
+    primaryKey: ["id"],
+    rows: Array.from({ length: 5000 }, (_, i) => [String(i), i === 4000 ? "x".repeat(40) : `n${i}`]),
+    clipped: [] as [number, number][],
+  };
+
+  async function render(changes: Partial<typeof emptyTable> = {}) {
+    useColumnWidths.setState({}, true);
+    api.tableRows.mockResolvedValue(data);
+    useTables.setState({ tables: { [tableKey(table)]: { ...emptyTable, ...changes } } });
+    const host = document.body.appendChild(document.createElement("div"));
+    await act(async () => mount(host).render(<DataView table={table} tabs={null} />));
+    return host;
+  }
+  const fire = (target: Element, event: Event) => act(async () => void target.dispatchEvent(event));
+  const key = (target: Element, name: string, init: KeyboardEventInit = {}) =>
+    fire(target, new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...init }));
+  const cell = (host: Element, row: number, column: number) => host.querySelector<HTMLElement>(`[data-cell="${row}:${column}"]`);
+  const widths = (host: Element) => [...host.querySelectorAll("col")].map((col) => col.style.width);
+  async function scrollTo(host: Element, top: number) {
+    const view = host.querySelector(".data")!;
+    // jsdom does not scroll.
+    Object.defineProperty(view, "scrollTop", { configurable: true, writable: true, value: top });
+    await fire(view, new Event("scroll"));
+  }
+  async function edit(host: Element, row: number) {
+    await act(async () => cell(host, row, 1)!.focus());
+    await key(cell(host, row, 1)!, "Enter");
+  }
+
+  it("puts only the rows in view in the document", async () => {
+    // Act
+    const host = await render();
+
+    // Assert
+    expect(host.querySelectorAll("tr[data-row]").length).toBeLessThan(40);
+  });
+
+  it("shows the rows scrolled to", async () => {
+    // Arrange
+    const host = await render();
+
+    // Act
+    await scrollTo(host, 30 * 3000);
+
+    // Assert
+    expect(cell(host, 3000, 0)!.textContent).toBe("3000");
+  });
+
+  it("keeps the column widths while scrolling", async () => {
+    // Arrange
+    const host = await render();
+    const before = widths(host);
+
+    // Act
+    await scrollTo(host, 30 * 4000);
+
+    // Assert
+    expect(widths(host)).toEqual(before);
+  });
+
+  it("makes room for a value far down the table", async () => {
+    // Act
+    const host = await render();
+
+    // Assert
+    expect(widths(host)[2]).toBe("338px");
+  });
+
+  it("shows a pending edit of a row when it is scrolled to", async () => {
+    // Arrange
+    const pending = { key: [{ column: "id", value: "3000" }], original: { id: "3000", note: "n3000" }, clipped: [], values: { note: "later" }, deleted: false };
+    const host = await render({ changed: { '["3000"]': pending } });
+
+    // Act
+    await scrollTo(host, 30 * 3000);
+
+    // Assert
+    expect(cell(host, 3000, 1)!.textContent).toBe("later ← n3000");
+  });
+
+  it("keeps the input of a cell being edited when its row is scrolled away", async () => {
+    // Arrange
+    const host = await render();
+    await edit(host, 0);
+
+    // Act
+    await scrollTo(host, 30 * 3000);
+
+    // Assert
+    expect(host.querySelector<HTMLInputElement>("input.cell-input")?.value).toBe("n0");
+  });
+
+  it("goes back to the selected cell with the arrows after scrolling away", async () => {
+    // Arrange
+    const host = await render();
+    await fire(cell(host, 2, 1)!, new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+    await scrollTo(host, 30 * 3000);
+
+    // Act
+    await key(host.querySelector(".data")!, "ArrowDown");
+
+    // Assert
+    expect(document.activeElement).toBe(cell(host, 3, 1));
+  });
+
+  it("shows a new row at the end of the table", async () => {
+    // Arrange
+    const host = await render({ added: [{ id: 1, values: { note: "typed" } }] });
+
+    // Act
+    await scrollTo(host, 30 * 4990);
+
+    // Assert
+    expect(cell(host, 5000, 1)!.textContent).toBe("typed");
   });
 });

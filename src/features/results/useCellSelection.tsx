@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type MouseEvent } from "react";
 import { isMac, keyLabel } from "../../app/shortcuts";
 import { useT } from "../../app/store";
-import { copyText, isSelected, selectedCells, type Block, type CopyFormat, type Point, type ValueAt } from "./selection";
+import { copyText, countCells, isSelected, selectedLines, type Block, type CopyFormat, type Point, type ValueAt } from "./selection";
 
 interface Grid {
   names: string[];
@@ -14,6 +14,8 @@ interface Grid {
   rows: unknown;
   /** Brings a cell into view. Without it, the cell is in the document and scrolls itself. */
   reveal?(row: number, column: number): void;
+  /** Puts a row that is off screen in the document, when only the rows in view are. */
+  mount?(row: number): void;
 }
 
 const NOTE_MS = 1800;
@@ -24,7 +26,7 @@ const moves: Record<string, Point> = { ArrowUp: [-1, 0], ArrowDown: [1, 0], Arro
 const typing = (target: EventTarget) => !!(target as Element).closest("input, select, textarea, button:not(.jcell)");
 const clamp = (n: number, count: number) => Math.max(0, Math.min(count - 1, n));
 
-export function useCellSelection({ names, rowCount, valueAt, isClipped, rows, reveal }: Grid) {
+export function useCellSelection({ names, rowCount, valueAt, isClipped, rows, reveal, mount }: Grid) {
   const t = useT();
   const ref = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<{ rows: unknown; blocks: Block[] }>({ rows, blocks: [] });
@@ -36,7 +38,7 @@ export function useCellSelection({ names, rowCount, valueAt, isClipped, rows, re
   const dragging = useRef(false);
 
   const columnCount = names.length;
-  const count = selectedCells(blocks).size;
+  const count = countCells(blocks);
   const cursor = blocks[blocks.length - 1]?.b;
   const selected = count > 0;
 
@@ -84,10 +86,11 @@ export function useCellSelection({ names, rowCount, valueAt, isClipped, rows, re
     timer.current = setTimeout(() => setNote(""), ms);
   };
   const copied = () => {
-    const cut = [...selectedCells(blocks)].filter((key) => {
-      const [r, c] = key.split(":").map(Number);
-      return isClipped(r, c);
-    }).length;
+    const lines = selectedLines(blocks);
+    let cut = 0;
+    for (const r of lines.rows) {
+      for (const c of lines.columns) if (isSelected(blocks, r, c) && isClipped(r, c)) cut++;
+    }
     const done = count === 1 ? t("Copied 1 cell") : t("Copied {0} cells", count);
     if (!cut) return say(done);
     say(`${done} · ${cut === 1 ? t("1 value was cut at 10,000 characters") : t("{0} values were cut at 10,000 characters", cut)}`, CUT_NOTE_MS);
@@ -109,6 +112,7 @@ export function useCellSelection({ names, rowCount, valueAt, isClipped, rows, re
     (cell?.hasAttribute("tabindex") ? cell : ref.current)?.focus({ preventScroll: true });
   };
   const show = (row: number, column: number) => {
+    mount?.(row);
     focus(row, column);
     if (reveal) reveal(row, column);
     else cellAt(row, column)?.scrollIntoView?.({ block: "nearest", inline: "nearest" });

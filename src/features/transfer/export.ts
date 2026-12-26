@@ -10,12 +10,6 @@ export const canExport = (run: Run | undefined): run is Run & { columns: string[
 /** What the file would be missing, said before exporting. Keys and arguments for `t()`. */
 export function resultWarnings(run: Run): [string, ...number[]][] {
   const warnings: [string, ...number[]][] = [];
-  if (run.truncated) {
-    warnings.push([
-      "Only the first {0} rows of this result were kept, and the file will hold only those. The query is not run again. To export a whole table, choose it as the source.",
-      run.rows.length,
-    ]);
-  }
   if (run.clipped) warnings.push(["Some values were longer than 10,000 characters and were cut. The file will hold them cut."]);
   return warnings;
 }

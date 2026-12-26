@@ -20,7 +20,6 @@ const data: TableData = {
   primaryKey: ["id"],
   rows: [["1", "a", "b", "c", "d", "e"]],
   clipped: [],
-  truncated: false,
 };
 const statements = ["UPDATE \"public\".\"orders\" SET \"e\" = 'two\nlines' WHERE \"id\" = '1';"];
 

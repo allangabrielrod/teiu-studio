@@ -3,8 +3,8 @@
 
 use teiu_studio_lib::drivers::postgres::PgSession;
 use teiu_studio_lib::drivers::{
-    Change, ColumnValue, DbError, Environment, ErrorKind, Profile, QueryEvent, Session, SslMode,
-    TableData, TableRef,
+    ALL_ROWS, Change, ColumnValue, DbError, Environment, ErrorKind, Profile, QueryEvent, Session,
+    SslMode, TableData, TableRef,
 };
 
 fn profile() -> Profile {
@@ -466,4 +466,20 @@ async fn does_not_delete_a_row_changed_by_someone_else() {
         (result.is_err(), names),
         (true, vec!["theirs".to_owned(), "b".to_owned()])
     );
+}
+
+#[tokio::test]
+async fn reads_every_row_with_the_largest_limit() {
+    // Arrange
+    let fixture = Fixture::new("all_rows", "(id int PRIMARY KEY)").await;
+    fixture
+        .sql("INSERT INTO {} SELECT generate_series(1, 1500)")
+        .await;
+
+    // Act
+    let data = fixture.admin.table_rows(&fixture.table, "", ALL_ROWS).await;
+    fixture.drop().await;
+
+    // Assert
+    assert_eq!(data.unwrap().rows.len(), 1500);
 }

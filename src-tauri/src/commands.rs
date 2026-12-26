@@ -19,9 +19,9 @@ use crate::drivers::mysql_import;
 use crate::drivers::oracle_import;
 use crate::drivers::sqlserver_import;
 use crate::drivers::{
-    Change, ColumnDefinition, ConnectBy, DbError, Engine, ErrorKind, HostKey, Node, NodeRef,
-    Profile, QueryEvent, Result, SchemaDiagram, ScriptSink, Session, Ssh, SshMethod, StatsSnapshot,
-    TableColumns, TableData, TableKeys, TableRef, TableStructure,
+    ALL_ROWS, Change, ColumnDefinition, ConnectBy, DbError, Engine, ErrorKind, HostKey, Node,
+    NodeRef, Profile, QueryEvent, Result, SchemaDiagram, ScriptSink, Session, Ssh, SshMethod,
+    StatsSnapshot, TableColumns, TableData, TableKeys, TableRef, TableStructure,
 };
 use crate::export::{self, ExportOptions, ExportSource};
 use crate::guard::{self, Risk, RiskKind};
@@ -655,10 +655,6 @@ async fn explain_recorded(
     result
 }
 
-/// The interface asks for every row. This is past what any result holds, and still a
-/// number each engine accepts in a `LIMIT`, `TOP` or page size.
-const ALL_ROWS: usize = i32::MAX as usize - 1;
-
 #[tauri::command]
 pub async fn run_query(
     state: State<'_, AppState>,
@@ -1193,16 +1189,9 @@ pub async fn table_rows(
     id: String,
     table: TableRef,
     filter: String,
-    limit: Option<usize>,
 ) -> Result<TableData> {
     let session = state.session(&id).await?;
-    session
-        .table_rows(
-            &table,
-            &filter,
-            limit.map_or(ALL_ROWS, |l| l.clamp(1, ALL_ROWS)),
-        )
-        .await
+    session.table_rows(&table, &filter, ALL_ROWS).await
 }
 
 #[tauri::command]

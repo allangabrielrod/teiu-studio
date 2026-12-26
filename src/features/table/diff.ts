@@ -1,6 +1,6 @@
 /** The pending edits of a table as a line diff, one file per row. */
 import type { Cell, TableData } from "../../ipc";
-import { rowsOf, type ChangedRow, type Pending, type Row } from "./changes";
+import { rowById, type ChangedRow, type Pending } from "./changes";
 
 interface Text {
   text: string;
@@ -168,7 +168,6 @@ const keyName = (columns: string[], values: Record<string, Cell>) =>
 /** One file for each row `toChanges` sends, in the same order. */
 export function diffRows(data: TableData, pending: Pending): FileDiff[] {
   const types = new Map(data.columns.map((column) => [column.name, column.dataType]));
-  const loaded = new Map<string, Row>(rowsOf(data).map((row) => [row.id, row]));
   // The table's order, then any column only the edits still know of.
   const columnsOf = (...rows: Record<string, Cell>[]) =>
     [...new Set([...types.keys(), ...rows.flatMap(Object.keys)])].filter((column) => rows.some((row) => column in row));
@@ -187,7 +186,7 @@ export function diffRows(data: TableData, pending: Pending): FileDiff[] {
 
   const changed = ([id, row]: [string, ChangedRow]) => {
     // A column added after the first edit is not in the pending snapshot.
-    const original = { ...loaded.get(id)?.original, ...row.original };
+    const original = { ...rowById(data, id)?.original, ...row.original };
     const after = row.deleted ? {} : { ...original, ...row.values };
     const columns = columnsOf(original, after).map((column) => {
       const type = types.get(column) ?? "";

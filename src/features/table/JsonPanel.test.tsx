@@ -7,6 +7,10 @@ const api = vi.hoisted(() => ({ tableRows: vi.fn(), applyChanges: vi.fn() }));
 vi.mock("../../ipc", () => ({ api, toDbError: (e: unknown) => ({ kind: "sql", message: String(e) }) }));
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+// jsdom has no layout: the virtualizer needs a size to render rows.
+vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 300 });
+Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 600 });
 
 const { DataView } = await import("./DataView");
 const { useTables, tableKey } = await import("./store");
@@ -29,7 +33,6 @@ async function open(value: string | null = stored, { readOnly = false, clipped =
     primaryKey: ["id"],
     rows: [["1", value]],
     clipped: clipped ? [[0, 1]] : [],
-    truncated: false,
   });
   useApp.setState({ connections: [{ id: "a", engine: "postgres", readOnly } as never], activeId: "a" });
   const host = document.body.appendChild(document.createElement("div"));

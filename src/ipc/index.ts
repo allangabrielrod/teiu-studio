@@ -311,7 +311,6 @@ export interface TableData {
   rows: Cell[][];
   /** Row and column of the values that arrived cut. */
   clipped: [number, number][];
-  truncated: boolean;
 }
 
 export interface ColumnValue {
@@ -846,8 +845,7 @@ export const api = {
   /** Its queries are kept, in no folder. */
   deleteFolder: (name: string) => invoke<void>("delete_folder", { name }),
   markSavedRun: (id: string) => invoke<void>("mark_saved_run", { id }),
-  tableRows: (id: string, table: TableRef, filter: string, limit: number | null) =>
-    invoke<TableData>("table_rows", { id, table, filter, limit }),
+  tableRows: (id: string, table: TableRef, filter: string) => invoke<TableData>("table_rows", { id, table, filter }),
   previewChanges: (id: string, table: TableRef, changes: Change[]) =>
     invoke<string[]>("preview_changes", { id, table, changes }),
   applyChanges: (id: string, table: TableRef, changes: Change[]) =>

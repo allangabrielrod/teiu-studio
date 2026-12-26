@@ -33,25 +33,46 @@ export interface Row {
 
 export const noChanges: Pending = { changed: {}, added: [] };
 
-export function rowsOf(data: TableData): Row[] {
-  const cut = new Set(data.clipped.map(([r, c]) => `${r}:${c}`));
-  return data.rows.map((cells, r) => {
-    const original = Object.fromEntries(data.columns.map((column, c) => [column.name, cells[c]]));
-    const clipped = new Set(data.columns.filter((_, c) => cut.has(`${r}:${c}`)).map((column) => column.name));
+// A table may have hundreds of thousands of rows: what is derived from a load is derived once.
+const derived = new WeakMap<TableData, { rows: Row[]; byId: Map<string, Row> }>();
+const nothingCut = new Set<string>();
+
+function derive(data: TableData) {
+  const known = derived.get(data);
+  if (known) return known;
+  const cut = new Map<number, Set<string>>();
+  for (const [r, c] of data.clipped) {
+    const columns = cut.get(r) ?? new Set<string>();
+    cut.set(r, columns.add(data.columns[c].name));
+  }
+  const names = data.columns.map((column) => column.name);
+  const byId = new Map<string, Row>();
+  const rows = data.rows.map((cells, r) => {
+    const original: Record<string, Cell> = {};
+    for (let c = 0; c < names.length; c++) original[names[c]] = cells[c];
+    const clipped = cut.get(r) ?? nothingCut;
     const whole = data.primaryKey.length > 0 && !data.primaryKey.some((name) => clipped.has(name));
     const key = whole ? data.primaryKey.map((name) => ({ column: name, value: original[name] })) : null;
-    return { id: key ? JSON.stringify(key.map((k) => k.value)) : `row ${r}`, original, clipped, key };
+    const row: Row = { id: key ? JSON.stringify(key.map((k) => k.value)) : `row ${r}`, original, clipped, key };
+    byId.set(row.id, row);
+    return row;
   });
+  const result = { rows, byId };
+  derived.set(data, result);
+  return result;
 }
+
+export const rowsOf = (data: TableData): Row[] => derive(data).rows;
+
+export const rowById = (data: TableData, id: string): Row | undefined => derive(data).byId.get(id);
 
 /** The loaded rows, then the changed ones the filter leaves out, so nothing pends unseen. */
 export function visibleRows(data: TableData, pending: Pending): Row[] {
-  const loaded = rowsOf(data);
-  const shown = new Set(loaded.map((row) => row.id));
+  const { rows, byId } = derive(data);
   const others = Object.entries(pending.changed)
-    .filter(([id]) => !shown.has(id))
+    .filter(([id]) => !byId.has(id))
     .map(([id, row]) => ({ id, key: row.key, original: row.original, clipped: new Set(row.clipped) }));
-  return [...loaded, ...others];
+  return others.length ? rows.concat(others) : rows;
 }
 
 const entry = (pending: Pending, row: Row): ChangedRow =>

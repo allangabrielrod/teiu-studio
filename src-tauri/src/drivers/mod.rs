@@ -495,8 +495,11 @@ pub struct TableData {
     pub rows: Vec<Vec<Option<String>>>,
     /// Row and column of the values that were too long to send whole.
     pub clipped: Vec<(usize, usize)>,
-    pub truncated: bool,
 }
+
+/// The interface asks for every row. This is past what any result holds, and still a
+/// number each engine accepts in a `LIMIT`, `TOP` or page size.
+pub const ALL_ROWS: usize = i32::MAX as usize - 1;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ColumnValue {

@@ -172,6 +172,7 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [ ] Try cell selection and copy in the native window on each system, with the system's Copy
   menu and a paste into a spreadsheet (#178)
 - [x] Resize columns in the results grid and the table editor's data (#185)
+- [x] Every row in the table editor's data, drawing only the rows in view
 - [ ] Try column resizing in the native window on each system (#185)
 - [x] The other tools: `sample_rows`, `er_diagram`, `run_write`, `saved_queries`, `save_query`,
   `history`, `explain`, `profile`, `export`, `import`, `list_backups`, `backup`, `restore` (#32)
