@@ -1,14 +1,20 @@
 import { useEffect } from "react";
 import { useT } from "../../app/store";
 import { errorDetail, errorMessage } from "../../app/errors";
+import type { DbError } from "../../ipc";
 import { fileSize } from "./backup";
+import { Problem } from "./Problem";
 import { useTools } from "./tools";
 
 /** How close to the size a download is when the rest is checking and unpacking. */
 const LAST_BYTES = 512 * 1024;
 
-/** Offers the download of the tools this computer lacks, and follows it. */
-export function DownloadOffer({ connectionId, missing }: { connectionId: string; missing: boolean }) {
+/**
+ * What keeps the tools from working. When they can be downloaded, the same panel offers it
+ * and follows the download, so that there is one notice and not two.
+ */
+export function DownloadOffer({ connectionId, problem }: { connectionId: string; problem: DbError | null }) {
+  const missing = !!problem;
   const t = useT();
   const { offer, downloading, failure } = useTools();
 
@@ -17,12 +23,16 @@ export function DownloadOffer({ connectionId, missing }: { connectionId: string;
   }, [connectionId, missing]);
 
   const tools = downloading?.tools ?? (missing && offer?.connectionId === connectionId ? offer.tools : null);
-  if (!tools) return null;
+  if (!tools) return problem ? <Problem error={problem} /> : null;
   const names = t("{0} and {1}", ...tools.tools);
   return (
     <section className="panel tool-download" aria-label={t("Download the tools")}>
-      <div className="bar"><b>{t("Download the tools")}</b></div>
+      <div className="bar" role={problem ? "alert" : undefined}>
+        <b>{problem ? errorMessage(t, problem) : t("Download the tools")}</b>
+      </div>
       <div className="panel-body">
+        {problem?.detail && <div className="mono">{errorDetail(t, problem)}</div>}
+        {problem?.hint && <div className="mu">{t(problem.hint)}</div>}
         <div>{t("{0}, version {1}: {2} from {3}.", names, tools.version, fileSize(tools.size), tools.origin)}</div>
         <div className="mu">
           {t(

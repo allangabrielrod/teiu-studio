@@ -74,7 +74,7 @@ describe("BackupScreen", () => {
     listBackups.mockReset().mockResolvedValue(listing);
     setBackupSchedule.mockReset().mockResolvedValue(undefined);
     checkBackupTools.mockReset().mockResolvedValue(undefined);
-    useBackup.setState({ backups: [], schedules: [], problem: null, running: null, picked: null, failure: null, restored: null });
+    useBackup.setState({ backups: [], schedules: [], problem: null, running: null, picked: null, failure: null, restored: null, tab: "full" });
     connectTo(connection);
     host = document.body.appendChild(document.createElement("div"));
     root = createRoot(host);
@@ -326,7 +326,7 @@ describe("BackupScreen of a MySQL connection", () => {
     restoreBackup.mockReset().mockResolvedValue(undefined);
     listBackups.mockReset().mockResolvedValue(listing);
     checkBackupTools.mockReset().mockResolvedValue(undefined);
-    useBackup.setState({ backups: [], schedules: [], problem: null, running: null, picked: null, failure: null, restored: null });
+    useBackup.setState({ backups: [], schedules: [], problem: null, running: null, picked: null, failure: null, restored: null, tab: "full" });
     connectTo(mysql);
     host = document.body.appendChild(document.createElement("div"));
     root = createRoot(host);
@@ -379,7 +379,7 @@ describe("BackupScreen of a SQL Server connection", () => {
     listBackups.mockReset().mockResolvedValue({ ...listing, backups: [onServer] });
     setBackupSchedule.mockReset().mockResolvedValue(undefined);
     checkBackupTools.mockReset().mockResolvedValue(undefined);
-    useBackup.setState({ backups: [], schedules: [], problem: null, running: null, picked: null, failure: null, restored: null });
+    useBackup.setState({ backups: [], schedules: [], problem: null, running: null, picked: null, failure: null, restored: null, tab: "full" });
     connectTo(sqlServer);
     host = document.body.appendChild(document.createElement("div"));
     root = createRoot(host);

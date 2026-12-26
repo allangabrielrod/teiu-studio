@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { engineOf, worksWith } from "../../app/engines";
+import { useBackup } from "../backup/backup";
 import { useActive, useApp, useT } from "../../app/store";
 import type { DbError } from "../../ipc";
 import { walker } from "../../theme";
@@ -130,7 +131,16 @@ function BackupOffer() {
   return (
     <>
       <span className="mu">{t("Restore from a backup if this was a mistake.")}</span>
-      <button className="btn" onClick={() => useApp.getState().show({ name: "backup" })}>{t("Open backups")}</button>
+      <button
+        className="btn"
+        onClick={() => {
+          // Restoring is on the full backups, not on the SQL dump the screen opens with.
+          useBackup.getState().showTab("full");
+          useApp.getState().show({ name: "backup" });
+        }}
+      >
+        {t("Open backups")}
+      </button>
     </>
   );
 }

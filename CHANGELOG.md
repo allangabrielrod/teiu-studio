@@ -54,6 +54,8 @@ All notable changes are listed here. The format follows
 
 ### Changed
 
+- **Backup and restore** opens on the SQL dump tab, which is now the first. The downloaded
+  tools and their notices are on **Full backups** only.
 - The first run screen has a **Choose a theme** button that opens Settings, as in the design,
   in place of the theme list (#187).
 - **Review changes** shows a diff by row, unified or side by side, with long lines wrapped and
@@ -65,6 +67,7 @@ All notable changes are listed here. The format follows
 
 ### Fixed
 
+- One notice, not two, says that the backup tools are missing and offers to download them.
 - The preview on the SQL dump tab is highlighted as SQL.
 - The query planner works with MySQL 9, whose plans it could not read (#194).
 - The object tree opens on MariaDB and MySQL 5.7, which refused one of its settings (#194).

@@ -112,6 +112,18 @@ it("offers the backups after a destructive statement that returns an empty resul
   expect(openBackups(host)).toBeDefined();
 });
 
+it("opens the full backups, which restore, from the offer", async () => {
+  // Arrange
+  const host = await renderAffected(true);
+  useBackup.setState({ tab: "dump" });
+
+  // Act
+  await act(async () => openBackups(host)!.click());
+
+  // Assert
+  expect(useBackup.getState().tab).toBe("full");
+});
+
 it("does not offer the backups over the rows of an ordinary query", async () => {
   // Act
   const host = await renderAffected(false, { columns: ["id"], rows: [["1"]] });
