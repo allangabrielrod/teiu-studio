@@ -670,11 +670,12 @@ async fn keeps_the_logins_inside_the_security_folder() {
 }
 
 #[tokio::test]
-async fn says_that_a_server_without_an_agent_has_no_jobs() {
+async fn lists_no_jobs_on_a_server_that_has_none() {
     if !sqlserver_server::available() {
         return;
     }
-    // Arrange: the test server is Azure SQL Edge, which has no Agent.
+    // Arrange: CI's SQL Server has an Agent with no jobs; Azure SQL Edge, used on
+    // ARM computers, has no Agent and says so.
     let session = writable().await;
     let node = NodeRef {
         kind: "jobs".into(),
@@ -685,10 +686,10 @@ async fn says_that_a_server_without_an_agent_has_no_jobs() {
     let result = session.children(&node).await;
 
     // Assert
-    assert_eq!(
-        result.unwrap_err().message,
-        "This server has no SQL Server Agent"
-    );
+    match result {
+        Ok(jobs) => assert!(jobs.is_empty(), "{}", jobs.len()),
+        Err(error) => assert_eq!(error.message, "This server has no SQL Server Agent"),
+    }
 }
 
 #[tokio::test]
