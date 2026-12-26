@@ -180,6 +180,15 @@ pub fn words(statement: &str) -> Vec<String> {
         .collect()
 }
 
+/// The strings of one statement, quotes included.
+pub fn texts(statement: &str) -> Vec<&str> {
+    code(statement)
+        .into_iter()
+        .filter(|(kind, _)| *kind == Kind::Text)
+        .map(|(_, text)| text)
+        .collect()
+}
+
 fn has_words(tokens: &[(Kind, &str)], first: &str, second: &[&str]) -> bool {
     tokens.windows(2).any(|pair| {
         pair[0].1.eq_ignore_ascii_case(first)

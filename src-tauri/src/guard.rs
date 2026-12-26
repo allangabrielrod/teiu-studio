@@ -94,16 +94,19 @@ fn risk_of(statement: &Statement) -> Option<Risk> {
         Statement::Drop { names, .. } => {
             risk(RiskKind::Drop, names.first().map(ToString::to_string))
         }
-        Statement::DropFunction(_)
-        | Statement::DropProcedure { .. }
-        | Statement::DropTrigger(_)
-        | Statement::DropPolicy(_)
-        | Statement::DropExtension(_) => risk(RiskKind::Drop, None),
+        // MariaDB's, which drops the table that was there.
+        Statement::CreateTable(create) if create.or_replace => {
+            risk(RiskKind::Drop, Some(create.name.to_string()))
+        }
+        Statement::DropDomain(domain) => risk(RiskKind::Drop, Some(domain.name.to_string())),
         Statement::AlterTable(alter)
-            if alter
-                .operations
-                .iter()
-                .any(|o| matches!(o, AlterTableOperation::DropColumn { .. })) =>
+            if alter.operations.iter().any(|o| {
+                matches!(
+                    o,
+                    AlterTableOperation::DropColumn { .. }
+                        | AlterTableOperation::DropPartitions { .. }
+                )
+            }) =>
         {
             risk(RiskKind::Drop, Some(alter.name.to_string()))
         }
@@ -128,6 +131,8 @@ fn risk_of(statement: &Statement) -> Option<Risk> {
         {
             risk(RiskKind::MergeDelete, table_name(&merge.table))
         }
+        // Every other kind of DROP, those a newer parser learns to read included.
+        other if other.to_string().starts_with("DROP ") => risk(RiskKind::Drop, None),
         _ => None,
     }
 }
@@ -142,6 +147,26 @@ fn mentions_destructive_command(engine: Engine, sql: &str) -> bool {
             .any(|k| word.value.eq_ignore_ascii_case(k)),
         _ => false,
     })
+}
+
+/// Whether a MySQL script runs text as SQL, with `PREPARE` or MariaDB's `EXECUTE
+/// IMMEDIATE`, and a string of it names a destructive command. The string may be
+/// set in a variable before, so those of every statement count.
+fn runs_destructive_text(statements: &[crate::import::Statement]) -> bool {
+    let runs_text = statements.iter().any(|statement| {
+        let words = mysql_script::leading_words(&statement.sql, 2);
+        match words.first().map(String::as_str) {
+            Some("PREPARE") => true,
+            Some("EXECUTE") => words.get(1).is_some_and(|word| word == "IMMEDIATE"),
+            _ => false,
+        }
+    });
+    runs_text
+        && statements.iter().any(|statement| {
+            mysql_script::texts(&statement.sql)
+                .iter()
+                .any(|text| tsql::mentions_destructive(text))
+        })
 }
 
 /// The risks of one statement, or of a whole script of an engine that needs no
@@ -226,10 +251,18 @@ pub fn analyze(engine: Engine, sql: &str) -> Vec<Risk> {
     }
     // MySQL is split as the driver splits it, `DELIMITER` included.
     if engine == Engine::Mysql {
-        return mysql_script::split(sql)
+        let statements = mysql_script::split(sql);
+        let mut risks: Vec<Risk> = statements
             .iter()
             .flat_map(|statement| risks_of(engine, &statement.sql))
             .collect();
+        if risks.is_empty() && runs_destructive_text(&statements) {
+            risks.push(Risk {
+                kind: RiskKind::Unknown,
+                object: None,
+            });
+        }
+        return risks;
     }
     risks_of(engine, sql)
 }
@@ -604,6 +637,96 @@ mod tests {
 
         // Assert
         assert_eq!(risks[0].object.as_deref(), Some("`o`"));
+    }
+
+    #[test]
+    fn flags_a_dropped_domain() {
+        // Act
+        let risks = analyze(Engine::Postgres, "DROP DOMAIN email CASCADE");
+
+        // Assert
+        assert_eq!(risks[0].object.as_deref(), Some("email"));
+    }
+
+    #[test]
+    fn flags_a_kind_of_drop_it_has_no_rule_for() {
+        // Act
+        let found = kinds("DROP OPERATOR + (int, int)");
+
+        // Assert
+        assert_eq!(found, [RiskKind::Drop]);
+    }
+
+    #[test]
+    fn flags_a_dropped_partition() {
+        // Act
+        let found = mysql("ALTER TABLE sales DROP PARTITION (p0)");
+
+        // Assert
+        assert_eq!(found, [RiskKind::Drop]);
+    }
+
+    #[test]
+    fn flags_a_table_created_over_another() {
+        // Act
+        let found = mysql("CREATE OR REPLACE TABLE orders (id INT)");
+
+        // Assert
+        assert_eq!(found, [RiskKind::Drop]);
+    }
+
+    #[test]
+    fn allows_a_new_table() {
+        // Act
+        let found = mysql("CREATE TABLE orders (id INT)");
+
+        // Assert
+        assert_eq!(found, []);
+    }
+
+    #[test]
+    fn asks_about_a_prepared_text_that_drops() {
+        // Act
+        let found = mysql("PREPARE s FROM 'DROP TABLE orders'; EXECUTE s");
+
+        // Assert
+        assert_eq!(found, [RiskKind::Unknown]);
+    }
+
+    #[test]
+    fn asks_about_a_prepared_variable_that_drops() {
+        // Act
+        let found = mysql("SET @sql = 'DROP TABLE orders'; PREPARE s FROM @sql");
+
+        // Assert
+        assert_eq!(found, [RiskKind::Unknown]);
+    }
+
+    #[test]
+    fn asks_about_text_executed_at_once_that_deletes() {
+        // Act
+        let found = mysql("EXECUTE IMMEDIATE 'DELETE FROM orders'");
+
+        // Assert
+        assert_eq!(found, [RiskKind::Unknown]);
+    }
+
+    #[test]
+    fn allows_a_prepared_text_that_only_reads() {
+        // Act
+        let found = mysql("PREPARE s FROM 'SELECT 1'");
+
+        // Assert
+        assert_eq!(found, []);
+    }
+
+    #[test]
+    fn allows_a_destructive_word_in_text_that_is_not_run() {
+        // Act
+        let found = mysql("INSERT INTO notes VALUES ('drop the old table')");
+
+        // Assert
+        assert_eq!(found, []);
     }
 
     #[test]
