@@ -10,6 +10,7 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- An install script for macOS and Linux: `curl -fsSL … | sh`, see the README.
 - Settings › Editor: choose the code font (four bundled families, an installed one or a typed
   name), its size from 10 to 24 px, line height, weight and ligatures, with a live preview,
   and whether result grids use it too. Indentation can be spaces or tabs, 2, 4 or 8 wide,

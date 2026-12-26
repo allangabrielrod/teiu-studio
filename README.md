@@ -7,6 +7,8 @@
 
 # Teiú Studio
 
+[teiu.studio](https://teiu.studio)
+
 [![CI](https://github.com/allangabrielrod/teiu-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/allangabrielrod/teiu-studio/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-A3DF72.svg)](LICENSE.md)
 
@@ -38,7 +40,15 @@ See [TASKS.md](TASKS.md) for what is next.
 
 ## Install
 
-Download the installer for your system from the [releases](https://github.com/allangabrielrod/teiu-studio/releases) page: `arm64` for Apple silicon and other ARM computers, `x64` for the rest.
+On macOS and Linux, this installs the newest release and checks its checksum:
+
+```sh
+curl -fsSL https://teiu.studio/install.sh | sh
+```
+
+On Linux it installs the `.deb` or `.rpm` with `sudo`, or else the AppImage. A download made this way is not quarantined by macOS, so the app opens without the warning described below.
+
+Or download the installer for your system from the [releases](https://github.com/allangabrielrod/teiu-studio/releases) page: `arm64` for Apple silicon and other ARM computers, `x64` for the rest.
 
 | System | Files |
 |---|---|

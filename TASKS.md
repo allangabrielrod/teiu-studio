@@ -197,6 +197,8 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 
 ## Release
 
+- [x] Install script for macOS and Linux (`install.sh`)
+- [x] Landing page at teiu.studio (`site/`), published by the site workflow
 - [x] Release workflow on version tags, creating a draft GitHub release
 - [x] x64 and ARM64 builds for macOS, Linux and Windows, built by the release workflow
 - [ ] Cover the same targets in the CI build
