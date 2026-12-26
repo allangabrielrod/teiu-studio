@@ -520,7 +520,7 @@ pub(super) async fn read(
             .collect::<Result<Vec<_>>>()?;
         sql = format!("{sql} ORDER BY {}", order.join(", "));
     }
-    sql = format!("{sql} LIMIT {}", limit + 1);
+    sql = format!("{sql} LIMIT {limit}");
     // Writing a file on the server is not stopped by the transaction.
     if !mysql_script::reads_only(&sql) {
         return Err(DbError::new(
@@ -536,7 +536,6 @@ pub(super) async fn read(
     let mut clipped = Vec::new();
     let rows = found
         .iter()
-        .take(limit)
         .enumerate()
         .map(|(r, row)| {
             (0..shape.columns.len())
@@ -567,7 +566,6 @@ pub(super) async fn read(
         primary_key: shape.primary_key.clone(),
         rows,
         clipped,
-        truncated: found.len() > limit,
     };
     Ok((data, shape))
 }

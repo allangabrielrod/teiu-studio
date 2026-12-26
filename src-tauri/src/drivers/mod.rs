@@ -15,6 +15,7 @@ mod mysql_edit;
 pub mod mysql_import;
 mod mysql_plan;
 mod mysql_profile;
+mod mysql_roles;
 mod mysql_structure;
 pub mod oracle;
 mod oracle_diagram;
@@ -25,16 +26,21 @@ mod oracle_literal;
 mod oracle_plan;
 mod oracle_profile;
 mod oracle_relay;
+mod oracle_roles;
 mod oracle_stop;
 mod oracle_structure;
 mod oracle_value;
 pub mod postgres;
 mod postgres_diagram;
 mod postgres_edit;
+mod postgres_objects;
 mod postgres_profile;
+mod postgres_roles;
 mod postgres_structure;
 pub(crate) mod redis_gate;
 pub mod redis_store;
+pub mod roles;
+mod roles_admin;
 pub mod sqlserver;
 pub mod sqlserver_backup;
 mod sqlserver_diagram;
@@ -43,6 +49,7 @@ mod sqlserver_export;
 pub mod sqlserver_import;
 mod sqlserver_plan;
 mod sqlserver_profile;
+mod sqlserver_roles;
 mod sqlserver_structure;
 mod sqlserver_value;
 
@@ -54,6 +61,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 
 use crate::import::{ImportData, Imported, Statement};
+use crate::versions::{self, Feature, Release};
 
 /// The database product a connection talks to.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -441,6 +449,25 @@ pub struct ColumnType {
     pub data_type: String,
 }
 
+/// A table of an SQL dump.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DumpTable {
+    pub schema: String,
+    pub name: String,
+    /// The planner's estimate, if the table was ever analyzed.
+    pub rows: Option<i64>,
+}
+
+/// A snapshot the server keeps for as long as this value lives.
+pub struct Snapshot {
+    pub name: String,
+    pub held: Box<dyn std::any::Any + Send + Sync>,
+}
+
+fn no_dumps(engine: Engine) -> DbError {
+    DbError::other("This is not available for {0} yet").arg(engine.name())
+}
+
 /// A table of the database the session is on.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TableRef {
@@ -468,8 +495,11 @@ pub struct TableData {
     pub rows: Vec<Vec<Option<String>>>,
     /// Row and column of the values that were too long to send whole.
     pub clipped: Vec<(usize, usize)>,
-    pub truncated: bool,
 }
+
+/// The interface asks for every row. This is past what any result holds, and still a
+/// number each engine accepts in a `LIMIT`, `TOP` or page size.
+pub const ALL_ROWS: usize = i32::MAX as usize - 1;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ColumnValue {
@@ -634,6 +664,10 @@ pub type ScriptSink<'a> = &'a mut (dyn FnMut(&str) + Send);
 /// Fails to stop the read, for example when the rows cannot be written.
 pub type RowSink<'a> = &'a mut (dyn FnMut(ReadItem) -> Result<()> + Send);
 
+fn no_objects(engine: Engine) -> DbError {
+    DbError::new(ErrorKind::Other, "This is not available for {0} yet").arg(engine.name())
+}
+
 #[async_trait]
 pub trait Session: Send + Sync {
     /// The engine it talks to, which decides how scripts are read.
@@ -646,11 +680,40 @@ pub trait Session: Send + Sync {
     fn keys(&self) -> Option<&dyn keys::KeyStore> {
         None
     }
+    /// The users and permissions of an engine that manages them here.
+    fn roles(&self) -> Option<&dyn roles::RoleStore> {
+        None
+    }
     /// The backups of an engine whose server writes and reads them itself.
     fn server_backups(&self) -> Option<&dyn sqlserver_backup::ServerBackups> {
         None
     }
     async fn children(&self, node: &NodeRef) -> Result<Vec<Node>>;
+    /// The tables an SQL dump of `database` can hold.
+    async fn dump_tables(&self, _database: &str) -> Result<Vec<DumpTable>> {
+        Err(no_dumps(self.engine()))
+    }
+    /// A view of `database` at one moment, for the passes of an SQL dump.
+    async fn export_snapshot(&self, _database: &str) -> Result<Snapshot> {
+        Err(no_dumps(self.engine()))
+    }
+    /// The statements that would create an object of the tree again.
+    async fn object_definition(&self, _object: &NodeRef) -> Result<String> {
+        Err(no_objects(self.engine()))
+    }
+    /// The statement `drop_object` runs for the same object, every name quoted.
+    async fn drop_statement(&self, _object: &NodeRef) -> Result<String> {
+        Err(no_objects(self.engine()))
+    }
+    /// Runs that statement in a transaction of a session of its own.
+    async fn drop_object(
+        &self,
+        _object: &NodeRef,
+        _statement: &str,
+        _sent: ScriptSink<'_>,
+    ) -> Result<()> {
+        Err(no_objects(self.engine()))
+    }
     /// Runs a script, sending at most `limit` rows of each result set.
     async fn execute(&self, sql: &str, limit: usize, sink: EventSink<'_>) -> Result<()>;
     /// Runs one statement under `EXPLAIN ANALYZE` and returns the plan as JSON.
@@ -725,8 +788,20 @@ pub trait Session: Send + Sync {
     /// own. Nothing is kept if it fails or `cancel` becomes true first, unless
     /// the error says it is partial.
     async fn import(&self, data: &ImportData, cancel: watch::Receiver<bool>) -> Result<Imported>;
+    /// The server's version and product.
+    async fn release(&self) -> Result<Release>;
     /// The server's major version, such as 17.
-    async fn server_version(&self) -> Result<u32>;
+    async fn server_version(&self) -> Result<u32> {
+        Ok(self.release().await?.version.0)
+    }
+    /// Refuses what the server is too old to do. A server that does not say its
+    /// version is left to answer for itself.
+    async fn require(&self, feature: Feature) -> Result<()> {
+        match self.release().await {
+            Ok(release) => versions::require(self.engine(), release, feature),
+            Err(_) => Ok(()),
+        }
+    }
     /// Whether writing is enabled.
     fn writable(&self) -> bool;
     /// A local port that leads to this session's server through its tunnel, for a

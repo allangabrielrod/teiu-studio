@@ -1,3 +1,4 @@
+use crate::versions::{Release, Version};
 use std::collections::HashMap;
 use std::io::ErrorKind as IoErrorKind;
 use std::pin::pin;
@@ -21,17 +22,21 @@ use tokio_postgres::tls::MakeTlsConnect;
 use tokio_postgres::{CancelToken, Client, Config, SimpleQueryMessage};
 use tokio_postgres_rustls::MakeRustlsConnect;
 
+use super::roles::RoleStore;
 use super::{
-    Change, Column, ColumnDefinition, ColumnType, ColumnValue, DbError, ErrorKind, EventSink,
-    Index, Node, NodeRef, Profile, QueryEvent, ReadItem, Result, RowSink, SchemaDiagram,
-    ScriptSink, Session, SslMode, StatsSnapshot, StructureColumn, TableColumns, TableData,
-    TableRef, TableStructure,
+    Change, Column, ColumnDefinition, ColumnType, ColumnValue, DbError, DumpTable, ErrorKind,
+    EventSink, Index, Node, NodeRef, Profile, QueryEvent, ReadItem, Result, RowSink, SchemaDiagram,
+    ScriptSink, Session, Snapshot, SslMode, StatsSnapshot, StructureColumn, TableColumns,
+    TableData, TableRef, TableStructure,
 };
-use super::{postgres_diagram, postgres_edit, postgres_profile, postgres_structure};
+use super::{
+    postgres_diagram, postgres_edit, postgres_objects, postgres_profile, postgres_roles,
+    postgres_structure,
+};
 use crate::import::{self, ImportData, Imported};
 use crate::ssh::{Forward, SshAccess, Tunnel};
 
-pub(super) const ROWS_PER_EVENT: usize = 200;
+pub(super) const ROWS_PER_EVENT: usize = 2000;
 pub(super) const MAX_CELL_CHARS: usize = 10_000;
 const ROWS_PER_INSERT: usize = 500;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -219,6 +224,8 @@ pub struct PgSession {
     cancel_asked: AtomicBool,
     /// One catalog session per database, so browsing never waits on the editor.
     meta: Mutex<HashMap<String, Arc<Client>>>,
+    /// The reviewed changes to users and groups, waiting to be applied.
+    pub(super) role_plan: std::sync::Mutex<Option<postgres_roles::Plan>>,
 }
 
 impl PgSession {
@@ -265,10 +272,11 @@ impl PgSession {
             timeout: Default::default(),
             cancel_asked: Default::default(),
             meta: Default::default(),
+            role_plan: Default::default(),
         })
     }
 
-    async fn meta(&self, database: Option<&str>) -> Result<Arc<Client>> {
+    pub(super) async fn meta(&self, database: Option<&str>) -> Result<Arc<Client>> {
         let database = database.unwrap_or(&self.profile.database);
         let mut clients = self.meta.lock().await;
         if let Some(client) = clients.get(database).filter(|c| !c.is_closed()) {
@@ -283,6 +291,11 @@ impl PgSession {
     async fn open_session(&self, database: &str) -> Result<Client> {
         let tunnel = self.tunnel.as_ref();
         open(&self.profile, &self.password, database, &self.tls, tunnel).await
+    }
+
+    /// Another session on the database this one is on.
+    pub(super) async fn open_current(&self) -> Result<Client> {
+        self.open_session(&self.profile.database).await
     }
 
     /// Asks the server to stop what the session behind `token` is running. The
@@ -317,7 +330,7 @@ impl PgSession {
     }
 
     /// Refuses to write unless the profile allows it and writing was enabled.
-    fn check_writable(&self) -> Result<()> {
+    pub(super) fn check_writable(&self) -> Result<()> {
         if !self.writable.load(Ordering::SeqCst) {
             return Err(DbError::new(
                 ErrorKind::ReadOnly,
@@ -783,6 +796,15 @@ fn folder(label: &str, icon: &'static str, kind: &str, parent: &NodeRef) -> Node
     }
 }
 
+/// Leaves that open in a tab of their own.
+fn objects(names: Vec<String>, kind: &str, icon: &'static str, parent: &NodeRef) -> Vec<Node> {
+    let mut nodes = leaves(names, icon, parent);
+    for node in &mut nodes {
+        node.node.kind = kind.to_owned();
+    }
+    nodes
+}
+
 fn leaves(names: Vec<String>, icon: &'static str, parent: &NodeRef) -> Vec<Node> {
     names
         .into_iter()
@@ -811,6 +833,10 @@ const IN_TABLE: &str = "(SELECT c.oid FROM pg_class c JOIN pg_namespace n ON n.o
 impl Session for PgSession {
     fn engine(&self) -> Engine {
         Engine::Postgres
+    }
+
+    fn roles(&self) -> Option<&dyn RoleStore> {
+        Some(self)
     }
 
     async fn children(&self, at: &NodeRef) -> Result<Vec<Node>> {
@@ -896,8 +922,8 @@ impl Session for PgSession {
                     })
                     .collect()
             }
-            "sequences" => leaves(self.names(database, RELATIONS, &[schema, "S"]).await?, "sequence", at),
-            "functions" => leaves(
+            "sequences" => objects(self.names(database, RELATIONS, &[schema, "S"]).await?, "sequence", "sequence", at),
+            "functions" => objects(
                 self.names(
                     database,
                     "SELECT p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')' \
@@ -907,9 +933,10 @@ impl Session for PgSession {
                 )
                 .await?,
                 "function",
+                "function",
                 at,
             ),
-            "types" => leaves(
+            "types" => objects(
                 self.names(
                     database,
                     "SELECT t.typname::text FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace \
@@ -918,6 +945,7 @@ impl Session for PgSession {
                     &[schema],
                 )
                 .await?,
+                "type",
                 "type",
                 at,
             ),
@@ -963,6 +991,79 @@ impl Session for PgSession {
             }
             other => return Err(DbError::other("Unknown tree node: {0}").arg(other)),
         })
+    }
+
+    async fn object_definition(&self, object: &NodeRef) -> Result<String> {
+        let client = self.meta(object.database.as_deref()).await?;
+        postgres_objects::definition(&client, object).await
+    }
+
+    async fn drop_statement(&self, object: &NodeRef) -> Result<String> {
+        let client = self.meta(object.database.as_deref()).await?;
+        postgres_objects::drop_statement(&client, object).await
+    }
+
+    async fn dump_tables(&self, database: &str) -> Result<Vec<DumpTable>> {
+        let client = self.meta(Some(database)).await?;
+        // Tables of extensions are created with their extension, not dumped.
+        let sql = "SELECT n.nspname::text, c.relname::text, \
+                   CASE WHEN c.reltuples < 0 THEN NULL ELSE c.reltuples::bigint END \
+                   FROM pg_catalog.pg_class c \
+                   JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace \
+                   WHERE c.relkind IN ('r', 'p') AND c.relpersistence <> 't' \
+                   AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema' \
+                   AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_depend d \
+                   WHERE d.classid = 'pg_catalog.pg_class'::regclass AND d.objid = c.oid \
+                   AND d.deptype = 'e') \
+                   ORDER BY 1, 2";
+        let rows = client.query(sql, &[]).await.map_err(|e| db_error(e, sql))?;
+        Ok(rows
+            .into_iter()
+            .map(|row| DumpTable {
+                schema: row.get(0),
+                name: row.get(1),
+                rows: row.get(2),
+            })
+            .collect())
+    }
+
+    async fn export_snapshot(&self, database: &str) -> Result<Snapshot> {
+        // Its own session: the snapshot lasts as long as this transaction.
+        let client = self.open_session(database).await?;
+        batch(&client, "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY").await?;
+        let sql = "SELECT pg_catalog.pg_export_snapshot()";
+        let row = client.query_one(sql, &[]).await;
+        let name = row.map_err(|e| db_error(e, sql))?.get(0);
+        Ok(Snapshot {
+            name,
+            held: Box::new(client),
+        })
+    }
+
+    async fn drop_object(
+        &self,
+        object: &NodeRef,
+        statement: &str,
+        sent: ScriptSink<'_>,
+    ) -> Result<()> {
+        self.check_writable()?;
+        if object.database.as_deref() != Some(self.profile.database.as_str()) {
+            return Err(DbError::other("This object belongs to another database"));
+        }
+        let client = self.open_session(&self.profile.database).await?;
+        // Fail instead of queueing every other query behind the lock.
+        let begin = "SET lock_timeout = '10s'; BEGIN";
+        client
+            .batch_execute(begin)
+            .await
+            .map_err(|e| db_error(e, begin))?;
+        sent(statement);
+        // The extended protocol runs a single statement.
+        client
+            .execute(statement, &[])
+            .await
+            .map_err(|e| db_error(e, statement))?;
+        commit(&client).await
     }
 
     async fn execute(&self, sql: &str, limit: usize, sink: EventSink<'_>) -> Result<()> {
@@ -1170,7 +1271,7 @@ impl Session for PgSession {
                 .collect::<Result<Vec<_>>>()?;
             sql = format!("{sql} ORDER BY {}", order.join(", "));
         }
-        sql = format!("{sql} LIMIT {}", limit + 1);
+        sql = format!("{sql} LIMIT {limit}");
         let found = client
             .query(&sql, &[])
             .await
@@ -1179,7 +1280,6 @@ impl Session for PgSession {
         let mut clipped = Vec::new();
         let rows = found
             .iter()
-            .take(limit)
             .enumerate()
             .map(|(r, row)| {
                 (0..columns.len())
@@ -1200,7 +1300,6 @@ impl Session for PgSession {
             primary_key,
             rows,
             clipped,
-            truncated: found.len() > limit,
         })
     }
 
@@ -1369,11 +1468,12 @@ impl Session for PgSession {
         Ok(done)
     }
 
-    async fn server_version(&self) -> Result<u32> {
-        let sql = "SELECT current_setting('server_version_num')::int / 10000";
+    async fn release(&self) -> Result<Release> {
+        let sql = "SELECT current_setting('server_version_num')::int";
         let row = self.meta(None).await?.query_one(sql, &[]).await;
-        let major: i32 = row.map_err(|e| db_error(e, sql))?.get(0);
-        u32::try_from(major).map_err(DbError::other)
+        let number: i32 = row.map_err(|e| db_error(e, sql))?.get(0);
+        let number = u32::try_from(number).map_err(DbError::other)?;
+        Ok(Version(number / 10_000, number % 10_000, 0).into())
     }
 
     fn writable(&self) -> bool {
@@ -1861,5 +1961,104 @@ mod tests {
 
         // Assert
         assert!(!closable);
+    }
+
+    /// Creates a schema of its own, reads one object's script and drops the schema.
+    async fn script_of(ddl: &str, kind: &str, name: &str, drop: bool) -> String {
+        let session = session().await;
+        let schema = format!("Obj_{}", uuid::Uuid::new_v4().simple());
+        let setup = format!("CREATE SCHEMA \"{schema}\"; SET search_path = \"{schema}\"; {ddl}");
+        run(&session, &setup).await.unwrap();
+        let object = NodeRef {
+            kind: kind.into(),
+            database: Some("shop_dev".into()),
+            schema: Some(schema.clone()),
+            name: Some(name.into()),
+        };
+        let script = if drop {
+            session.drop_statement(&object).await
+        } else {
+            session.object_definition(&object).await
+        };
+        run(&session, &format!("DROP SCHEMA \"{schema}\" CASCADE"))
+            .await
+            .unwrap();
+        script.unwrap().replace(&schema, "s")
+    }
+
+    #[tokio::test]
+    async fn a_drop_statement_quotes_names_that_need_it() {
+        // Act
+        let script = script_of(
+            r#"CREATE TABLE "Odd ""name" (n int)"#,
+            "table",
+            "Odd \"name",
+            true,
+        )
+        .await;
+
+        // Assert
+        assert_eq!(script, r#"DROP TABLE "s"."Odd ""name";"#);
+    }
+
+    #[tokio::test]
+    async fn a_drop_statement_names_one_overload_of_a_function() {
+        // Arrange
+        let ddl = "CREATE FUNCTION f(a int) RETURNS int LANGUAGE sql AS 'SELECT 1'; \
+                   CREATE FUNCTION f(a text) RETURNS int LANGUAGE sql AS 'SELECT 2'";
+
+        // Act
+        let script = script_of(ddl, "function", "f(a text)", true).await;
+
+        // Assert
+        assert_eq!(script, "DROP FUNCTION \"s\".f(a text);");
+    }
+
+    #[tokio::test]
+    async fn a_table_definition_has_its_columns_constraints_and_indexes() {
+        // Arrange
+        let ddl = "CREATE TABLE t (id int PRIMARY KEY, label text NOT NULL DEFAULT 'x'); \
+                   CREATE INDEX t_label ON t (label)";
+
+        // Act
+        let script = script_of(ddl, "table", "t", false).await;
+
+        // Assert
+        assert!(
+            script.contains("label text DEFAULT 'x'::text NOT NULL"),
+            "{script}"
+        );
+        assert!(
+            script.contains("CONSTRAINT t_pkey PRIMARY KEY (id)"),
+            "{script}"
+        );
+        assert!(script.contains("CREATE INDEX t_label ON"), "{script}");
+    }
+
+    #[tokio::test]
+    async fn a_view_definition_is_a_create_view() {
+        // Act
+        let script = script_of("CREATE VIEW v AS SELECT 1 AS one", "view", "v", false).await;
+
+        // Assert
+        assert!(script.starts_with("CREATE VIEW \"s\".v AS\n"), "{script}");
+    }
+
+    #[tokio::test]
+    async fn a_sequence_definition_is_a_create_sequence() {
+        // Act
+        let script = script_of("CREATE SEQUENCE q START 5", "sequence", "q", false).await;
+
+        // Assert
+        assert!(script.contains("START WITH 5"), "{script}");
+    }
+
+    #[tokio::test]
+    async fn an_enum_definition_quotes_its_labels() {
+        // Act
+        let script = script_of("CREATE TYPE e AS ENUM ('a', 'it''s')", "type", "e", false).await;
+
+        // Assert
+        assert_eq!(script, "CREATE TYPE \"s\".e AS ENUM ('a', 'it''s');");
     }
 }

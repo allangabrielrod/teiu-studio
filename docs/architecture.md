@@ -29,8 +29,11 @@ The interface never talks to a database and never receives a stored password.
 | `src/features/connections` | welcome, connection form, delete dialog |
 | `src/features/home` | home screen, from local data only; time of last use of connections |
 | `src/features/tree` | object browser, loaded one level at a time; remembers open nodes and picked databases |
+| `src/features/objects` | object tabs, the object menu's actions and the drop confirmation |
 | `src/features/editor` | tabs and the CodeMirror editor |
-| `src/features/settings` | settings screen and locally stored preferences |
+| `src/features/code` | read-only highlighted code, with the editor's grammars |
+| `src/features/settings` | settings screen, locally stored preferences and the editor font; `fonts.rs` lists installed fonts |
+| `src/features/integration` | Linux first run screen and its Settings section; `system_integration.rs` writes the user's XDG folders |
 | `src/features/results` | run state, virtualized grid, confirmation |
 | `src/features/plan` | query planner: plan steps and index suggestion |
 | `src/features/profiler` | profiler screen and Profile tab: figures from statistics snapshots |
@@ -79,6 +82,26 @@ The PostgreSQL session keeps:
 The table editor opens a new session for each read and each apply, so it never joins a
 transaction left open in the editor. Adding a column in the structure view does the same;
 reading the structure uses the catalog client.
+
+## Users and permissions
+
+`Session::roles` gives the `RoleStore` of an engine that manages them (`drivers/roles.rs`);
+`role_commands.rs` is what the screen calls. `drivers/postgres_roles.rs` implements it for
+PostgreSQL. `drivers/roles_admin.rs` implements it for the others: it keeps the review, plans
+the statements, protects the connection's own account, checks versions and runs, while
+`mysql_roles.rs`, `sqlserver_roles.rs` and `oracle_roles.rs` read their accounts and write
+their statements. What differs on screen is in `features/users/dialect.ts`.
+The interface sends edits, never SQL. `preview` writes the statements, keeps them in the
+session and returns them with passwords masked and a token; `apply` takes the token. It runs
+on a session of its own, in one transaction: it first compares the versions of the roles and
+tables with the ones loaded, then runs the statements, then reads the server again, because
+`GRANT` and `REVOKE` only warn when they cannot do what they say.
+
+SQL Server runs in one transaction too, and there the catalog is not read again after a
+deadlock, which would have ended it. MySQL and Oracle commit each statement: a failure says how
+many ran, the same review cannot run again, and the screen reads the server again. Their
+statements carry the password itself, so a statement keeps a masked copy for everything shown
+or recorded, and only the server's error code survives a failure of one.
 
 ## Documents
 
@@ -145,6 +168,22 @@ are binary; for a query result the interface learns that from the run and sends 
 `export_diagram` does the same for the ER diagram: the interface draws the PNG on a canvas and
 sends its bytes, and Rust asks where to write them.
 
+## Opening SQL files
+
+`sql_files.rs` is the only reader of `.sql` files. A path comes from the system (arguments, the
+single-instance plugin on Windows and Linux, `RunEvent::Opened` on macOS), from a drop or from
+the dialog; the system's and the drop's wait there until the interface takes them, which covers
+a cold start. The interface receives contents and never names a path, except one already in
+`recent_files.json`. It decides whether a drop opens tabs: not while a screen imports files.
+
+## Windows installer
+
+`src-tauri/tauri.windows.conf.json` points the NSIS bundler at `windows/installer.nsi`, Tauri's
+template with changes marked `; Teiu:`. `integration.nsh` holds the registry entries,
+`pages.nsh` the added pages and `strings.nsh` their texts. The uninstaller does not delete data
+itself: it runs `teiu-studio purge-app-data` (`uninstall.rs`), which knows where the passwords
+are and does not follow links.
+
 ## Importing
 
 The interface never names a path: `choose_import_file` opens the dialog, and dropped files are
@@ -185,6 +224,32 @@ SQL Server needs no tool: `backup/mssql.rs` asks `Session::server_backups`, whic
 `drivers/sqlserver_backup.rs` answers with `BACKUP` and `RESTORE` on a connection to `master`.
 Paths are the server's, so nothing here reads or removes a file, and the interface may name one
 (`RestoreSource::Server`), which is refused for other engines.
+
+`backup/sql_dump.rs` writes the SQL dump: `pg_dump --format=plain`, once, or once for each
+section on an exported snapshot (`Session::export_snapshot`) when some table has rows but no
+structure. The app writes the header, with `CREATE DATABASE` and `CREATE SCHEMA`.
+
+### Downloaded tools
+
+`backup/download.rs` is the app's one outgoing connection besides the databases and SSH: a
+`GET`, when the user asks, of an archive listed in `backup/download/packages.rs`, over HTTPS
+only, following redirects only between `github.com`, GitHub's download hosts and
+`cdn.mysql.com`. The interface names a package, never an address. The archive is hashed as it
+is saved and nothing is unpacked unless size and SHA-256 match. Only the tools, their libraries
+and licences are unpacked, into a temporary folder renamed into place when complete; entries
+and links that could lead elsewhere are refused.
+
+What running them rests on: the pinned hash, and whoever built the archive when it was pinned.
+MySQL's hashes are of archives whose OpenPGP signature was verified against Oracle's release
+key, `BCA4 3417 C3B4 85DD 128E C6D4 B7B3 B788 A8D3 785C`. PostgreSQL's are the digests GitHub
+publishes for the releases of `theseus-rs/postgresql-binaries`, a third party whose builds are
+not signed by the PostgreSQL project. The files are not hashed again once unpacked: whoever can
+write to the user's folders can replace them, as they can the app's settings.
+
+To change a version, verify the new archive the same way, then update the table.
+
+Tools are searched in the computer's folders and then the downloads; `find` puts every
+installed tool before any downloaded one.
 
 Schedules are kept in `backup_schedules.json`. The interface checks every minute whether one
 is due, since it knows the local time, and asks `run_scheduled_backup`, which opens a session
@@ -433,7 +498,7 @@ the request's nonce. Any failure is a refusal.
    place that chooses a driver. The engine is part of the profile and cannot change once saved.
 2. Give `guard.rs` the engine's dialect, with tests for the syntax it could misread.
 3. Set `supported` for the engine in `src/app/engines.ts`, which holds its port, default database
-   and SSL modes, and add its editor dialect in `SqlEditor.tsx`.
+   and SSL modes, and add its editor dialect in `features/code/grammar.ts`.
 4. Say which screens work with it (`allTools` and `worksWith` in `engines.ts`) and disable the
    others: the formatter, the planner, the profiler and backup are written for PostgreSQL.
 5. Add tests against a real server in `dev/docker-compose.yml`.

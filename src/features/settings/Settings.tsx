@@ -1,13 +1,16 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { version } from "../../../package.json";
+import { errorMessage } from "../../app/errors";
 import { screens } from "../../app/screens";
 import { isMac, keyLabel, shortcuts } from "../../app/shortcuts";
 import { useApp, useT } from "../../app/store";
 import { languages } from "../../i18n";
 import { mascot, themes } from "../../theme";
 import { useBackup } from "../backup/backup";
-import { formatSql } from "../editor/format";
-import { Preview } from "../saved/Preview";
+import { DownloadedTools } from "../backup/ToolDownload";
+import { choose, options } from "../integration/options";
+import { useIntegration } from "../integration/store";
+import { EditorFont, Switch } from "./EditorFont";
 import { usePreferences, type Preferences } from "./preferences";
 import { Art } from "../../theme/Art";
 import { engines } from "../../app/engines";
@@ -22,15 +25,20 @@ export const sections = [
   { id: "about", title: "About", hint: "", component: About },
 ];
 
+const integration = { id: "integration", title: "System integration", hint: "How your Linux desktop opens .sql files and lists Teiú Studio", component: Integration };
+
 export function Settings() {
   const t = useT();
   const [current, setCurrent] = useState(sections[0].id);
-  const section = sections.find((s) => s.id === current) ?? sections[0];
+  // Only where there is something to set up, so not on macOS or Windows.
+  const available = useIntegration((s) => s.status !== null);
+  const listed = available ? [...sections.slice(0, -1), integration, sections[sections.length - 1]] : sections;
+  const section = listed.find((s) => s.id === current) ?? listed[0];
   return (
     <>
       <aside className="side" style={{ gap: 2 }}>
         <div className="cap">{t("Settings")}</div>
-        {sections.map((s) => (
+        {listed.map((s) => (
           <button key={s.id} className="nav" aria-pressed={s.id === section.id} onClick={() => setCurrent(s.id)}>
             {t(s.title)}
           </button>
@@ -121,14 +129,6 @@ interface SettingProps<K> { id: K; name: string; help: string; ready?: boolean }
 
 type Flag = { [K in keyof Preferences]: Preferences[K] extends boolean ? K : never }[keyof Preferences];
 
-function Switch({ label, on, disabled, onClick }: { label: string; on: boolean; disabled: boolean; onClick?: () => void }) {
-  return (
-    <button className="sw" role="switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={onClick}>
-      <i />
-    </button>
-  );
-}
-
 /** Set `ready` once the app honors the preference. */
 function Toggle({ id, name, help, ready = false }: SettingProps<Flag>) {
   const t = useT();
@@ -156,27 +156,15 @@ function Choice<K extends keyof Preferences>({ id, name, help, ready = false, op
   );
 }
 
-// The long comment shows whether lines wrap.
-const sample = `-- Orders that still count. This line is long on purpose, to show what happens to text that does not fit in the width of the editor: it scrolls or wraps.
-select id, total from orders where status <> 'void';`;
-
 function Editor() {
-  const t = useT();
-  const { uppercaseKeywords, tabWidth } = usePreferences((s) => s.values);
   return (
     <>
-      <Choice ready id="fontSize" name="Code font size" help="Fira Code" options={[[12, "12 px"], [13, "13 px"], [15, "15 px"], [17, "17 px"]]} />
-      <Choice ready id="tabWidth" name="Tab width" help="Spaces per indent" options={[[2, "2"], [4, "4"]]} />
+      <EditorFont />
+      <Choice ready id="indentWith" name="Indent using" help="What the Tab key inserts. To leave the editor, press Esc and then Tab" options={[["spaces", "Spaces"], ["tabs", "Tabs"]]} />
+      <Choice ready id="tabWidth" name="Indent width" help="Columns per indent level" options={[[2, "2"], [4, "4"], [8, "8"]]} />
       <Toggle ready id="autocomplete" name="Autocomplete" help="Suggest tables, columns and keywords" />
       <Toggle ready id="uppercaseKeywords" name="Uppercase keywords" help="Applied when you press Format" />
       <Toggle ready id="wrapLines" name="Wrap long lines" help="Instead of scrolling sideways" />
-      <Choice ready id="rowLimit" name="Row limit" help="Rows kept from each query result. The SQL is not changed." options={[[100, "100"], [500, "500"], [1000, "1000"]]} />
-      <div className="editor-sample">
-        <div className="cap">{t("Preview")}</div>
-        <div className="editor-preview">
-          <Preview text={formatSql(sample, { uppercase: uppercaseKeywords, tabWidth }) ?? sample} />
-        </div>
-      </div>
     </>
   );
 }
@@ -228,6 +216,23 @@ function Backups() {
       <Row name="Back up or restore" help="Run one now or bring data back" pending={!screens.backup}>
         <button className="btn" disabled={!screens.backup} onClick={() => show({ name: "backup" })}>{t("Open")}</button>
       </Row>
+      <DownloadedTools />
+    </>
+  );
+}
+
+function Integration() {
+  const t = useT();
+  const { status, busy, error, apply } = useIntegration();
+  if (!status) return null;
+  return (
+    <>
+      {options(status.kind).map(({ key, name, help, fixed }) => (
+        <Row key={key} name={name} help={help}>
+          <Switch label={t(name)} on={status.choices[key]} disabled={fixed || busy} onClick={() => void apply(choose(status.choices, key, !status.choices[key]))} />
+        </Row>
+      ))}
+      {error && <div className="err" role="alert">{errorMessage(t, error)}</div>}
     </>
   );
 }

@@ -262,7 +262,7 @@ impl CassandraSession {
             sql = format!("{sql} WHERE {condition}");
         }
         // On a line of its own, past a comment that ends the condition.
-        sql = format!("{sql}\nLIMIT {}", limit.saturating_add(1));
+        sql = format!("{sql}\nLIMIT {}", limit);
         if allow {
             sql.push_str(" ALLOW FILTERING");
         }
@@ -289,7 +289,6 @@ impl CassandraSession {
                 .collect(),
             rows: Vec::new(),
             clipped: Vec::new(),
-            truncated: false,
         };
         loop {
             let request = self
@@ -304,10 +303,6 @@ impl CassandraSession {
             let result = result.into_rows_result().map_err(DbError::other)?;
             for row in result.rows::<Row>().map_err(DbError::other)? {
                 let row = row.map_err(DbError::other)?;
-                if data.rows.len() == limit {
-                    data.truncated = true;
-                    break;
-                }
                 let at = data.rows.len();
                 let cells = row.columns.iter().enumerate().map(|(column, value)| {
                     value.as_ref().map(|value| {
@@ -322,9 +317,7 @@ impl CassandraSession {
                 data.rows.push(cells);
             }
             match next {
-                PagingStateResponse::HasMorePages { state: more } if !data.truncated => {
-                    state = more
-                }
+                PagingStateResponse::HasMorePages { state: more } => state = more,
                 _ => break,
             }
         }

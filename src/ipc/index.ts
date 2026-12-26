@@ -2,6 +2,20 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
+/** What a Linux desktop knows about the app. */
+export interface IntegrationChoices {
+  defaultApp: boolean;
+  openWith: boolean;
+  menu: boolean;
+}
+
+export interface SystemIntegration {
+  /** A package already added the menu entry and "Open with". */
+  kind: "appImage" | "package";
+  /** As the system has them now. */
+  choices: IntegrationChoices;
+}
+
 export type SslMode = "off" | "prefer" | "require" | "verify-full";
 export type Environment = "development" | "staging" | "production";
 
@@ -231,6 +245,8 @@ export interface TreeNode {
   node: NodeRef;
 }
 
+export type DropOutcome = { status: "done" } | { status: "needsConfirmation"; statement: string };
+
 export interface TableColumns {
   schema: string;
   table: string;
@@ -295,7 +311,6 @@ export interface TableData {
   rows: Cell[][];
   /** Row and column of the values that arrived cut. */
   clipped: [number, number][];
-  truncated: boolean;
 }
 
 export interface ColumnValue {
@@ -469,6 +484,47 @@ export interface BackupList {
   schedules: BackupSchedule[];
 }
 
+/** A table an SQL dump can hold. */
+export interface DumpTable {
+  schema: string;
+  name: string;
+  /** The planner's estimate; `null` if the table was never analyzed. */
+  rows: number | null;
+}
+
+export interface DumpSelection {
+  schema: string;
+  name: string;
+  structure: boolean;
+  data: boolean;
+}
+
+export interface DumpOptions {
+  /** `columns` is `INSERT` with column names. */
+  format: "insert" | "columns" | "copy";
+  rowsPerInsert: number;
+  drop: boolean;
+  createDatabase: boolean;
+  owners: boolean;
+  gzip: boolean;
+}
+
+/** Client tools the app can download for a server. */
+export interface ToolOffer {
+  id: string;
+  version: string;
+  tools: [string, string];
+  /** Bytes to download. */
+  size: number;
+  origin: string;
+}
+
+export interface DownloadedTools {
+  id: string;
+  /** Bytes on disk. */
+  size: number;
+}
+
 /** A file chosen to be restored. Its path stays on the Rust side. */
 export interface RestoreFile {
   token: string;
@@ -489,7 +545,160 @@ export function toDbError(error: unknown): DbError {
   return { kind: "other", message: String(error), detail: null, hint: null, line: null };
 }
 
+/** A `.sql` file read for an editor tab, or why it was not. */
+export type OpenedFile =
+  | { status: "opened"; path: string; name: string; text: string }
+  | { status: "refused"; error: DbError };
+
+export interface RecentFile {
+  path: string;
+  name: string;
+}
+
+/** A part of the app that needs a newer server than the oldest one it talks to. */
+export type ServerFeature = "plan" | "structure" | "backup" | "profiler" | "vectorColumn" | "users" | "readOnlySession";
+
+/** The server a session is on, read when it connected. */
+export interface ServerInfo {
+  /** Product and version, as `MySQL 8.4.3`. */
+  name: string;
+  /** The oldest supported one, as `MySQL 8.4`. */
+  oldest: string;
+  support: "supported" | "older" | "other";
+  /** `needs` is null when no version of this product has the feature. */
+  missing: { feature: ServerFeature; needs: string | null }[];
+}
+
+/** How many places take dropped files to import them. */
+let importers = 0;
+
+export interface Role {
+  name: string;
+  login: boolean;
+  superuser: boolean;
+  createdb: boolean;
+  createrole: boolean;
+  replication: boolean;
+  /** -1 means no limit. */
+  connectionLimit: number;
+  /** `YYYY-MM-DD`; `null` when it never expires. */
+  validUntil: string | null;
+  /** Built into the server. */
+  system: boolean;
+  /** The account this connection signed in with. */
+  current: boolean;
+  /** Before PostgreSQL 16, whether it has the privileges of its groups. */
+  inherit: boolean;
+  editable: boolean;
+  passwordEditable: boolean;
+  /** Its members can be changed. */
+  grantable: boolean;
+  version: string;
+  /** Holds privileges for others. In PostgreSQL, a role that cannot log in does instead. */
+  group: boolean;
+  /** Belongs to the whole server (SQL Server logins and server roles). */
+  server: boolean;
+  /** May open a session (Oracle). */
+  connect: boolean;
+  /** The login a database user signs in with (SQL Server). */
+  mapped: string | null;
+}
+
+export interface Membership {
+  group: string;
+  member: string;
+  inherits: boolean;
+  admin: boolean;
+}
+
+export interface Roles {
+  roles: Role[];
+  memberships: Membership[];
+  canCreate: boolean;
+  /** The server has logins apart from the database's users. */
+  logins: boolean;
+}
+
+export type Privilege = "SELECT" | "INSERT" | "UPDATE" | "DELETE";
+
+export interface Privileges {
+  version: string;
+  schema: string;
+  schemas: string[];
+  tables: { name: string; grantable: Privilege[] }[];
+  /** Held directly; a `null` role is everyone (`PUBLIC`). */
+  grants: { role: string | null; table: string; privilege: Privilege }[];
+  /** Held through a wider grant; a `null` table is every one of the schema. */
+  implied: { role: string | null; privilege: Privilege; table: string | null; from: string }[];
+  /** Refused outright (SQL Server's `DENY`). */
+  denied: { role: string | null; table: string; privilege: Privilege }[];
+}
+
+export interface PrivilegeEdit {
+  schema: string;
+  table: string;
+  privilege: Privilege;
+  grant: boolean;
+}
+
+/** What to change in one role; what is left out stays as it is. */
+export interface RoleEdit {
+  name: string;
+  create: boolean;
+  login?: boolean;
+  superuser?: boolean;
+  createdb?: boolean;
+  createrole?: boolean;
+  replication?: boolean;
+  connectionLimit?: number;
+  /** Empty removes the expiry. */
+  validUntil?: string;
+  password?: string;
+  addGroups: string[];
+  removeGroups: string[];
+  privileges: PrivilegeEdit[];
+  /** Of a new role: a group, and one of the whole server. */
+  group?: boolean;
+  server?: boolean;
+  connect?: boolean;
+  /** Of a new database user: the login it signs in with. */
+  loginName?: string;
+}
+
+export interface ChangeRequest {
+  /** The version of each role as loaded, by name. */
+  versions: Record<string, string>;
+  schemaVersions: Record<string, string>;
+  edits: RoleEdit[];
+}
+
+/** What would run, with passwords masked. */
+export interface Review {
+  /** `null` when it cannot be run yet. */
+  token: string | null;
+  statements: string[];
+  /** Other databases where a role to delete still owns something. */
+  elsewhere: string[];
+  /** Objects a user to delete owns, which deleting it would take along. */
+  owns: number;
+  /** The statements run in one transaction: all of them or none. */
+  atomic: boolean;
+}
+
 export const api = {
+  /** Families of the monospaced fonts installed on this computer. */
+  installedFonts: () => invoke<string[]>("installed_fonts"),
+  listRoles: (id: string) => invoke<Roles>("list_roles", { id }),
+  rolePrivileges: (id: string, schema: string) => invoke<Privileges>("role_privileges", { id, schema }),
+  previewRoleChanges: (id: string, request: ChangeRequest) => invoke<Review>("preview_role_changes", { id, request }),
+  previewRoleDrop: (id: string, name: string, heir: string) => invoke<Review>("preview_role_drop", { id, name, heir }),
+  /** Runs what was reviewed under `token`; deleting a role also takes its name. */
+  applyRoleChanges: (id: string, token: string, typed: string | null) =>
+    invoke<void>("apply_role_changes", { id, token, typed }),
+  /** `null` where there is nothing to set up: other systems and unpacked builds. */
+  systemIntegration: () => invoke<SystemIntegration | null>("system_integration"),
+  applySystemIntegration: (choices: IntegrationChoices) =>
+    invoke<SystemIntegration>("apply_system_integration", { choices }),
   listConnections: () => invoke<Profile[]>("list_connections"),
   testConnection: (profile: Profile, password: string | null, passphrase: string | null, sshPassword: string | null) =>
     invoke<void>("test_connection", { profile, password, passphrase, sshPassword }),
@@ -502,11 +711,15 @@ export const api = {
   /** `name` is the copy's name. */
   duplicateConnection: (id: string, name: string) => invoke<Profile>("duplicate_connection", { id, name }),
   deleteConnection: (id: string) => invoke<void>("delete_connection", { id }),
-  connect: (id: string, database: string | null = null) => invoke<void>("connect", { id, database }),
+  connect: (id: string, database: string | null = null) => invoke<ServerInfo | null>("connect", { id, database }),
   disconnect: (id: string) => invoke<void>("disconnect", { id }),
   /** Closes only if no work would be lost. Resolves with whether it closed. */
   disconnectIfIdle: (id: string) => invoke<boolean>("disconnect_if_idle", { id }),
   treeChildren: (id: string, node: NodeRef) => invoke<TreeNode[]>("tree_children", { id, node }),
+  objectDefinition: (id: string, object: NodeRef) => invoke<string>("object_definition", { id, object }),
+  /** Drops only when `confirmed` is the statement that would run; otherwise returns it. */
+  dropObject: (id: string, object: NodeRef, confirmed: string | null) =>
+    invoke<DropOutcome>("drop_object", { id, object, confirmed }),
   /** `record` puts the find in the history. */
   findDocuments: (id: string, collection: CollectionRef, query: FindQuery, skip: number, limit: number, timeout: number | null, record: boolean) =>
     invoke<DocumentPage>("find_documents", { id, collection, query, skip, limit, timeout, record }),
@@ -534,10 +747,10 @@ export const api = {
   /** `null` when the script names no table, or the engine has no such keys. */
   tableKeys: (id: string, sql: string) => invoke<TableKeys | null>("table_keys", { id, sql }),
   /** `timeout` is in seconds; `null` leaves the server's own. */
-  runQuery(id: string, sql: string, limit: number, confirmed: boolean, timeout: number | null, onEvent: (e: QueryEvent) => void) {
+  runQuery(id: string, sql: string, confirmed: boolean, timeout: number | null, onEvent: (e: QueryEvent) => void) {
     const events = new Channel<QueryEvent>();
     events.onmessage = onEvent;
-    return invoke<RunOutcome>("run_query", { id, sql, limit, confirmed, timeout, events });
+    return invoke<RunOutcome>("run_query", { id, sql, confirmed, timeout, events });
   },
   /** Runs `EXPLAIN ANALYZE`, which executes the statement. */
   explainQuery: (id: string, sql: string, confirmed: boolean, timeout: number | null) =>
@@ -557,11 +770,45 @@ export const api = {
   cancelImport: () => invoke<void>("cancel_import"),
   /** Reports files dropped on the window. Returns the function that stops it. */
   onFileDrop(onFile: (file: PickedFile) => void, onError: (error: DbError) => void) {
+    // While something imports, a drop is its own and opens no tab.
+    importers += 1;
     const listeners = Promise.all([
       listen<PickedFile>("import-file", (event) => onFile(event.payload)),
       listen<DbError>("import-file-error", (event) => onError(event.payload)),
     ]);
+    return () => {
+      importers -= 1;
+      void listeners.then((stop) => stop.forEach((unlisten) => unlisten()));
+    };
+  },
+  /** Asks for `.sql` files; none when the dialog is dismissed. */
+  chooseSqlFiles: () => invoke<OpenedFile[]>("choose_sql_files"),
+  /** Newest first. */
+  recentFiles: () => invoke<RecentFile[]>("recent_files"),
+  openRecentFile: (path: string) => invoke<OpenedFile>("open_recent_file", { path }),
+  /**
+   * Reports the `.sql` files the system asks the app to open, those from before
+   * the call too, and those dropped on the window where nothing else takes
+   * files. Returns the function that stops it.
+   */
+  onOpenedFiles(onFiles: (files: OpenedFile[]) => void, onError: (error: unknown) => void) {
+    const take = (command: string) =>
+      void invoke<OpenedFile[]>(command).then((files) => {
+        if (files.length > 0) onFiles(files);
+      }, onError);
+    const listeners = Promise.all([
+      listen("files://system", () => take("take_system_files")),
+      listen("files://dropped", () => {
+        if (importers === 0) take("take_dropped_files");
+      }),
+    ]);
+    void listeners.then(() => take("take_system_files"), onError);
     return () => void listeners.then((stop) => stop.forEach((unlisten) => unlisten()));
+  },
+  /** Names the `.sql` files dragged over the window that would open in tabs; none once they leave. */
+  onFilesDragged(show: (names: string[]) => void) {
+    const listener = listen<string[]>("files://dragged", (event) => show(importers === 0 ? event.payload : []));
+    return () => void listener.then((unlisten) => unlisten());
   },
   /** Reads the server's statement statistics. */
   profileSnapshot: (id: string) => invoke<StatsSnapshot>("profile_snapshot", { id }),
@@ -574,6 +821,8 @@ export const api = {
   /** Refused when the key no longer holds `old`. */
   saveKey: (id: string, key: string, old: KeyValue, value: KeyValue, confirmed: boolean) =>
     invoke<SaveKeyOutcome>("save_key", { id, key, old, new: value, confirmed }),
+  /** Writes a new key; refused if one with that name exists. */
+  createKey: (id: string, key: string, value: KeyValue, seconds: number | null) => invoke<void>("create_key", { id, key, value, seconds }),
   deleteKey: (id: string, key: string, confirmed: boolean) => invoke<void>("delete_key", { id, key, confirmed }),
   slowLog: (id: string) => invoke<SlowLog>("slow_log", { id }),
   /** Resolves with `null` when the save dialog is dismissed. `cancelExport` stops it. */
@@ -598,8 +847,7 @@ export const api = {
   /** Its queries are kept, in no folder. */
   deleteFolder: (name: string) => invoke<void>("delete_folder", { name }),
   markSavedRun: (id: string) => invoke<void>("mark_saved_run", { id }),
-  tableRows: (id: string, table: TableRef, filter: string, limit: number) =>
-    invoke<TableData>("table_rows", { id, table, filter, limit }),
+  tableRows: (id: string, table: TableRef, filter: string) => invoke<TableData>("table_rows", { id, table, filter }),
   previewChanges: (id: string, table: TableRef, changes: Change[]) =>
     invoke<string[]>("preview_changes", { id, table, changes }),
   applyChanges: (id: string, table: TableRef, changes: Change[]) =>
@@ -629,6 +877,23 @@ export const api = {
   restoreBackup: (id: string, source: RestoreSource, target: RestoreTarget, encryption: string | null) =>
     invoke<void>("restore_backup", { id, source, target, encryption }),
   cancelBackup: () => invoke<void>("cancel_backup"),
+  backupToolOffer: (id: string) => invoke<ToolOffer | null>("backup_tool_offer", { id }),
+  listDownloadedTools: () => invoke<DownloadedTools[]>("list_downloaded_tools"),
+  /** `onReceived` is told the bytes downloaded so far. */
+  downloadBackupTools: (offer: string, onReceived: (bytes: number) => void) => {
+    const received = new Channel<number>();
+    received.onmessage = onReceived;
+    return invoke<void>("download_backup_tools", { package: offer, received });
+  },
+  cancelDownload: () => invoke<void>("cancel_download"),
+  removeDownloadedTools: (offer: string) => invoke<void>("remove_downloaded_tools", { package: offer }),
+  listDumpTables: (id: string, database: string) => invoke<DumpTable[]>("list_dump_tables", { id, database }),
+  previewSqlDump: (id: string, database: string, tables: DumpSelection[], options: DumpOptions) =>
+    invoke<string>("preview_sql_dump", { id, database, tables, options }),
+  /** Returns a token for the chosen file, or `null` if the dialog was dismissed. */
+  chooseDumpFile: (name: string) => invoke<string | null>("choose_dump_file", { name }),
+  exportSqlDump: (id: string, database: string, tables: DumpSelection[], options: DumpOptions, file: string) =>
+    invoke<void>("export_sql_dump", { id, database, tables, options, file }),
   /** `null` turns the schedule of the connection off. */
   setBackupSchedule: (id: string, schedule: ScheduleSettings | null) => invoke<void>("set_backup_schedule", { id, schedule }),
   runScheduledBackup: (id: string) => invoke<Backup>("run_scheduled_backup", { id }),

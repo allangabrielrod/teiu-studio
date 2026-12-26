@@ -20,7 +20,7 @@ Status marks used below:
 
 Contents: [Product](#product) · [Platforms and window](#platforms-and-window) ·
 [Layout](#layout) · [Appearance](#appearance) · [Languages](#languages) ·
-[Connections](#connections) · [Object browser](#object-browser) · [SQL workspace](#sql-workspace) ·
+[Connections](#connections) · [Server versions](#server-versions) · [Object browser](#object-browser) · [SQL workspace](#sql-workspace) ·
 [Safety](#safety) · [Other screens](#other-screens) · [NoSQL screens](#nosql-screens) ·
 [Settings](#settings) · [AI access](#ai-access-mcp) · [Shortcuts](#shortcuts) ·
 [Storage and security](#storage-and-security) · [Delivery phases](#delivery-phases) ·
@@ -51,6 +51,42 @@ A desktop tool to connect, query and manage SQL and NoSQL databases.
 - Shortcuts show `⌘` on macOS and `Ctrl` elsewhere.
 - Text in the window chrome is not selectable, and the webview context menu is replaced.
 
+## Installers and first setup
+
+### macOS disk image
+
+**Partial**: the layout was built and read back from the image, not looked at in Finder. Screen
+`DiskImage`.
+
+- The window is 660 × 420, with the app on the left, the Applications folder on the right, and a
+  background with the heading and the arrow in 1x and Retina (`src-tauri/dmg`, made by
+  `render.sh` from `background.html`).
+- The heading is in English for every system language: a disk image has one background.
+- Finder draws the window frame, both icons and their names, so the folder is the system's and
+  the names are in Finder's font.
+- Finder writes the names in black, or white in dark mode, over any background picture. Each
+  has a mid-tone plate behind it, not in the design, to stay legible on the dark background.
+- The release workflow keeps the layout step, which the bundler skips on CI, and fails when the
+  image has no layout.
+
+### Linux system integration
+
+**Partial**: not tried on Linux. Screen `Integration`.
+
+- Shown on the first run of the AppImage, `.deb` and `.rpm`, and never again after **Apply** or
+  **Not now**. **Not now** changes nothing. It is not shown on macOS, Windows or unpacked builds.
+- **Open .sql files with Teiú Studio** makes it the default app for `application/sql`, keeping
+  the other applications in the list behind it. It turns **Show in "Open with"** on.
+- **Show in "Open with"** and **Add to the applications menu** are choices for the AppImage.
+  The `.deb` and `.rpm` declare both themselves, so there they show ticked and disabled, with
+  "The installed package already does this" under **Open with**.
+- Only the user's XDG folders are written, without elevated privileges: `mimeapps.list`, and
+  for the AppImage a desktop entry (`teiu-studio-appimage.desktop`) and its icon.
+  `update-desktop-database` refreshes the user's folder when the system has it.
+- **Settings › System integration**, not in the design, shows what the system has and takes each
+  choice back. An AppImage that was moved leaves the menu until a choice is changed there.
+- Colors come from the theme, and the icon follows it.
+
 ## Layout
 
 The working screens share one frame:
@@ -73,7 +109,7 @@ diagram, import and export, backup and restore, AI access, and settings.
 Two kinds of tabs:
 
 - **Document tabs** are for open files only: joined to the editor, 2 px accent line on top,
-  file icon and close button.
+  file icon and close button. Every one can be closed, the last too.
 - **View tabs** (Results, History, Profile; Data, Structure, Diagram) are text with a 2 px
   accent underline on the active one.
 
@@ -262,6 +298,37 @@ A connection that fails (`Offline`) shows the server's error, a hint, **Retry** 
   `string` or `text`. Primary key columns use the key icon.
 - Children load when a node opens.
 
+**Object tabs (PostgreSQL).** Clicking a table, view, materialized view, function, sequence
+or type opens it in a tab beside the query tabs; opening it again selects that tab. Clicking a
+column of a table opens it on **Columns**. The tab shows the name and kind, **New query**,
+**Edit data** (tables, opens the table editor) and the sub-tabs:
+
+| Kind | Sub-tabs |
+|---|---|
+| Table | Data, Columns, Indexes, Definition |
+| View, materialized view | Data, Definition |
+| Function, sequence, type | Definition |
+
+- **Data** is read in a read-only transaction, every row of it.
+- **Columns** and **Indexes** read what the table structure view reads.
+- **Definition** is written from the catalog. A table's has its columns, constraints and
+  indexes; triggers, grants, comments and ownership are left out.
+- **New query** puts a query on the object in a new editor tab and does not run it.
+- The menu of an object (**⋯** or right-click) has View data, View columns, View definition,
+  New query, Copy name, Export SQL dump… and Drop….
+- **Drop…** shows the statement, written by the server with every name quoted, and asks first,
+  in production with the connection name. It runs without `CASCADE`, in a transaction of its
+  own, and is recorded in the history. A read-only session refuses it.
+- **Export SQL** and **Export SQL dump…** open the [SQL dump](#sql-dump-dumpsql) with only that
+  table selected. They work for tables; for the other kinds they are disabled, since the dump
+  chooses tables.
+
+**Filter objects** shows the objects whose name matches, with the nodes above them. It searches
+what has been loaded since the connection was opened or refreshed, and asks the server nothing.
+
+Other engines have no object tabs or object menu yet: their tables open the table editor, as
+before. The filter works on every engine.
+
 PostgreSQL hierarchy:
 
 ```
@@ -322,7 +389,7 @@ Screens `Main`, `Autocomplete`, `Running`, `QueryError`, `NoRows`, `Search`.
   connection (the form is not in the design). Saving the same tab again replaces the query.
 - Toolbar: **Format** and **Run**. `⌘/Ctrl Enter` runs the selection, or the whole editor.
 - **Format** (`⌘/Ctrl Shift F`) formats the selection, or the whole editor, as one undoable
-  edit, with the keyword case and tab width chosen in Settings. A script that cannot be
+  edit, with the keyword case and indentation chosen in Settings. A script that cannot be
   formatted without changing its meaning stays unchanged. MySQL is read with its default
   `sql_mode` (a backslash escapes inside quotes). On MySQL only words reserved before version
   8.0 change case, plus `end` closing a `CASE` and `offset` after a `LIMIT`, since other words
@@ -337,6 +404,54 @@ Screens `Main`, `Autocomplete`, `Running`, `QueryError`, `NoRows`, `Search`.
   or Keyword. Arrows choose, Enter or Tab inserts, Esc closes, `Ctrl Space` reopens.
 - The divider between editor and results can be dragged or moved with the arrow keys, and
   double-click resets it. The results pane can be maximized or hidden.
+- Tab accepts the shown suggestion, and otherwise indents. To move the focus out, press `Esc`
+  and then Tab (or Shift Tab), or switch Tab back to focus with `Ctrl M` (`Shift Alt M` on macOS).
+
+### Read-only code
+
+**Done**. The definition of an object, the planner's statement and suggested SQL, the
+destructive-statement and drop confirmations, the AI access approval dialog, the profiler's
+setup code, the review and Add column SQL, MongoDB documents shown or reviewed as text, and
+Redis strings that hold JSON are highlighted with the editor's grammar for the engine. The
+text is only colored: every character stays as it is. In a confirmation or approval, comments
+are not dimmed, because some are run (MySQL `/*! … */`). Redis commands, history and home
+rows stay plain, as do texts over 100,000 characters.
+
+### No file open
+
+**Done**. Screen `EmptyEditor`. With every tab closed the editor shows the mascot, **No file
+open**, **New query** with its shortcut, **Open file…** and the recent files; the results are
+hidden. There is no tab bar and no **+** there: **New query** does that. The design's wording is used: issue #107 says "No SQL file open".
+
+- **Recent files** are the last 10 files opened by any means, newest first, the same for every
+  connection. Only their paths are kept, in the app's data folder; the full path shows on
+  hover. A file that was moved or deleted says so when picked and leaves the list.
+
+### SQL files
+
+**Partial**: the installers were not tried on any system. See also
+[Installers and first setup](#installers-and-first-setup). Screens `DropFile` and `DropOpened`.
+
+- A `.sql` file opens in a new tab from **Open file…**, the recent files, a drop on the window,
+  or the system. **Nothing in it runs until Run is pressed**, and the usual confirmations
+  apply then.
+- The installers declare `.sql`. On macOS it is an alternate handler, so another editor stays
+  the default; on Windows it is a [choice of the installer](#windows-installer). macOS passes the file as an open event; Windows and Linux pass arguments, and a
+  second launch hands them to the running app (release builds only).
+- The tab is on the current connection, or on none when there is none. With a MongoDB
+  connection, which has no editor, the tab opens with no connection. A connection form stays
+  on screen while the file opens behind it.
+- No tab is replaced or closed. A file whose tab is unchanged selects that tab.
+- Refused with a message: a name that is not `.sql` (also a link to another kind of file), a
+  folder, more than 5 MB, or text that is not UTF-8 or has a NUL byte. At most 20 files open at
+  once. Larger scripts run from [Import](#import-and-export-transfer).
+- On the import screens a dropped file is imported, not opened.
+- While `.sql` files are dragged over the window an overlay names them. The design draws the
+  name by the pointer; here it is under the card.
+- The tab is not tied to the file: **Save** keeps it as a saved query, and nothing is written
+  back to disk.
+- Only the Rust side reads files. The interface gets contents and names, and can ask again only
+  for a path in the recent list.
 
 ### Results
 
@@ -349,8 +464,11 @@ The History tab lists what was run on the current connection, as in [History](#h
 
 - View tabs: Results, History, Profile. A summary shows rows and time, then **Export**.
 - A virtualized grid; `NULL` is distinct from empty text.
-- Each result keeps as many rows as the row limit in Settings says, at most 1,000; the rest is
-  read and discarded, and the cut is announced. The SQL is never changed.
+- Every row of a result is brought and shown; there is no row limit. The design has a **Row
+  limit** setting, left out for that reason. A very large result takes as much memory as it
+  needs; **Cancel** stops it. Values longer than 10,000 characters are still cut.
+- Cells are selected and copied as in [Select and copy](#select-and-copy), and columns are
+  resized as in [Column widths](#column-widths).
 
 | State | What the user sees |
 |---|---|
@@ -366,12 +484,113 @@ The History tab lists what was run on the current connection, as in [History](#h
 The design says "Nothing was changed" after a cancel. That is only true for a single
 statement outside a transaction: earlier statements of a script may already be committed.
 
+### Select and copy
+
+**Done** in the results grid and in the table editor's data, not yet tried in the native
+window.
+
+- A click selects a cell and a drag selects a block. Shift+click extends the block,
+  `⌘/Ctrl` click adds to the selection, and a click outside the grid or Esc clears it.
+- A click on a column header selects the column, with the same Shift and `⌘/Ctrl`. A click
+  on the **change** column selects the row.
+- Arrows move, Shift+arrows extend, `⌘/Ctrl A` selects all, Shift+Space selects the row and
+  `⌘/Ctrl Space` the column.
+- A bar shows how many cells are selected, with **Copy**. The context menu has **Copy**,
+  **Copy with headers**, **Copy as CSV**, **Copy as JSON**, **Select row** and **Select
+  column**.
+- What is copied comes from the loaded data, rows off screen included, in the order of the
+  grid. Sorting, filtering, reloading or running again drops the selection.
+- **Copy** and `⌘/Ctrl C` write tab-separated text for a spreadsheet. A single cell is its
+  value as it is. In a block, a value with a tab or a line break, or starting with `"`, is
+  quoted and stays whole (the design turns tabs and line breaks into spaces, which changes
+  the value).
+- `NULL` is an empty field and empty text is `""`, in tab-separated text and in CSV, as in the
+  [CSV export](#import-and-export-transfer). In JSON they are `null` and `""`, and the text
+  "NULL" stays a string.
+- CSV values that a spreadsheet would run as a formula get a leading `'`, as the export does
+  by default. **Copy** and **Copy with headers** keep every value as it is, so a spreadsheet
+  may read one that starts with `=` as a formula.
+- Where a selection made with `⌘/Ctrl` leaves holes in the rows and columns it spans, they
+  are empty fields, and are left out of JSON.
+- The **change** column is never selected or copied. A pending edit is copied as the new
+  value, a row pending deletion as it was loaded, and a column of a new row left to the
+  server's default as an empty field, left out of JSON.
+- A value that arrived cut at 10,000 characters is copied as received, ending in `…`, and the
+  bar says how many were.
+
+### Column widths
+
+**Done** in the results grid (also the data of an open object) and in the table editor's data,
+not yet tried in the native window.
+
+- Drag the right edge of a column header to resize the column, 56 px at least. Double-click the
+  edge to fit the column to its content. The header's tooltip says so.
+- With a header focused, Left and Right change the width by 16 px and Enter fits the column.
+  Space selects the column.
+- Widths are kept while the same columns are shown (new pages, sorting, filtering, reruns),
+  until the app is closed.
+- Fitting uses every loaded row, those off screen included. In the results grid the width of
+  a value is estimated from its characters, and a fitted column is 1200 px at most, so that a
+  value cut at 10,000 characters does not make a column that wide (the design has no limit).
+- In the table editor the tooltip of a data column also keeps its type.
+- The design resizes every table of the workspace. The other tables (the table editor's
+  structure, an object's columns and indexes, documents, history, saved queries, the profiler
+  and backups) keep their automatic widths.
+
+## Server versions
+
+**Partial**: not tried in the native window. The oldest versions are a proposal to be
+confirmed.
+
+The server's version is read on connect. Below the oldest supported one the app still connects,
+says so in a message and keeps an **Unsupported server** mark in the top bar. The status bar
+shows the server's product and version. What the server cannot do is disabled, saying which
+version it needs, and the app refuses it too. This only ever refuses: read-only sessions and
+confirmations work the same on every version. A server that does not say its version is
+connected to, and nothing is disabled.
+
+| Engine | Oldest supported | Why that one (vendor policy read on 2026-12-25) | Tried | Not tried |
+|---|---|---|---|---|
+| PostgreSQL | 15 | [14 had its last release on 2026-11-12](https://www.postgresql.org/support/versioning/) | 14, 15, 17, 19 | 16, 18 |
+| MySQL | 8.4 | [8.0 is in Sustaining Support since April 2026](https://www.mysql.com/support/eol-notice.html) | 8.0, 8.4, 9.7 | |
+| SQL Server | 2017 | [2016 ended its extended support in 2026](https://learn.microsoft.com/en-us/sql/sql-server/end-of-support/sql-server-end-of-support-overview); 2017 has until 2027 | Azure SQL Edge (15.0) only | SQL Server itself: 2017 to 2025 |
+| Oracle | 19c | The oldest long-term release still in [Lifetime Support](https://www.oracle.com/assets/lifetime-support-technology-069183.pdf) | 23.26 | 19c, 21c |
+| MongoDB | 7.0 | [6.0 ended in July 2025](https://www.mongodb.com/legal/support-policy/lifecycles); 7.0 has until August 2027 | 7.0, 8.3, 9.0 | 8.0 |
+| Redis | 6.2 | [The oldest version still maintained](https://redis.io/docs/latest/operate/oss_and_stack/install/version-mgmt/), until April 2027 | 6.2, 7 (the sample server), 8.12 | |
+| Cassandra | 4.0 | [The oldest series still maintained](https://cassandra.apache.org/_/download.html) | 4.0, 5.0 | 4.1 |
+
+"Tried" means the automated tests of the engine's drivers ran against that version: tree,
+editor, table editor, structure, plan and the rest they cover. The screens were not tried by
+hand on each. Azure SQL Database and Managed Instance have no version and are never called old.
+
+Features that need more than the oldest server the app connects to:
+
+| Engine | Feature | Needs | Without it |
+|---|---|---|---|
+| MySQL | Table structure | 8.0.13 | Disabled |
+| MySQL | Query planner | 8.3 | Disabled |
+| MySQL | A `vector` column in **Add column** | 9.0 | Refused |
+| MySQL | Users and permissions | 8.0 | Refused |
+| Oracle | Read-only session kept by the server | 23 | Reads run in read-only transactions ([Safety](#safety)) |
+
+**MariaDB is not supported.** It connects with the unsupported mark. On MariaDB 11.8 the planner,
+profiler, table structure and backup are disabled, and users and permissions refused, since each
+failed or was not tried. The
+editor, the table editor, import and the ER diagram passed their tests, except for: MariaDB
+has no `TABLE` or `VALUES ROW` statements or `CAST(… AS JSON)`, some lists of the object tree
+(columns, stored routines) differ from MySQL's, a diagram column type reads differently, and
+JSON, `enum`, `set` and geometry values did not all survive an SQL insert export. MariaDB is
+told apart by its version string.
+
+Backups use client tools of the server's major version or newer
+([Downloading the tools](#downloading-the-tools)).
+
 ## MySQL
 
 **Partial**, not yet tried in the native window.
 
 Works: connecting (SSL modes and SSH tunnel), the object browser, the editor with highlighting
-and completion (names quoted with backquotes), Run with the row limit, cancel, query timeout
+and completion (names quoted with backquotes), Run, cancel, query timeout
 and errors with a line, history, saved queries, command search, **Format**, the query planner, the profiler, backup and restore, the
 [table editor and structure](#table-editor-and-structure-table-structure), the
 [ER diagram](#er-diagram-diagram), [import](#import-and-export-transfer), export of results and tables as CSV, JSON or
@@ -407,9 +626,20 @@ formatter, safety, [import](#import-and-export-transfer), the
 [query planner](#query-planner-plan), the [profiler](#profiler-profiler) and
 [backup and restore](#sql-server-1) are done.
 
-The tree shows the server's databases (system ones only when connected to) and logins; a
+The tree shows the server's databases (system ones only when connected to), a **Security**
+folder with the logins, and **SQL Server Agent jobs**; a
 database has its schemas and users; a schema has tables, views, stored procedures, functions,
 sequences, synonyms and types; a table has columns, constraints, indexes and triggers.
+
+The jobs folder lists names only, read from `msdb.dbo.sysjobs_view`: no history, and no
+starting or disabling a job. The view shows what the user's role in `msdb` allows: every job to
+`sysadmin` and `SQLAgentReaderRole`, their own to the other Agent roles. Without permission to
+read it, or on an edition without the Agent (Express, Azure SQL Database, Azure SQL Edge,
+Synapse, Fabric), the folder says so in place of the list.
+
+DDL running at the same time can deadlock a read of the catalog (error 1205). The app sends such
+a read again, up to three times in all, before reporting it. What the user typed, and anything
+inside a transaction, is never sent again.
 
 The editor uses T-SQL highlighting and suggests the columns of the connection's database, with
 `dbo` as the default schema. A script runs one batch at a time, split at lines with `GO`
@@ -650,6 +880,74 @@ Deleting a document and dropping an index ask for confirmation, and in productio
 connection name. System collections are never written. A view may run JavaScript that its own
 definition holds. The real guarantee is a database user with only the `read` role.
 
+### Users and permissions (`Users`, `Groups`)
+
+**Done** for PostgreSQL, MySQL, SQL Server and Oracle. What follows is PostgreSQL; the others
+differ as said at the end.
+
+- Opened from **Login/Group roles** in the object browser, on the folder or on a role, and from
+  the command search. It shows the roles of the server and the tables of the connected database.
+- **Users** and **Groups** tabs with a filter. A role that can log in is a user; turning **Can
+  log in** on or off moves it between the lists. Built-in `pg_` roles are not listed.
+- **Attributes**: Can log in, Superuser, Create databases, Create users, Replication,
+  connection limit, expiry date and a new password (**Generate**, **Show**/**Hide**).
+- **Members** (groups) and **Member of**, with memberships that would form a loop disabled.
+- **Privileges**: SELECT, INSERT, UPDATE and DELETE per table (ordinary, partitioned and
+  foreign; partitions follow their parent) of a chosen schema; a header grants or revokes a
+  column on all tables. Inherited privileges are locked and name the group or `PUBLIC`, as the
+  server grants them (`NOINHERIT` and PostgreSQL 16 membership options included). Other
+  privileges are left as they are: column privileges a table `REVOKE` would take are granted
+  again. Views, sequences, functions, default privileges and `USAGE` of the schema are not
+  shown.
+- **New user** and **New group** take lowercase names; existing names of any spelling work.
+- Edits accumulate. **Review changes** shows a diff per role and the SQL; **Apply** runs
+  exactly the reviewed statements in one transaction. New roles are created before they are
+  granted. It is refused if an edited role or table changed on the server since it was loaded,
+  and undone if the server only warned instead of granting or revoking.
+- **Delete user…** and **Delete group…** are reviewed on their own: choose who receives the
+  objects and type the name. The connection's account cannot be deleted, nor lose its login or
+  superuser rights. If the role owns something in other databases, they are named and nothing
+  runs.
+- A read-only connection cannot apply; production needs writing enabled. What the account
+  cannot change is disabled, and the server has the last word.
+- A new password is kept only in memory until applied. The server receives a SCRAM-SHA-256
+  verifier computed by the app (PostgreSQL 10 or newer), masked in the diff, the SQL, the
+  history and errors. The server's own statement log records the verifier.
+
+#### MySQL, SQL Server and Oracle
+
+The same screen, review and protections, with what each server has:
+
+- Opened also from the **Users** folders of the tree and SQL Server's **Security > Logins**.
+- **MySQL** (8.0 or newer; not MariaDB): accounts `user@host` and roles. Attributes: Can log
+  in (account lock), Create users (`CREATE USER` on `*.*`), connection limit and password.
+  New roles are `name@%`. A granted role is added to the account's default roles, unless the
+  server turns all roles on at login.
+- **SQL Server**: **Logins**, **Users** (of the connected database) and **Roles**. A login has
+  Can log in (enable or disable), password and server roles. A user is created for a login and
+  has database roles and permissions. Server roles cannot be created. Azure SQL Database has
+  no **Logins** tab. A deleted user or role hands its schemas and roles to another; database
+  users of a deleted login stay without one.
+- **Oracle**: users and roles. Attributes: Account unlocked, Can log in (`CREATE SESSION`),
+  Create users (`CREATE USER`) and password. New names are uppercase. A user that owns objects
+  is not deleted: only `CASCADE` would do it, which destroys them. The account needs to read
+  the `DBA_` views. Quotas, profiles and expiry are not shown.
+- Privileges are SELECT, INSERT, UPDATE and DELETE on tables. What a wider grant gives is
+  locked and names it (`db.*`, `*.*`, `SELECT ON SCHEMA`, `SELECT ANY TABLE`, a fixed role);
+  SQL Server's `DENY` shows as denied and locked. Column privileges a table statement would
+  change are stated again. The server has the last word on what the account may grant.
+- The connection's account cannot be deleted, lose a role, an attribute or a privilege, and
+  neither can a role it belongs to (on Oracle, not counting the grant that only lets it manage
+  a role it created).
+- **SQL Server** applies in one transaction. **MySQL and Oracle commit each statement**: the
+  review says so, the SQL has no `BEGIN`, a failure says which statement failed and that the
+  ones before it stay applied, and the screen reads the server again.
+- These servers take a new password in the statement. The app masks it in the diff, the SQL,
+  the history and errors, and drops the server's message about such a statement, keeping its
+  code. MySQL rewrites it in its general, slow and binary logs (unless `--log-raw`); SQL
+  Server hides it from traces and audits; Oracle hides it from auditing and `V$SQL`, but SQL
+  traces may record it. Without encryption it travels readable.
+
 ## Other screens
 
 All **Planned**, except saved queries, History, the query planner, the profiler, the table editor and structure, the ER
@@ -825,10 +1123,41 @@ current database. When the server does not have it, the screen says so and how t
 ### Table editor and structure (`Table`, `Structure`)
 
 - **Data** (**Done**): a filter, **Add row**, and edits marked as new, edited (showing the old
-  value) or deleted. **Review changes** shows the exact SQL in one transaction before **Apply**.
+  value) or deleted. **Review changes** (`DiffReview`, `DiffSplit`) shows the changes before **Apply**.
+  - The review covers the table until **Keep editing**. **Diff**, shown first, has one
+    collapsible block per changed row, new, modified or deleted, with its lines added and
+    removed and the totals in the header, **Unified** or **Side by side**. Long lines wrap.
+  - **SQL** shows exactly the statements **Apply** runs, in one transaction.
+  - Each column is a `column: value` line, text in quotes so it is not mistaken for `NULL` or a
+    number. Text of several lines, and `json` and `jsonb` objects and arrays, are written line
+    by line; a JSON value is indented without rewriting its numbers. Unchanged lines away from
+    a change are folded, and characters that cannot be seen are written as `⟨U+000D⟩`.
+  - Binary values are the hexadecimal the table shows, without quotes. A value that arrived cut
+    is marked **value cut**: it cannot be edited, and a deleted row shows only the part loaded.
+  - Differences from the design: a new row lists only the columns typed, since the server
+    gives the others; it is **new row** in the header until its key is typed; a production
+    connection keeps the **Enable writing** bar in the review.
   - A table is opened by clicking it in the tree, switching to its database first.
-  - The filter is a `WHERE` condition, run as one statement in a read-only transaction. At most
-    1,000 rows are shown, sorted by primary key.
+  - A `json` or `jsonb` value (`JsonTree`, `JsonText`) is a button in its cell that opens a side
+    panel with the column, type and row, also with a double click or `Enter`. **Tree** expands,
+    edits values and keys (`Enter` keeps, `Esc` undoes), adds and removes; **Text** edits
+    freely, with **Format** and **Copy value**. While the text is **Invalid JSON**, with the
+    parser's reason, Tree, Format and **Save change** are disabled. **Save change** only adds a
+    pending edit, written by **Review changes** and **Apply**.
+    - Only what was edited is rewritten: numbers keep every digit and their spelling, keys keep
+      their order and repeated keys stay. An edited value is kept in compact form, so the
+      spacing of a `json` column is not preserved. A value saved as it was stays untouched.
+    - **Set to NULL** is SQL `NULL`; typing `null` is the JSON document.
+    - Read-only connections, deleted rows and values that arrived cut (over 10,000 characters)
+      can only be read; a cut value only as text. There is no other size limit for the tree.
+    - PostgreSQL and MySQL show the selected node's path as an SQL expression, with **Copy path**.
+    - Differences from the design: `json` columns have the panel too; a value that cannot be
+      edited has no footer; `Esc` closes the panel only while nothing was changed.
+  - The filter is a `WHERE` condition, run as one statement in a read-only transaction. Every
+    row is read, sorted by primary key; there is no row limit. A very large table takes as much
+    memory as it needs, and a read longer than the engine's time limit fails.
+  - Only the rows in view are drawn, with the one being edited. Column widths come from the
+    values of the whole table (up to 420 px) and do not change while scrolling.
   - Apply runs on a session of its own. Each statement must change exactly one row; otherwise,
     or on any error, everything is rolled back and the edits are kept.
   - Without a primary key the table cannot be edited, rows cannot be added either. Read-only
@@ -972,7 +1301,7 @@ On SQL Server the schema selector starts at `dbo`, and on Oracle at the user's o
   names.
   - **Export** in the results bar opens this screen with the current result selected.
   - A query result is exported from the rows kept; the query is never run again. A result
-    cut at the row limit, or holding values cut at 10,000 characters, says so first.
+    holding values cut at 10,000 characters says so first.
   - A table or view is read whole, in a read-only transaction of its own.
   - `NULL` in CSV is an empty field and empty text is `""`. JSON and SQL keep every value as
     the server's text (JSON strings, SQL literals) or `null`/`NULL`.
@@ -1049,6 +1378,57 @@ File drop uses Tauri's drag-and-drop event, not HTML5 drop.
     data-only backup adds its rows.
 - After a confirmed destructive statement, the result offers **Open backups**, also when the
   statement returns rows.
+
+#### SQL dump (`DumpSql`)
+
+**Partial**: PostgreSQL only; not tried in the native window. The **SQL dump** and **Full
+backups** tabs are shown for PostgreSQL connections only, and the screen opens on the SQL dump:
+MySQL's full backups are SQL already.
+
+- **Tables** of the database in use, of every schema but PostgreSQL's own, each with
+  **Structure** and **Data** boxes and the planner's row estimate (— when never analyzed).
+  **Select all** checks every box. Tables of extensions are not listed.
+- **Options:** method (**Custom** or **Quick**: every table with structure and data, without
+  the other options); data as `INSERT`, `INSERT` with column names or `COPY`; 100, 1 or 1000
+  rows per `INSERT`; **DROP … IF EXISTS** (checked); **CREATE DATABASE**; owners and
+  permissions; gzip; file name.
+- **Preview:** the start of the script of the first selected table, read from the server. It
+  may show rows.
+- **Export dump** asks where to save, then runs `pg_dump` (installed or downloaded) and writes
+  the file, which only the user can read and which is not encrypted. The progress has
+  **Cancel**. A failed or cancelled export leaves no file and does not touch an existing one.
+- With the structure of every table selected, the whole database is dumped, with its views,
+  functions and types. Otherwise only the selected tables are, with their schemas: what they
+  depend on is not in the file, and the screen says so.
+- Rows of a table whose structure is not selected take one `pg_dump` run for each section of
+  the script, all on the same snapshot.
+- **CREATE DATABASE** is written by the app, followed by `\connect`: `pg_dump --create` with
+  `--clean` would drop the database.
+- The app does not restore these files; run them with `psql`. Schedules make full backups only.
+
+Differences from the design: several schemas are listed together, with `schema.table` names;
+the file is saved through a save dialog, which starts in the backups folder; the preview is
+real; the screen says that the file is not encrypted and what a partial dump leaves out.
+
+#### Downloading the tools
+
+When the computer has no `pg_dump` and `pg_restore`, or `mysqldump` and `mysql`, that work
+with the server, one notice, on the **SQL dump** and on **Full backups**, says so and offers to
+download them, showing version, size and origin, with progress and **Cancel**. Until they are
+there, the SQL dump has no preview and cannot be exported. The design has no screen for this.
+
+- An installed tool that works is always used before a downloaded one.
+- Nothing is downloaded until **Download** is pressed.
+- Versions are pinned, fetched over HTTPS from fixed origins, and checked against a SHA-256
+  built into the app before anything is unpacked: PostgreSQL 14 to 19 from
+  [theseus-rs/postgresql-binaries](https://github.com/theseus-rs/postgresql-binaries), a third
+  party; MySQL 8.4 and 9.7 from Oracle's `cdn.mysql.com` (GPL, so never part of the installers).
+- They are kept in the app's local data folder, listed under **Downloaded tools** in
+  **Settings › Backups** with their size, and removed with **Remove**.
+- Not offered: MySQL 8.4 for Intel Macs (Oracle publishes 9.7 only), MySQL on Windows ARM64,
+  PostgreSQL 14 and 15 on Windows ARM64, MongoDB's tools, and MySQL newer than 9.
+- The macOS builds need macOS 14 (MySQL) or 15 (PostgreSQL); the Linux ones need system
+  libraries that may be missing on an old distribution.
 
 #### MySQL
 
@@ -1158,8 +1538,13 @@ only; the other screens are the ones designed for PostgreSQL, adapted as below.
   Users. System collections are not listed. Picking a collection or view opens its documents.
 - **Documents:** filter, sort and projection are documents in MongoDB's extended JSON; 50
   documents a page, in the server's order unless sorted, with the number that match. Views
-  **Tree**, **JSON**, **Table** and **Structure**. **Add document** and **Edit** open the
-  document as JSON text (SPEC open question 5). **Delete** is in the edit form. A write is
+  **Tree**, **JSON**, **Table** and **Structure**. **Edit**, a double click and **Add
+  document** edit a document in its card, as **Fields** (name, type and value of each, types
+  without a control kept as they are) or as **JSON** text. **Command to run** shows what saving
+  does: the whole document is replaced (the design shows an `updateOne` of the changed fields).
+  **Cmd/Ctrl+Enter** saves, **Esc** cancels, leaving a changed document for another asks first,
+  and the edit is kept while another screen is open. **Delete**, on each card, shows the command
+  and asks, with the connection name in production. A write is
   refused if the document changed since it was found. A document that its text would not give
   back exactly, or longer than 100,000 characters, cannot be edited, nor one shown with a
   projection, which is only part of it. A projection cannot use the operators a filter cannot.
@@ -1216,8 +1601,8 @@ only; the other screens are the ones designed for PostgreSQL, adapted as below.
 ### Keys (Redis)
 
 **Done**, with the limits below. It takes the place of the SQL workspace for a Redis
-connection, with a [console](#redis-console) beside it (**Keys** and **Console** switch
-between them). Saved queries, History, Profiler and Import and export work; the other tools of
+connection. Its [console](#redis-console) is opened by **New query** (Cmd/Ctrl+T, or the
+command search), and the **SQL workspace** button of the rail goes back to the keys. Saved queries, History, Profiler and Import and export work; the other tools of
 the rail need SQL or tables and are disabled. What the keys screen does is not recorded in the
 history.
 
@@ -1230,10 +1615,21 @@ history.
   such as streams, show only their name and expiry and can be deleted.
 - At most 1,000 elements and 1 MiB of a value are read. A cut value, or one that is not UTF-8
   text (shown escaped, as `\xNN`), cannot be edited.
-- **Edit value** (a form the design does not have) edits a string as text and the others as
-  rows. It writes only what changed, keeps the expiry, and is refused if the key changed since
-  it was read. An edit that drops elements asks first. It cannot create or rename a key, or
-  change its type.
+- **Edit value**, or a double click on the value, edits it where it is shown: a string as text,
+  with **Format** for JSON, and the others as rows. **Commands to run** lists what saving sends.
+  **Cmd/Ctrl+Enter** saves and **Esc** cancels; leaving a changed value asks first, and the edit
+  is kept while another screen is open. It writes only what changed, keeps the expiry, and is refused if the key changed since
+  it was read. An edit that drops elements asks first. It cannot rename a key or change its
+  type.
+- **Add field**, **Add item** or **Add member**, under the value shown, opens the editor on a
+  new element.
+- **New key** takes a name, a type, an expiry in seconds or none, and the value or its
+  elements, and shows the commands. A name that exists is refused and left as it is.
+- **Auto refresh** (a switch, off at first, with an interval of 1, 5, 10 or 30 seconds) and **Refresh now** read the list,
+  as far as it was loaded, and the key shown again. It waits while a value is edited, a dialog
+  is open or the window is hidden. The line under it says when the list was last read.
+- The list is resized by dragging the handle beside it, or with the arrow keys on it; a double
+  click puts it back. The width and the refresh interval are remembered.
 - **Change expiry** (not designed either) sets a number of seconds or removes the expiry.
 - **Delete** asks first. In production, it and an edit that drops elements also need the
   connection name typed.
@@ -1306,12 +1702,17 @@ Shortcuts, Editor, Connections and safety, and About are done. Backups has the d
 |---|---|---|
 | Themes | theme | the fifteen above, grouped as Standard and High contrast, **Teiu** |
 | Language | language | **English**, Português, Español, 简体中文 |
-| Editor | code font size | 12, **13**, 15, 17 px |
-| | tab width | **2**, 4 |
+| Editor | font family | **Fira Code**, JetBrains Mono, Source Code Pro, IBM Plex Mono, an installed font, a typed name |
+| | font size | 10 to 24 px, **13** |
+| | line height | compact, **normal**, relaxed (1.4, 1.7, 2) |
+| | weight | **regular**, medium, bold, extra bold |
+| | ligatures | **on** |
+| | also use in result grids | **on** |
+| | indent using | **spaces**, tabs |
+| | indent width | **2**, 4, 8 |
 | | autocomplete | **on** |
 | | uppercase keywords when formatting | **on** |
 | | wrap long lines | **off** |
-| | row limit: rows kept from each query result | 100, 500, **1000** |
 | Connections and safety | confirm risky statements | **on**, locked |
 | | production opens read-only | **on**, locked |
 | | review table edits before saving | **on**, locked |
@@ -1450,6 +1851,47 @@ Server, MongoDB, Redis, Cassandra and older Oracle have none: the app's lists of
 reads apply, and the screen recommends a database user that cannot write. SQL and CQL reads
 must also be one `SELECT` without comments that calls only listed built-in functions.
 
+## Windows installer
+
+**Partial**: compiled with `makensis`, never run on Windows. Screens `InstallWelcome`,
+`InstallScope`, `InstallFolder`, `InstallOptions`, `InstallProgress`, `InstallFinish`,
+`ContextMenu` and `Uninstall`.
+
+- English, Portuguese (Brazil), Spanish and Simplified Chinese, with the sidebar, header and
+  icon of the app.
+- **Who to install for**: **Only for me** (`%LOCALAPPDATA%\Teiú Studio`), selected unless a
+  previous install was for everyone, or everyone (Program Files). **For everyone** is disabled
+  without an administrator account.
+- **Options**, all checked at first: open `.sql` files with Teiú Studio, the right-click entry,
+  a desktop shortcut and the Start menu. An unchecked one registers nothing. The choices are
+  remembered for the next version. A silent or passive install with no earlier choice does not
+  take the default of `.sql`.
+- Only keys of Teiú Studio are written: its file type, its entry in **Open with** and its verb
+  under `SystemFileAssociations\.sql`, which shows whichever app is the default. The default of
+  `.sql` is taken only with the first option, and given back on uninstall unless another app
+  took it since.
+- **Uninstall** has **Also delete app data**, unchecked. It runs `teiu-studio purge-app-data`,
+  which removes the stored passwords and the app's two folders (`studio.teiu.app` in
+  `%APPDATA%` and `%LOCALAPPDATA%`). Links are removed, never followed. Backups, `.sql` files
+  and the chosen backup folder are kept. An update deletes nothing.
+
+Where it differs from the design:
+
+- The language is picked in a small window before the first page, not on the welcome page:
+  NSIS loads its texts before the window opens.
+- Pages, fonts and buttons are those of NSIS.
+- With an administrator account Windows asks for confirmation when the installer and the
+  uninstaller start, also for **Only for me**. No password is needed for it. Without one there
+  is no prompt.
+- **Cancel** is disabled while files are copied, so nothing is left half installed.
+- The finish page names the Start menu and `.sql` files only when both were set up.
+- **Delete app data** removes what the person running the uninstaller has: other users of an
+  install for everyone keep theirs.
+
+The template, `src-tauri/windows/installer.nsi`, is a copy of Tauri's with marked changes, to
+be applied again after a Tauri upgrade. The release also builds an MSI, which has none of these
+screens or options; whether to keep offering it is open.
+
 ## Shortcuts
 
 | Action | Keys (`⌘` or `Ctrl`) | Status |
@@ -1461,6 +1903,29 @@ must also be one `SELECT` without comments that calls only listed built-in funct
 | Format query | `Shift F` | Done |
 | New query tab | `T` | Done |
 | Settings | `,` | Done |
+
+### Editor font
+
+**Done**. Screen `SettingsEditor`. A card with a live preview and **Restore defaults**, which
+resets the font settings and leaves indentation alone.
+
+- The four included families are bundled, so they work offline; their licenses (OFL) and
+  Arimo's are installed with the app, from `src-tauri/licenses`.
+- **Installed on this computer** lists the monospaced families the system reports. Any other
+  font can be typed. A font that is not found shows a warning, and Fira Code is used.
+- The choice applies wherever code is shown: the editor, including the Redis console, saved
+  query previews, read-only code, the JSON editor and the diff reviews. The JSON editor keeps
+  ligatures off, so that its two text layers stay aligned.
+- **Extra bold** on a font without that weight (all but JetBrains Mono and Source Code Pro) adds
+  a thin outline, as the prototype does.
+- **Also use in result grids** changes only the family of the result grids and data tables. With
+  a font that is not bundled, natural column widths follow the width of its `0`, so a
+  proportional font may cut some values short until the column is resized.
+- Preferences saved before are kept: the font size, and the tab width as the indent width.
+
+Differences from the design: the help of **Indent using** also says how to leave the editor with
+the keyboard; the preview moves under the controls in narrow windows; only the groups of fonts
+found on the computer are listed; and Tab in the JSON editor still moves the focus.
 
 ## Storage and security
 
@@ -1494,9 +1959,8 @@ Controls for later phases stay disabled until they work. Progress is in [TASKS.m
 
 To decide before building the screen concerned:
 
-1. **Row limit:** decided. The design adds `LIMIT 100` to queries without one; the app does not
-   change the SQL, and the setting only says how many rows of a result are kept. There is no
-   "none".
+1. **Row limit:** decided. The design adds `LIMIT 100` to queries without one and offers a row
+   limit; the app does neither. Queries run as written and every row is brought.
 2. **Backup engine:** decided: the `pg_dump` and `pg_restore` installed by the user.
 3. **Schedule:** decided: a fixed 02:00 while Teiú Studio is open, a missed backup runs when
    it is next open, and it is off until turned on (the design shows daily).

@@ -180,3 +180,125 @@ a.item.on:hover{background:var(--selected)}
 .etab .nm{padding:0 2px 0 8px;gap:5px}
 .etab .x{margin-right:2px}
 .etabs:has(.etab:nth-of-type(5)) .nm svg{display:none}
+
+/* review changes: diff and SQL */
+.gd{position:absolute;inset:0;z-index:2;display:flex;flex-direction:column;background:var(--surface)}
+.gbody{flex:1;min-height:0;overflow:auto;padding:12px}
+.gsql{background:var(--bg);border-radius:8px;padding:10px 0;font-size:13px;line-height:22px;counter-reset:sl}
+.sl{display:flex;counter-increment:sl}.sl::before{content:counter(sl);width:44px;flex:none;text-align:right;padding-right:12px;color:var(--muted)}
+.sl>span{flex:1;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;padding-right:12px}
+.gfile{border:1px solid var(--border);border-radius:8px;margin-bottom:12px;overflow:hidden}
+.ghead{display:flex;align-items:center;gap:10px;width:100%;height:36px;padding:0 12px;border:0;border-radius:0;background:var(--surface-2);color:var(--text);font:inherit;cursor:pointer;text-align:left}
+.ghead .sp{margin-left:auto}
+.gbadge{width:20px;height:20px;border-radius:4px;border:1px solid var(--border-strong);display:inline-flex;align-items:center;justify-content:center;font:700 11px 'Fira Code',monospace}
+.gbadge.add{color:var(--accent);border-color:var(--accent)}.gbadge.del{color:var(--danger);border-color:var(--danger)}
+.gplus{color:var(--accent)}.gminus{color:var(--danger)}
+.glines{font-size:12.5px;line-height:20px;background:var(--bg)}
+.gl{display:flex;min-width:0}
+.gl .gno{width:36px;flex:none;text-align:right;padding-right:8px;color:var(--muted);user-select:none}
+.gl .gsg{width:18px;flex:none;text-align:center}
+.gl .gtx{flex:1;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;padding-right:8px}
+.gl em{font-style:normal;border-radius:2px}
+.gl.add{background:color-mix(in srgb,var(--accent) 14%,transparent)}.gl.add .gsg{color:var(--accent)}.gl.add em{background:color-mix(in srgb,var(--accent) 32%,transparent)}
+.gl.del{background:color-mix(in srgb,var(--danger) 14%,transparent)}.gl.del .gsg{color:var(--danger)}.gl.del em{background:color-mix(in srgb,var(--danger) 34%,transparent)}
+.gl.none{background:var(--surface)}
+.gpair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.gpair>.gl+.gl{border-left:1px solid var(--border)}
+.ggap{padding:2px 12px;color:var(--muted);background:var(--surface);border-top:1px solid var(--border);border-bottom:1px solid var(--border)}
+.gseg{display:inline-flex;border:1px solid var(--border-strong);border-radius:6px;overflow:hidden}
+.gseg button{border:0;background:transparent;color:var(--muted);font:inherit;padding:3px 12px;cursor:pointer}
+.gseg button.on{background:var(--selected);color:var(--on-selected)}
+.gd button.tab{border:0;border-bottom:2px solid transparent;border-radius:0;background:transparent;font:inherit;color:var(--muted);cursor:pointer}
+.gd button.tab.on{border-bottom-color:var(--accent);color:var(--text);font-weight:700}
+.tabbar{min-height:44px;height:44px;flex:none;padding:0 6px;gap:4px;align-items:stretch}
+.tabbar button.tab{height:auto;align-self:stretch;margin:0 0 -1px;padding:0 10px;display:inline-flex;align-items:center}
+.tabbar>.btn,.tabbar>.gseg{align-self:center}
+.selbar{position:fixed;right:16px;bottom:38px;z-index:30;display:flex;align-items:center;gap:12px;padding:5px 6px 5px 12px;font-size:12px;background:var(--surface-2);border:1px solid var(--border);border-radius:8px;box-shadow:0 6px 18px rgba(0,0,0,.35)}
+.selbar button{font:inherit;font-weight:600;padding:3px 12px;border:0;border-radius:5px;background:var(--accent);color:var(--bg);cursor:pointer}
+.selmenu{position:fixed;z-index:60;min-width:190px;padding:5px;display:flex;flex-direction:column;background:var(--surface-2);border:1px solid var(--border);border-radius:8px;box-shadow:0 10px 28px rgba(0,0,0,.45)}
+.selmenu button{font:inherit;font-size:13px;text-align:left;padding:6px 10px;border:0;border-radius:5px;background:none;color:inherit;cursor:pointer}
+.selmenu button:hover,.selmenu button:focus-visible{background:color-mix(in srgb,var(--accent) 22%,transparent)}
+.selmenu hr{width:100%;border:0;border-top:1px solid var(--border);margin:4px 0}
+.jdrawer{position:absolute;top:0;right:0;bottom:0;width:470px;display:flex;flex-direction:column;background:var(--surface);border-left:1px solid var(--border-strong);box-shadow:-12px 0 28px rgba(0,0,0,.35);z-index:3}
+.jed{flex:1;min-height:0;overflow:auto;background:var(--bg)}
+.jstack{display:grid;min-height:100%}
+.jstack>.jhl,.jstack>.jta{grid-area:1/1;margin:0;border:0;padding:12px 14px;font:13px/22px 'Fira Code',monospace;font-variant-ligatures:none;letter-spacing:0;white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal;min-width:0;box-sizing:border-box}
+.jhl{color:var(--text);pointer-events:none}
+.jta{width:100%;height:100%;resize:none;overflow:hidden;background:transparent;color:transparent;caret-color:var(--text)}
+.jta::selection{background:color-mix(in srgb,var(--accent) 30%,transparent)}
+.jhl .tk{color:var(--accent)}.jhl .ts{color:var(--string)}.jhl .tn{color:color-mix(in srgb,var(--danger) 55%,var(--accent))}.jhl .tp{color:var(--muted)}
+.jcell{max-width:230px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:inline-block;vertical-align:middle;border:1px solid var(--border);border-radius:5px;background:var(--bg);color:var(--string);padding:1px 8px;cursor:pointer;font-size:12px}
+.jcell:hover{border-color:var(--accent)}
+.jrow{display:flex;align-items:center;gap:6px;min-height:28px;padding-right:10px;white-space:nowrap}
+.jrow:hover{background:var(--surface-2)}
+.jrow.on{background:var(--surface-2);box-shadow:inset 2px 0 var(--accent)}
+.jrow button{border:0;background:transparent;font:inherit;color:inherit;padding:0 2px;cursor:pointer}
+.jrow .jtw{width:16px;color:var(--muted)}
+.jrow .jkey{color:var(--accent)}
+.jrow .jkey.can{cursor:text;border-radius:3px}.jrow .jkey.can:hover{box-shadow:0 0 0 1px var(--border-strong)}
+.jrow .jin{height:24px;flex:1;min-width:0}
+.jrow .jkin{width:140px;flex:none}
+.jrow .jval{overflow:hidden;text-overflow:ellipsis;min-width:0}
+.jrow .jval.str{color:var(--string)}.jrow .jval.num,.jrow .jval.lit{color:color-mix(in srgb,var(--danger) 55%,var(--accent))}
+.jrow .jact{margin-left:0;color:var(--muted);opacity:0;width:20px}
+.jrow .jact:first-of-type{margin-left:auto}
+.jrow:hover .jact,.jrow .jact:focus-visible{opacity:1}
+.jdrawer button.tab{border:0;border-bottom:2px solid transparent;border-radius:0;background:transparent;font:inherit;color:var(--muted);cursor:pointer}
+.jdrawer button.tab.on{border-bottom-color:var(--accent);color:var(--text);font-weight:700}
+.jdrawer button:disabled{opacity:.4;cursor:default}
+
+/* Users and permissions screens */
+.ubody{flex:1;min-height:0;display:flex}
+.ulist{width:232px;flex:none;border-right:1px solid var(--border);padding:8px;display:flex;flex-direction:column;gap:2px;overflow:auto}
+.ulist>input,.ufields input,.ulab input,.ulab select{height:32px;padding:0 10px;border:1px solid var(--border-strong);border-radius:6px;background:var(--bg);color:var(--text);font:13px 'Fira Code',monospace;min-width:0}
+.ucap{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);padding:10px 6px 4px}
+.urow{display:flex;align-items:center;gap:8px;height:32px;flex:none;padding:0 8px;border:0;border-radius:6px;background:transparent;color:var(--text);font:inherit;cursor:pointer;text-align:left}
+.urow .chip{margin-left:auto;height:18px;padding:0 7px}.urow.on{background:var(--selected);color:var(--on-selected)}.urow.on .chip{border-color:currentColor;color:inherit}
+.udet{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0}
+.gd button.tab,.udet button.tab{border:0;border-bottom:2px solid transparent;border-radius:0;background:transparent;font:inherit;color:var(--muted);padding:6px 10px;height:32px;cursor:pointer}
+.udet button.tab.on,.gd button.tab.on{border-bottom-color:var(--accent);color:var(--text);font-weight:700}
+.upane{flex:1;min-height:0;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:8px}
+.uopt{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;flex:none}
+.uopt span{display:flex;flex-direction:column}.uopt small,.ufields small{color:var(--muted);font-size:12px}.uopt code{margin-left:auto;color:var(--muted);font:12px 'Fira Code',monospace}
+.ubody input[type=checkbox],.veil input[type=checkbox]{width:16px;height:16px;accent-color:var(--accent);flex:none}
+.ufields{display:flex;gap:16px;align-items:flex-start;margin-top:4px}.ufields label{display:flex;flex-direction:column;gap:4px;width:250px}
+.ubtns{display:flex;gap:8px;padding-top:23px}
+.upriv{width:100%;border-collapse:collapse}.upriv th,.upriv td{text-align:center;padding:6px 8px;border-bottom:1px solid var(--border)}.upriv th:first-child,.upriv td:first-child{text-align:left}
+.upriv label{display:flex;flex-direction:column;align-items:center;gap:2px;min-height:34px;justify-content:center}.upriv small{font-size:10px;color:var(--muted)}
+.upriv td.ch{background:color-mix(in srgb,var(--accent) 16%,transparent)}
+.ucol{border:0;background:transparent;color:inherit;font:inherit;text-transform:uppercase;cursor:pointer}
+.ulab{display:flex;flex-direction:column;gap:4px}.urowf{display:flex;gap:8px;align-items:center}.urowf input[type=text],.urowf input[type=password]{flex:1}
+.ulist{padding:8px 12px 12px;width:240px}
+.udet>.bar:first-child{padding:8px 10px 8px 16px}
+.udet>.tabbar{padding:0 6px}
+.upane{padding:16px;gap:8px}
+.upane>.mu{margin-bottom:4px}
+.upane>.uopt,.upane>.ufields,.upane>.upriv,.upane>.mu{width:100%;max-width:680px;box-sizing:border-box}
+.uopt{padding:10px 14px;gap:12px;min-height:54px;box-sizing:border-box}
+.uopt span{gap:2px}
+.ufields{gap:16px;margin-top:8px}.ufields label{flex:1;width:auto;min-width:0;gap:6px}
+.ufields>.ubtns{padding-top:23px;flex:1;align-items:flex-start}
+.upriv{flex:none}.upriv th,.upriv td{padding:4px 8px}
+.upriv th{height:32px}.upriv th:first-child,.upriv td:first-child{width:28%;padding-left:12px}
+.upriv label{position:relative;display:flex;align-items:center;justify-content:center;height:44px;min-height:0;gap:0}
+.upriv small{position:absolute;left:0;right:0;bottom:0;line-height:11px}
+.ulab{gap:6px}.dbox .gsql{padding:8px 0}
+.dbox>.urowf:last-child{margin-top:4px}
+/* editor font settings */
+.fcard{padding:14px 16px 18px;border-bottom:1px solid var(--border)}
+.fhead{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:10px}
+.fgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;align-items:start}
+.fctl{display:flex;flex-direction:column}
+.frow{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:48px}
+.frow>span{display:flex;flex-direction:column;min-width:0}
+.frow small{color:var(--muted);font-size:12px}
+.frow select,.frow input{width:230px;flex:none}
+.frow .sw{flex:none}
+.fwarn{padding:8px 10px;margin:2px 0 6px;font-size:12px;border:1px solid var(--border-strong);border-left:3px solid var(--accent);border-radius:6px}
+.fstep{display:flex;align-items:center;border:1px solid var(--border-strong);border-radius:8px;overflow:hidden}
+.fstep button{width:34px;height:32px;border:0;background:transparent;font-size:16px}
+.fstep button:disabled{opacity:.35;cursor:default}
+.fstep output{min-width:58px;text-align:center}
+.fprev .cap{padding:0 0 6px}
+.fprev .code{border:1px solid var(--border);border-radius:8px;padding:12px 14px;overflow:auto}
+.fprev .c,.fprev .ws{color:var(--muted)}
+.fprev .ws{opacity:.55}

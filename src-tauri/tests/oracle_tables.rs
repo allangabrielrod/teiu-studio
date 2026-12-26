@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use teiu_studio_lib::drivers::oracle::OracleSession;
 use teiu_studio_lib::drivers::{
-    Change, ColumnDefinition, ColumnValue, Engine, Environment, ErrorKind, Profile, QueryEvent,
-    Session, SslMode, TableData, TableRef,
+    ALL_ROWS, Change, ColumnDefinition, ColumnValue, Engine, Environment, ErrorKind, Profile,
+    QueryEvent, Session, SslMode, TableData, TableRef,
 };
 use teiu_studio_lib::export::{ExportOptions, ExportSource, Format, export};
 use tokio::sync::watch;
@@ -655,4 +655,23 @@ async fn replays_the_inserts_of_other_types() {
         .await;
     assert_eq!(long[0], long[1]);
     scratch.drop_all().await;
+}
+
+#[tokio::test]
+async fn reads_every_row_with_the_largest_limit() {
+    need_server!();
+    // Arrange
+    let mut scratch = Scratch::new().await;
+    let table = scratch.table("all_{}", "id NUMBER PRIMARY KEY").await;
+    scratch
+        .run("INSERT INTO all_{} SELECT LEVEL FROM dual CONNECT BY LEVEL <= 1500")
+        .await;
+    scratch.run("COMMIT").await;
+
+    // Act
+    let data = scratch.session.table_rows(&table, "", ALL_ROWS).await;
+    scratch.drop_all().await;
+
+    // Assert
+    assert_eq!(data.unwrap().rows.len(), 1500);
 }

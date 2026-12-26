@@ -492,3 +492,58 @@ async fn leaves_the_password_out_of_a_refused_sign_in() {
     // Assert
     assert!(!format!("{error:?}").contains("not-the-secret"));
 }
+
+#[tokio::test]
+async fn creates_a_key_that_expires() {
+    // Arrange
+    let mut scratch = Scratch::new().await;
+    let session = writable().await;
+    let value = KeyValue::Set {
+        members: vec!["red".into()],
+    };
+
+    // Act
+    session
+        .create(&scratch.key("new"), value, Some(60))
+        .await
+        .unwrap();
+
+    // Assert
+    let left: i64 = scratch.run("TTL", "new", &[]).await.parse().unwrap();
+    assert!((1..=60).contains(&left), "{left}");
+    scratch.remove().await;
+}
+
+#[tokio::test]
+async fn does_not_create_over_a_key_that_exists() {
+    // Arrange
+    let mut scratch = Scratch::new().await;
+    let session = writable().await;
+    scratch.run("SET", "taken", &["before"]).await;
+    let value = KeyValue::String {
+        value: "after".into(),
+    };
+
+    // Act
+    let outcome = session.create(&scratch.key("taken"), value, None).await;
+
+    // Assert
+    assert!(outcome.is_err());
+    assert_eq!(scratch.run("GET", "taken", &[]).await, "before");
+    scratch.remove().await;
+}
+
+#[tokio::test]
+async fn does_not_create_a_key_on_a_read_only_connection() {
+    // Arrange
+    let scratch = Scratch::new().await;
+    let session = read_only().await;
+    let value = KeyValue::String { value: "v".into() };
+
+    // Act
+    let outcome = session.create(&scratch.key("new"), value, None).await;
+
+    // Assert
+    assert!(outcome.is_err());
+    scratch.remove().await;
+}

@@ -1,3 +1,4 @@
+use crate::versions::{self, ServerInfo};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -18,9 +19,9 @@ use crate::drivers::mysql_import;
 use crate::drivers::oracle_import;
 use crate::drivers::sqlserver_import;
 use crate::drivers::{
-    Change, ColumnDefinition, ConnectBy, DbError, Engine, ErrorKind, HostKey, Node, NodeRef,
-    Profile, QueryEvent, Result, SchemaDiagram, ScriptSink, Session, Ssh, SshMethod, StatsSnapshot,
-    TableColumns, TableData, TableKeys, TableRef, TableStructure,
+    ALL_ROWS, Change, ColumnDefinition, ConnectBy, DbError, Engine, ErrorKind, HostKey, Node,
+    NodeRef, Profile, QueryEvent, Result, SchemaDiagram, ScriptSink, Session, Ssh, SshMethod,
+    StatsSnapshot, TableColumns, TableData, TableKeys, TableRef, TableStructure,
 };
 use crate::export::{self, ExportOptions, ExportSource};
 use crate::guard::{self, Risk, RiskKind};
@@ -379,9 +380,7 @@ pub async fn delete_connection(
     mcp.forget_connection(&id)?;
     backups.forget(&id)?;
     state.sessions.lock().await.remove(&id);
-    store::set_password(&id, "")?;
-    store::set_passphrase(&id, "")?;
-    store::set_ssh_password(&id, "")?;
+    store::forget_secrets(&id)?;
     state.store.remove(&id)
 }
 
@@ -392,7 +391,7 @@ pub async fn connect(
     state: State<'_, AppState>,
     id: String,
     database: Option<String>,
-) -> Result<()> {
+) -> Result<Option<ServerInfo>> {
     let mut profile = state.store.get(&id)?;
     if let Some(database) = database {
         profile.database = database;
@@ -400,8 +399,14 @@ pub async fn connect(
     let (passphrase, ssh_password) = stored_tunnel_secrets(&profile)?;
     let access = state.access(passphrase, ssh_password);
     let session = drivers::connect(profile, store::password(&id)?, &access).await?;
+    // A server that does not say its version is still connected to.
+    let server = session
+        .release()
+        .await
+        .ok()
+        .map(|release| versions::server_info(session.engine(), release));
     state.sessions.lock().await.insert(id, session);
-    Ok(())
+    Ok(server)
 }
 
 #[tauri::command]
@@ -426,6 +431,66 @@ pub async fn tree_children(
     node: NodeRef,
 ) -> Result<Vec<Node>> {
     state.session(&id).await?.children(&node).await
+}
+
+#[tauri::command]
+pub async fn object_definition(
+    state: State<'_, AppState>,
+    id: String,
+    object: NodeRef,
+) -> Result<String> {
+    state.session(&id).await?.object_definition(&object).await
+}
+
+#[derive(Debug, Serialize)]
+#[serde(tag = "status", rename_all = "camelCase")]
+pub enum DropOutcome {
+    Done,
+    /// Nothing ran: this is the statement to confirm.
+    NeedsConfirmation {
+        statement: String,
+    },
+}
+
+/// Drops an object of the tree. `confirmed` is the statement the user accepted,
+/// which has to be the one that would run.
+#[tauri::command]
+pub async fn drop_object(
+    state: State<'_, AppState>,
+    id: String,
+    object: NodeRef,
+    confirmed: Option<String>,
+) -> Result<DropOutcome> {
+    drop_recorded(&state, &id, &object, confirmed.as_deref()).await
+}
+
+async fn drop_recorded(
+    state: &AppState,
+    id: &str,
+    object: &NodeRef,
+    confirmed: Option<&str>,
+) -> Result<DropOutcome> {
+    let session = state.session(id).await?;
+    // Refused before asking, so a read-only connection is never asked to confirm.
+    if !session.writable() {
+        return Err(DbError::new(
+            ErrorKind::ReadOnly,
+            "This connection is read-only",
+        ));
+    }
+    let statement = session.drop_statement(object).await?;
+    if confirmed != Some(statement.as_str()) {
+        return Ok(DropOutcome::NeedsConfirmation { statement });
+    }
+    let name = state.store.get(id)?.name;
+    let mut sent = None;
+    let result = session
+        .drop_object(object, &statement, &mut |script| {
+            sent = Some(Sent::now(script));
+        })
+        .await;
+    state.remember(id, name, sent, &result);
+    result.map(|()| DropOutcome::Done)
 }
 
 #[tauri::command]
@@ -494,6 +559,11 @@ pub(crate) struct Sent {
 }
 
 impl Sent {
+    /// Keeps when it started, for a script that did not run to its end.
+    pub(crate) fn only(&mut self, sql: &str) {
+        self.sql = sql.to_owned();
+    }
+
     pub(crate) fn now(sql: &str) -> Self {
         Self {
             sql: sql.to_owned(),
@@ -590,7 +660,6 @@ pub async fn run_query(
     state: State<'_, AppState>,
     id: String,
     sql: String,
-    limit: usize,
     confirmed: bool,
     timeout: Option<u32>,
     events: Channel<QueryEvent>,
@@ -609,9 +678,7 @@ pub async fn run_query(
     };
     let name = state.store.get(&id)?.name;
     let sent = Sent::now(&sql);
-    let result = session
-        .execute(&sql, limit.clamp(1, 100_000), &mut sink)
-        .await;
+    let result = session.execute(&sql, ALL_ROWS, &mut sink).await;
     state.remember(&id, name, Some(sent), &result);
     result?;
     Ok(RunOutcome::Done)
@@ -744,6 +811,21 @@ pub async fn save_key(
     let session = state.session(&id).await?;
     keys_of(session.as_ref())?
         .save(&key, &old, &new, confirmed)
+        .await
+}
+
+/// Writes a new key, and nothing if one with that name exists.
+#[tauri::command]
+pub async fn create_key(
+    state: State<'_, AppState>,
+    id: String,
+    key: String,
+    value: KeyValue,
+    seconds: Option<u32>,
+) -> Result<()> {
+    let session = state.session(&id).await?;
+    keys_of(session.as_ref())?
+        .create(&key, value, seconds)
         .await
 }
 
@@ -1122,12 +1204,9 @@ pub async fn table_rows(
     id: String,
     table: TableRef,
     filter: String,
-    limit: usize,
 ) -> Result<TableData> {
     let session = state.session(&id).await?;
-    session
-        .table_rows(&table, &filter, limit.clamp(1, 100_000))
-        .await
+    session.table_rows(&table, &filter, ALL_ROWS).await
 }
 
 #[tauri::command]
@@ -1702,6 +1781,95 @@ mod tests {
             std::fs::remove_dir_all(&self.dir).unwrap();
             entries.into_iter().map(|e| e.sql).collect()
         }
+    }
+
+    /// The table of a recording, as a node of the tree.
+    fn node(recording: &Recording) -> NodeRef {
+        NodeRef {
+            kind: "table".into(),
+            database: Some(recording.table.database.clone()),
+            schema: Some(recording.table.schema.clone()),
+            name: Some(recording.table.name.clone()),
+        }
+    }
+
+    async fn drop_node(recording: &Recording, confirmed: Option<&str>) -> Result<DropOutcome> {
+        drop_recorded(&recording.state, &recording.id, &node(recording), confirmed).await
+    }
+
+    async fn exists(recording: &Recording) -> bool {
+        let session = recording.state.session(&recording.id).await.unwrap();
+        session
+            .table_structure(&recording.table)
+            .await
+            .is_ok_and(|s| !s.columns.is_empty())
+    }
+
+    /// Like `finish`, for a recording whose table was dropped.
+    fn finish_dropped(recording: Recording) -> Vec<String> {
+        let entries = recording.state.history.list().unwrap();
+        std::fs::remove_dir_all(&recording.dir).unwrap();
+        entries.into_iter().map(|e| e.sql).collect()
+    }
+
+    fn statement(recording: &Recording) -> String {
+        format!("DROP TABLE public.{};", recording.table.name)
+    }
+
+    #[tokio::test]
+    async fn a_drop_is_not_run_before_it_is_confirmed() {
+        // Arrange
+        let recording = Recording::new(true).await;
+
+        // Act
+        let outcome = drop_node(&recording, None).await.unwrap();
+
+        // Assert
+        assert!(matches!(outcome, DropOutcome::NeedsConfirmation { .. }));
+        assert!(exists(&recording).await);
+        recording.finish().await;
+    }
+
+    #[tokio::test]
+    async fn a_drop_confirmed_for_another_statement_is_not_run() {
+        // Arrange
+        let recording = Recording::new(true).await;
+
+        // Act
+        let outcome = drop_node(&recording, Some("DROP TABLE public.other;"))
+            .await
+            .unwrap();
+
+        // Assert
+        assert!(matches!(outcome, DropOutcome::NeedsConfirmation { .. }));
+        recording.finish().await;
+    }
+
+    #[tokio::test]
+    async fn a_confirmed_drop_is_recorded_in_the_history() {
+        // Arrange
+        let recording = Recording::new(true).await;
+        let sql = statement(&recording);
+
+        // Act
+        drop_node(&recording, Some(&sql)).await.unwrap();
+
+        // Assert
+        assert_eq!(finish_dropped(recording), [sql]);
+    }
+
+    #[tokio::test]
+    async fn a_read_only_session_refuses_a_drop() {
+        // Arrange
+        let recording = Recording::new(false).await;
+        let sql = statement(&recording);
+
+        // Act
+        let outcome = drop_node(&recording, Some(&sql)).await;
+
+        // Assert
+        assert_eq!(outcome.unwrap_err().kind, ErrorKind::ReadOnly);
+        recording.finish().await;
     }
 
     #[tokio::test]

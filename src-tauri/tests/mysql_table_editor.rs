@@ -3,8 +3,8 @@
 
 use teiu_studio_lib::drivers::mysql::MySqlSession;
 use teiu_studio_lib::drivers::{
-    Change, ColumnValue, DbError, Engine, Environment, ErrorKind, Profile, QueryEvent, Session,
-    SslMode, TableData, TableRef,
+    ALL_ROWS, Change, ColumnValue, DbError, Engine, Environment, ErrorKind, Profile, QueryEvent,
+    Session, SslMode, TableData, TableRef,
 };
 
 fn profile() -> Profile {
@@ -802,4 +802,22 @@ async fn does_not_join_a_transaction_open_in_the_editor() {
 
     // Assert
     assert_eq!(names, ["z", "b"]);
+}
+
+#[tokio::test]
+async fn reads_every_row_with_the_largest_limit() {
+    // Arrange
+    let fixture = Fixture::new("all_rows", "(id int AUTO_INCREMENT PRIMARY KEY)").await;
+    fixture.sql("INSERT INTO {} VALUES ()").await;
+    // Each insert doubles the table: 2,048 rows.
+    for _ in 0..11 {
+        fixture.sql("INSERT INTO {} (id) SELECT NULL FROM {}").await;
+    }
+
+    // Act
+    let data = fixture.admin.table_rows(&fixture.table, "", ALL_ROWS).await;
+    fixture.drop().await;
+
+    // Assert
+    assert_eq!(data.unwrap().rows.len(), 2048);
 }

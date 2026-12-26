@@ -101,7 +101,7 @@ fn find(name: &str, dirs: &[PathBuf]) -> Vec<Tool> {
             tools.push(Tool { path, major });
         }
     }
-    tools.sort_by_key(|t| t.major);
+    tools.sort_by_key(preference);
     tools
 }
 
@@ -133,6 +133,21 @@ pub(super) fn tool(name: &str, dirs: &[PathBuf], server: u32) -> Result<Tool> {
             .to_owned(),
     );
     Err(error)
+}
+
+/// The first `mysql`, in the order tools are tried, that can run a file safely,
+/// with the options that do so.
+fn client(dirs: &[PathBuf], server: u32) -> Result<(Tool, Vec<&'static str>)> {
+    let first = tool("mysql", dirs, server)?;
+    let refused = match sandbox(&first) {
+        Ok(safe) => return Ok((first, safe)),
+        Err(error) => error,
+    };
+    find("mysql", dirs)
+        .into_iter()
+        .filter(|t| t.major >= server && *t != first)
+        .find_map(|t| sandbox(&t).ok().map(|safe| (t, safe)))
+        .ok_or(refused)
 }
 
 /// The options of the `mysql` client that keep a file from running anything on
@@ -168,7 +183,7 @@ fn sandbox(client: &Tool) -> Result<Vec<&'static str>> {
 
 pub(super) fn check_tools(server: u32, dirs: &[PathBuf]) -> Result<()> {
     tool("mysqldump", dirs, server)?;
-    sandbox(&tool("mysql", dirs, server)?)?;
+    client(dirs, server)?;
     Ok(())
 }
 
@@ -536,8 +551,7 @@ pub(super) async fn restore(
 ) -> Result<()> {
     check_restore(job.profile, session.writable(), job.target)?;
     let server = session.server_version().await?;
-    let client = tool("mysql", dirs, server)?;
-    let safe = sandbox(&client)?;
+    let (client, safe) = self::client(dirs, server)?;
     let database = match job.target {
         Target::New { database } | Target::Replace { database, .. } => database,
     };

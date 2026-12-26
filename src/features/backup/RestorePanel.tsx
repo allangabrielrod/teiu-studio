@@ -50,6 +50,17 @@ export function RestorePanel({ picked, databases }: { picked: Picked; databases:
   const [confirming, setConfirming] = useState(false);
   const locked = active.environment === "production" && !writable;
   const blocked = active.readOnly || locked;
+  const unsigned = picked.encrypted && !password;
+  /** Why **Start restore** is off, said beside it. */
+  const reason = !connected
+    ? "Not connected"
+    : active.readOnly
+      ? "This connection is read-only. Edit the connection to restore."
+      : locked
+        ? "Read-only until you enable writing."
+        : unsigned
+          ? "Type the backup password to restore."
+          : null;
   const copy = newDatabaseName(picked.database, databases);
   const encryption = picked.encrypted ? password : null;
   const engine = engineOf(active).id;
@@ -83,15 +94,17 @@ export function RestorePanel({ picked, databases }: { picked: Picked; databases:
             <input type="password" autoComplete="off" value={password} onChange={(e) => setPassword(e.target.value)} />
           </label>
         )}
-        <span className="mu" style={{ flex: 1, minWidth: 220 }}>
+        <div className="restore-text mu" style={{ flex: 1, minWidth: 220 }}>
+          <span>
           {replace ? t(note, picked.database) : t("A new database leaves your current data untouched.")}
           {mysql && picked.source.kind === "file" && <><br />{t("The statements of the file run with your user's rights. Restore only files you trust.")}</>}
-          {blocked && <><br />{active.readOnly ? t("This connection is read-only") : t("Read-only until you enable writing.")}</>}
-        </span>
+          </span>
+        </div>
+        {reason && <span className="restore-blocked restore-text" role="status">{t(reason)}</span>}
         {locked && !active.readOnly && connected && (
           <button className="btn" onClick={() => void useApp.getState().setWritable(true)}>{t("Enable writing")}</button>
         )}
-        <button className="btn pri" disabled={!connected || blocked || !!running || (picked.encrypted && !password)} onClick={restore}>
+        <button className="btn pri" disabled={!connected || blocked || !!running || unsigned} onClick={restore}>
           {t("Start restore")}
         </button>
       </div>

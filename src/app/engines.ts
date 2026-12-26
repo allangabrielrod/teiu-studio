@@ -36,9 +36,9 @@ const verified: [SslMode, string][] = [["off", "Off"], ["verify-full", "On"]];
 
 export const engines: EngineInfo[] = [
   { id: "postgres", name: "PostgreSQL", badge: "PG", port: 5432, database: "postgres", sslModes: sslModes("Verify full"), supported: true, allTools: true },
-  { id: "mysql", name: "MySQL", badge: "MY", port: 3306, database: "", sslModes: sslModes("Verify identity"), supported: true, allTools: false, screens: ["table", "structure", "diagram", "format", "import", "profiler", "plan", "backup"] },
-  { id: "sqlserver", name: "SQL Server", badge: "MS", port: 1433, database: "master", sslModes: encryption, ssl: "require", supported: true, allTools: false, screens: ["table", "structure", "diagram", "format", "import", "plan", "profiler", "backup"] },
-  { id: "oracle", name: "Oracle", badge: "OR", port: 1521, database: "ORCL", sslModes: verified, ssl: "off", supported: true, allTools: false, screens: ["table", "structure", "diagram", "format", "import", "plan", "profiler"] },
+  { id: "mysql", name: "MySQL", badge: "MY", port: 3306, database: "", sslModes: sslModes("Verify identity"), supported: true, allTools: false, screens: ["table", "structure", "diagram", "format", "import", "profiler", "plan", "backup", "users"] },
+  { id: "sqlserver", name: "SQL Server", badge: "MS", port: 1433, database: "master", sslModes: encryption, ssl: "require", supported: true, allTools: false, screens: ["table", "structure", "diagram", "format", "import", "plan", "profiler", "backup", "users"] },
+  { id: "oracle", name: "Oracle", badge: "OR", port: 1521, database: "ORCL", sslModes: verified, ssl: "off", supported: true, allTools: false, screens: ["table", "structure", "diagram", "format", "import", "plan", "profiler", "users"] },
   { id: "mongodb", name: "MongoDB", badge: "MG", port: 27017, database: "admin", sslModes: onOff, supported: true, allTools: false, screens: ["plan", "profiler", "import", "backup"], documents: true },
   { id: "redis", name: "Redis", badge: "RD", port: 6379, database: "0", sslModes: onOff, supported: true, allTools: false, screens: ["profiler"], keyValue: true },
   { id: "cassandra", name: "Cassandra", badge: "CS", port: 9042, database: "", sslModes: onOff, ssl: "off", supported: true, allTools: false, screens: ["table", "structure", "diagram", "format", "import", "plan"] },
@@ -48,7 +48,7 @@ export const engines: EngineInfo[] = [
 export const engineOf = (profile: Pick<Profile, "engine"> | null | undefined): EngineInfo =>
   engines.find((e) => e.id === profile?.engine) ?? engines[0];
 
-const limitedScreens = ["plan", "profiler", "diagram", "backup", "table", "structure", "format", "import"];
+const limitedScreens = ["plan", "profiler", "diagram", "backup", "table", "structure", "format", "import", "objects", "users"];
 
 /** Whether a screen can be used on a connection of this engine. */
 export const worksWith = (engine: EngineInfo, screen: string) =>

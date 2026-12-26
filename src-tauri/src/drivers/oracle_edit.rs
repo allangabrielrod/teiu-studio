@@ -392,7 +392,7 @@ fn query(shape: &Shape, table: &TableRef, filter: &str, limit: usize) -> Result<
             .collect::<Result<Vec<_>>>()?;
         sql = format!("{sql} ORDER BY {}", order.join(", "));
     }
-    Ok(format!("{sql} FETCH FIRST {} ROWS ONLY", limit + 1))
+    Ok(format!("{sql} FETCH FIRST {limit} ROWS ONLY"))
 }
 
 fn refused_filter(line: u32) -> DbError {
@@ -430,11 +430,9 @@ pub(super) async fn read(
     link.limit(Some(TIMEOUT)).await?;
     let found = link.rows(sql, Vec::new()).await?;
 
-    let truncated = found.len() > limit;
     let mut clipped = Vec::new();
     let rows = found
         .into_iter()
-        .take(limit)
         .enumerate()
         .map(|(r, row)| {
             with_empty(shape.columns.iter().map(|c| c.kind), row)
@@ -466,7 +464,6 @@ pub(super) async fn read(
         primary_key: shape.primary_key.clone(),
         rows,
         clipped,
-        truncated,
     };
     Ok((data, shape))
 }

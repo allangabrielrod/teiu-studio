@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const profile = { id: "a", name: "a", host: "h", port: 5432, database: "d", user: "u", ssl: "off", environment: "development", readOnly: false };
 vi.mock("../ipc", () => ({
-  api: { listConnections: async () => [profile], listSaved: async () => ({ queries: [], folders: [] }), listBackups: async () => ({ folder: "", backups: [] }) },
+  api: { onOpenedFiles: () => () => {}, onFilesDragged: () => () => {}, listConnections: async () => [profile], listSaved: async () => ({ queries: [], folders: [] }), listBackups: async () => ({ folder: "", backups: [] }) },
   toDbError: (e: unknown) => ({ kind: "other", message: String(e) }),
 }));
 vi.mock("./screens", () => ({ screens: {} }));
@@ -102,5 +102,18 @@ describe("home screen", () => {
 
     // Assert
     expect(host.textContent).toContain("Add your first database");
+  });
+
+  it("opens the settings from the first run screen to choose a theme", async () => {
+    // Arrange
+    await render();
+    await act(async () => useApp.setState({ connections: [] }));
+    const button = [...host.querySelectorAll("button")].find((b) => b.textContent === "Choose a theme")!;
+
+    // Act
+    await act(async () => button.click());
+
+    // Assert
+    expect(useApp.getState().screen.name).toBe("settings");
   });
 });

@@ -10,6 +10,7 @@
 //!
 //! The driver blocks, so every call runs on a thread of its own.
 
+use crate::versions::{Release, Version};
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
@@ -23,6 +24,8 @@ use super::oracle_edit::{self, Shapes};
 use super::oracle_relay::{Interrupter, Relay};
 use super::oracle_value::{text, type_of};
 use super::postgres::{ROWS_PER_EVENT, clip};
+use super::roles::RoleStore;
+use super::roles_admin;
 use super::{
     Change, ColumnDefinition, ColumnType, ConnectBy, DbError, Engine, ErrorKind, EventSink, Node,
     NodeRef, OracleOptions, OracleRole, Profile, QueryEvent, ReadItem, Result, RowSink,
@@ -930,6 +933,8 @@ pub struct OracleSession {
     catalog: Mutex<Option<Link>>,
     /// The tables the editor loaded.
     shapes: Shapes,
+    /// The last review of the users screen.
+    pub(super) role_plan: roles_admin::Kept,
     /// Cancels the running planner; `false` beside it if nothing can interrupt it.
     planning: StdMutex<Option<(watch::Sender<bool>, bool)>>,
 }
@@ -965,6 +970,7 @@ impl OracleSession {
             timeout: Default::default(),
             catalog: Default::default(),
             shapes: Default::default(),
+            role_plan: Default::default(),
             planning: Default::default(),
         })
     }
@@ -989,6 +995,11 @@ impl OracleSession {
                 "This connection is read-only",
             ))
         }
+    }
+
+    /// A connection of its own for the users screen.
+    pub(super) async fn open_admin(&self) -> Result<Link> {
+        self.server.open(false).await
     }
 
     /// A read-only connection of its own to export a table with, in one
@@ -1108,6 +1119,10 @@ impl OracleSession {
 impl Session for OracleSession {
     fn engine(&self) -> Engine {
         Engine::Oracle
+    }
+
+    fn roles(&self) -> Option<&dyn RoleStore> {
+        Some(self)
     }
 
     async fn children(&self, at: &NodeRef) -> Result<Vec<Node>> {
@@ -1555,14 +1570,15 @@ impl Session for OracleSession {
         oracle_import::import(&mut link, data, cancel).await
     }
 
-    async fn server_version(&self) -> Result<u32> {
+    async fn release(&self) -> Result<Release> {
         let mut slot = self.catalog.lock().await;
         if slot.as_ref().is_none_or(|link| link.dead) {
             *slot = Some(self.server.open(true).await?);
         }
         let link = slot.as_mut().expect("opened above");
         let version = link.call(Connection::version).await?;
-        number_after(&format!(" {version}"), " ")
+        Version::parse(&version.to_string())
+            .map(Into::into)
             .ok_or_else(|| DbError::other("The server did not say its version"))
     }
 

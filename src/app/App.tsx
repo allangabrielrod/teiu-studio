@@ -2,9 +2,13 @@ import { Suspense, useEffect } from "react";
 import { ApprovalDialog } from "../features/approval/ApprovalDialog";
 import { ConnectionForm } from "../features/connections/ConnectionForm";
 import { DeleteDialog } from "../features/connections/DeleteDialog";
+import { DropDialog } from "../features/objects/DropDialog";
 import { useTableTitle } from "../features/table/views";
 import { Welcome } from "../features/connections/Welcome";
+import { FileOpening } from "../features/files/FileOpening";
 import { HomeScreen } from "../features/home/HomeScreen";
+import { IntegrationScreen } from "../features/integration/IntegrationScreen";
+import { useIntegration } from "../features/integration/store";
 import { SaveDialog } from "../features/saved/SaveDialog";
 import { useDocuments } from "../features/documents/store";
 import { CommandSearch } from "../features/search/CommandSearch";
@@ -23,8 +27,12 @@ export function App() {
   const t = useT();
   const engine = engineOf(useActive());
   const { loaded, load, theme, screen, connections, toast, language, keyConsole } = useApp();
+  const fileOpen = useApp((s) => s.tabs.some((tab) => tab.file));
+
+  const settingUp = useIntegration((s) => s.asking);
 
   useEffect(() => void load(), [load]);
+  useEffect(() => void useIntegration.getState().load(), []);
   useIdleDisconnect();
   useScheduledBackups(loaded);
   useEffect(() => void (document.documentElement.lang = language), [language]);
@@ -105,19 +113,22 @@ export function App() {
 
   if (!loaded) return <div className={`app t-${theme}`} />;
 
-  // Without connections there is no home to go back to, only the first run.
-  const welcome = connections.length === 0 && (screen.name === "home" || screen.name === "workspace");
+  // Without connections there is no home to go back to, only the first run. A file
+  // opened from the system is still shown.
+  const welcome = connections.length === 0 && (screen.name === "home" || (screen.name === "workspace" && !fileOpen));
   const home = !welcome && screen.name === "home";
   // A table is opened from the tree and lives in the SQL workspace.
   const entry = screen.name === "form" || screen.name === "home" ? undefined : screens[screen.name === "table" ? "workspace" : screen.name];
   const workspaceTitle = engine.documents ? "MongoDB documents" : engine.keyValue ? (keyConsole ? "Redis console" : "Redis keys") : null;
   const heading = screen.name === "form" ? (screen.id ? "Edit connection" : "New connection") : screen.name === "table" ? tableTitle : screen.name === "workspace" && workspaceTitle ? workspaceTitle : entry?.title;
-  const title = welcome || !heading ? "Teiú Studio" : `${t(heading)} — Teiú Studio`;
+  const title = settingUp || welcome || !heading ? "Teiú Studio" : `${t(heading)} — Teiú Studio`;
 
   return (
     <div className={`app t-${theme}`}>
       <TitleBar title={title} />
-      {welcome ? (
+      {settingUp ? (
+        <IntegrationScreen />
+      ) : welcome ? (
         <Welcome />
       ) : home ? (
         <HomeScreen />
@@ -143,9 +154,11 @@ export function App() {
         </>
       )}
       <DeleteDialog />
+      <DropDialog />
       <SaveDialog />
       <CommandSearch />
       <ApprovalDialog />
+      <FileOpening />
       {toast && <div className="toast" role="status">{toast}</div>}
     </div>
   );

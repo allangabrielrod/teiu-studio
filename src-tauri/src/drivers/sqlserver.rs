@@ -4,6 +4,7 @@
 //! SQL Server has no read-only session, so a read-only connection checks every
 //! batch before any runs, and runs each inside a transaction that is rolled back.
 
+use crate::versions::{Product, Release, Version};
 use std::pin::pin;
 use std::sync::Mutex as StdMutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -20,6 +21,8 @@ use mssql_tds::error::Error;
 use tokio::sync::{Mutex, watch};
 
 use super::postgres::{MAX_CELL_CHARS, ROWS_PER_EVENT, clip};
+use super::roles::RoleStore;
+use super::roles_admin;
 use super::sqlserver_backup::ServerBackups;
 use super::sqlserver_edit::{self, Shapes};
 use super::sqlserver_structure;
@@ -43,6 +46,7 @@ const READ_ONLY_STATEMENTS: &str =
     "This connection is read-only: only queries and USE statements run";
 
 mod code {
+    pub const DEADLOCK_VICTIM: u32 = 1205;
     pub const DATABASE_READ_ONLY: u32 = 3906;
     pub const CANNOT_OPEN_DATABASE: u32 = 4060;
     pub const LOGIN_FAILED: u32 = 18456;
@@ -90,6 +94,22 @@ pub(super) fn script_error(error: Error, batch: &Batch) -> DbError {
         error.line = Some(batch.line + error.line.unwrap_or(1) - 1);
     }
     error
+}
+
+/// Times a catalog read is sent before its deadlock is reported.
+const CATALOG_ATTEMPTS: u32 = 3;
+
+/// How long to wait before sending a catalog read again, after `attempt` of them.
+/// Only a deadlock is worth it: the server picked this read to end one.
+fn retry_after(error: &Error, attempt: u32) -> Option<Duration> {
+    let Error::SqlServerError { diagnostics } = error else {
+        return None;
+    };
+    let deadlock = diagnostics
+        .errors
+        .iter()
+        .any(|e| e.number == code::DEADLOCK_VICTIM);
+    (deadlock && attempt < CATALOG_ATTEMPTS).then(|| Duration::from_millis(50 * u64::from(attempt)))
 }
 
 /// What to check after a failed connection. The texts are fixed.
@@ -143,6 +163,24 @@ impl Link {
         let closed = self.client.close_query().await;
         result.and(closed)?;
         Ok(rows)
+    }
+
+    /// As [`Link::rows`], for the app's own reads of the catalog, which DDL
+    /// running meanwhile can deadlock with: they are sent again. Never for what
+    /// the user typed, nor inside a transaction, which a deadlock ends.
+    pub(super) async fn catalog_rows(&mut self, sql: &str) -> Result<Vec<Vec<Option<String>>>> {
+        let mut attempt = 1;
+        loop {
+            let error = match self.rows(sql).await {
+                Ok(rows) => return Ok(rows),
+                Err(error) => error,
+            };
+            let Some(wait) = retry_after(&error, attempt) else {
+                return Err(db_error(error));
+            };
+            tokio::time::sleep(wait).await;
+            attempt += 1;
+        }
     }
 
     pub(super) async fn run(&mut self, sql: &str) -> Result<()> {
@@ -394,6 +432,16 @@ fn unavailable() -> DbError {
     DbError::other("This is not available for {0} yet").arg(Engine::SqlServer.name())
 }
 
+/// Why the jobs cannot be listed, from the server's engine edition and whether
+/// the user may read them in `msdb`.
+fn no_jobs(edition: Option<&str>, may_read: Option<&str>) -> Option<&'static str> {
+    // Express, Azure SQL Database, Synapse, Azure SQL Edge and Fabric.
+    if matches!(edition, Some("4" | "5" | "6" | "9" | "11" | "12")) {
+        return Some("This server has no SQL Server Agent");
+    }
+    (may_read != Some("1")).then_some("No permission to see the jobs in msdb")
+}
+
 fn folder(label: &str, icon: &'static str, kind: &str, parent: &NodeRef) -> Node {
     Node {
         label: label.to_owned(),
@@ -452,6 +500,8 @@ pub struct SqlServerSession {
     catalog: Mutex<Option<Link>>,
     /// The tables the editor loaded.
     shapes: Shapes,
+    /// The last review of the users screen.
+    pub(super) role_plan: roles_admin::Kept,
 }
 
 fn locked<T>(mutex: &StdMutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -486,7 +536,13 @@ impl SqlServerSession {
             planning: Default::default(),
             catalog: Default::default(),
             shapes: Default::default(),
+            role_plan: Default::default(),
         })
+    }
+
+    /// A connection of its own for the users screen.
+    pub(super) async fn open_admin(&self) -> Result<Link> {
+        self.server.open(&self.server.profile.database).await
     }
 
     /// A connection of its own on `master`, to work on whole databases.
@@ -507,14 +563,14 @@ impl SqlServerSession {
         }
     }
 
-    /// Runs a query of the app's own.
+    /// Runs a read of the app's own.
     pub(super) async fn catalog(&self, sql: &str) -> Result<Vec<Vec<Option<String>>>> {
         let mut slot = self.catalog.lock().await;
         if slot.as_ref().is_none_or(Link::is_dead) {
             *slot = Some(self.server.open(&self.server.profile.database).await?);
         }
         let link = slot.as_mut().expect("opened above");
-        link.rows(sql).await.map_err(db_error)
+        link.catalog_rows(sql).await
     }
 
     /// The database the editor is on, which `USE` may have changed.
@@ -535,6 +591,23 @@ impl SqlServerSession {
             .filter_map(|row| row.into_iter().next().flatten())
             .map(|label| leaf(label, icon, parent))
             .collect())
+    }
+
+    /// The names of the Agent's jobs, or why they cannot be listed.
+    async fn jobs(&self, parent: &NodeRef) -> Result<Vec<Node>> {
+        let rows = self
+            .catalog(
+                "SELECT CONVERT(int, SERVERPROPERTY('EngineEdition')), \
+                 HAS_PERMS_BY_NAME('msdb.dbo.sysjobs_view', 'OBJECT', 'SELECT')",
+            )
+            .await?;
+        let column = |at: usize| rows.first().and_then(|row| row.get(at)?.as_deref());
+        if let Some(reason) = no_jobs(column(0), column(1)) {
+            return Err(DbError::other(reason));
+        }
+        // The view shows each user the jobs their role in msdb lets them see.
+        let sql = "SELECT name FROM msdb.dbo.sysjobs_view ORDER BY name";
+        self.leaves(sql, "clock", parent).await
     }
 
     fn check_writable(&self) -> Result<()> {
@@ -657,6 +730,10 @@ impl Session for SqlServerSession {
         Some(self)
     }
 
+    fn roles(&self) -> Option<&dyn RoleStore> {
+        Some(self)
+    }
+
     async fn children(&self, at: &NodeRef) -> Result<Vec<Node>> {
         let database = at.database.as_deref().unwrap_or("");
         let db = quote(database);
@@ -682,8 +759,11 @@ impl Session for SqlServerSession {
         Ok(match at.kind.as_str() {
             "server" => vec![
                 folder("Databases", "database", "databases", at),
-                folder("Logins", "role", "logins", at),
+                folder("Security", "lock", "security", at),
+                folder("SQL Server Agent jobs", "clock", "jobs", at),
             ],
+            "security" => vec![folder("Logins", "role", "logins", at)],
+            "jobs" => self.jobs(at).await?,
             "databases" => {
                 // The system databases are left out, but not the one connected to.
                 let sql = format!(
@@ -1129,13 +1209,31 @@ impl Session for SqlServerSession {
         sqlserver_import::import(&mut link, data, cancel).await
     }
 
-    async fn server_version(&self) -> Result<u32> {
+    async fn release(&self) -> Result<Release> {
         let rows = self
-            .catalog("SELECT CONVERT(int, SERVERPROPERTY('ProductMajorVersion'))")
+            .catalog(
+                "SELECT CONVERT(varchar(32), SERVERPROPERTY('ProductVersion')), \
+                        CONVERT(int, SERVERPROPERTY('EngineEdition'))",
+            )
             .await?;
-        first(&rows)
-            .parse()
-            .map_err(|_| DbError::other("The server did not say its version"))
+        let row = rows.first().map(Vec::as_slice).unwrap_or_default();
+        let version = row
+            .first()
+            .and_then(|v| Version::parse(v.as_deref()?))
+            .ok_or_else(|| DbError::other("The server did not say its version"))?;
+        // Azure SQL Database, Synapse, Managed Instance and Fabric say 12 and are current.
+        let hosted = matches!(
+            row.get(1).and_then(|v| v.as_deref()),
+            Some("5" | "6" | "8" | "11" | "12")
+        );
+        Ok(Release {
+            version,
+            product: if hosted {
+                Product::AzureSql
+            } else {
+                Product::Own
+            },
+        })
     }
 
     fn writable(&self) -> bool {
@@ -1158,7 +1256,88 @@ impl Session for SqlServerSession {
 
 #[cfg(test)]
 mod tests {
+    use mssql_tds::error::SqlErrorInfo;
+
     use super::*;
+
+    fn server_error(number: u32) -> Error {
+        Error::from_sql_errors(vec![SqlErrorInfo {
+            number,
+            ..Default::default()
+        }])
+    }
+
+    #[test]
+    fn sends_a_deadlocked_catalog_read_again() {
+        // Act
+        let wait = retry_after(&server_error(code::DEADLOCK_VICTIM), 1);
+
+        // Assert
+        assert!(wait.is_some());
+    }
+
+    #[test]
+    fn gives_up_a_catalog_read_that_keeps_deadlocking() {
+        // Act
+        let wait = retry_after(&server_error(code::DEADLOCK_VICTIM), CATALOG_ATTEMPTS);
+
+        // Assert
+        assert_eq!(wait, None);
+    }
+
+    #[test]
+    fn reports_any_other_error_of_a_catalog_read_at_once() {
+        // Act
+        let wait = retry_after(&server_error(code::LOGIN_FAILED), 1);
+
+        // Assert
+        assert_eq!(wait, None);
+    }
+
+    #[test]
+    fn says_an_express_server_has_no_agent() {
+        // Act
+        let reason = no_jobs(Some("4"), Some("1"));
+
+        // Assert
+        assert_eq!(reason, Some("This server has no SQL Server Agent"));
+    }
+
+    #[test]
+    fn says_an_azure_sql_database_has_no_agent() {
+        // Act
+        let reason = no_jobs(Some("5"), None);
+
+        // Assert
+        assert_eq!(reason, Some("This server has no SQL Server Agent"));
+    }
+
+    #[test]
+    fn says_the_user_may_not_see_the_jobs() {
+        // Act
+        let reason = no_jobs(Some("3"), Some("0"));
+
+        // Assert
+        assert_eq!(reason, Some("No permission to see the jobs in msdb"));
+    }
+
+    #[test]
+    fn says_a_user_without_access_to_msdb_may_not_see_the_jobs() {
+        // Act
+        let reason = no_jobs(Some("2"), None);
+
+        // Assert
+        assert_eq!(reason, Some("No permission to see the jobs in msdb"));
+    }
+
+    #[test]
+    fn lists_the_jobs_of_a_managed_instance() {
+        // Act
+        let reason = no_jobs(Some("8"), Some("1"));
+
+        // Assert
+        assert_eq!(reason, None);
+    }
 
     #[test]
     fn separates_the_instance_from_the_server() {

@@ -432,9 +432,8 @@ async fn rows(link: &mut Link, sql: &str) -> Result<Vec<Vec<Option<String>>>> {
 async fn describe(link: &mut Link, table: &TableRef) -> Result<Shape> {
     let object = unicode(&qualified(table)?);
     let data_type = type_of(&quote(&table.database));
-    let found = rows(
-        link,
-        &format!(
+    let found = link
+        .catalog_rows(&format!(
             "SELECT c.name, {data_type}, \
                COALESCE((SELECT t.name FROM sys.types t WHERE t.user_type_id = c.system_type_id), \
                         TYPE_NAME(c.user_type_id)), \
@@ -443,9 +442,8 @@ async fn describe(link: &mut Link, table: &TableRef) -> Result<Shape> {
                c.collation_name \
              FROM sys.columns c \
              WHERE c.object_id = OBJECT_ID({object}, 'U') ORDER BY c.column_id"
-        ),
-    )
-    .await?;
+        ))
+        .await?;
     if found.is_empty() {
         return Err(DbError::other("Table not found"));
     }
@@ -467,21 +465,19 @@ async fn describe(link: &mut Link, table: &TableRef) -> Result<Shape> {
         })
         .collect();
     // A disabled key lets two rows share a value.
-    let primary_key = rows(
-        link,
-        &format!(
+    let primary_key = link
+        .catalog_rows(&format!(
             "SELECT c.name FROM sys.indexes i \
              JOIN sys.index_columns k ON k.object_id = i.object_id AND k.index_id = i.index_id \
              JOIN sys.columns c ON c.object_id = k.object_id AND c.column_id = k.column_id \
              WHERE i.object_id = OBJECT_ID({object}, 'U') AND i.is_primary_key = 1 \
                AND i.is_disabled = 0 AND k.key_ordinal > 0 \
              ORDER BY k.key_ordinal"
-        ),
-    )
-    .await?
-    .into_iter()
-    .filter_map(|row| row.into_iter().next().flatten())
-    .collect();
+        ))
+        .await?
+        .into_iter()
+        .filter_map(|row| row.into_iter().next().flatten())
+        .collect();
     Ok(Shape {
         columns,
         primary_key,
@@ -510,11 +506,7 @@ fn query(shape: &Shape, table: &TableRef, filter: &str, limit: usize) -> Result<
         .iter()
         .map(selected)
         .collect::<Result<Vec<_>>>()?;
-    let mut sql = format!(
-        "SELECT TOP ({}) {} FROM {from}",
-        limit + 1,
-        columns.join(", ")
-    );
+    let mut sql = format!("SELECT TOP ({}) {} FROM {from}", limit, columns.join(", "));
     if !filter.trim().is_empty() {
         // On its own lines, so a trailing comment cannot swallow the rest.
         sql = format!("{sql} WHERE (\n{filter}\n)");
@@ -566,11 +558,9 @@ pub(super) async fn read(
         .await
         .map_err(|_| DbError::new(ErrorKind::Cancelled, "Query cancelled"))??;
 
-    let truncated = found.len() > limit;
     let mut clipped = Vec::new();
     let rows = found
         .into_iter()
-        .take(limit)
         .enumerate()
         .map(|(r, row)| {
             row.into_iter()
@@ -601,7 +591,6 @@ pub(super) async fn read(
         primary_key: shape.primary_key.clone(),
         rows,
         clipped,
-        truncated,
     };
     Ok((data, shape))
 }
