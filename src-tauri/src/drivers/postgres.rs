@@ -36,7 +36,7 @@ use super::{
 use crate::import::{self, ImportData, Imported};
 use crate::ssh::{Forward, SshAccess, Tunnel};
 
-pub(super) const ROWS_PER_EVENT: usize = 200;
+pub(super) const ROWS_PER_EVENT: usize = 2000;
 pub(super) const MAX_CELL_CHARS: usize = 10_000;
 const ROWS_PER_INSERT: usize = 500;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);

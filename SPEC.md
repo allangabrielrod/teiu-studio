@@ -309,7 +309,7 @@ column of a table opens it on **Columns**. The tab shows the name and kind, **Ne
 | View, materialized view | Data, Definition |
 | Function, sequence, type | Definition |
 
-- **Data** is read in a read-only transaction, up to the row limit of the settings.
+- **Data** is read in a read-only transaction, every row of it.
 - **Columns** and **Indexes** read what the table structure view reads.
 - **Definition** is written from the catalog. A table's has its columns, constraints and
   indexes; triggers, grants, comments and ownership are left out.
@@ -462,8 +462,9 @@ The History tab lists what was run on the current connection, as in [History](#h
 
 - View tabs: Results, History, Profile. A summary shows rows and time, then **Export**.
 - A virtualized grid; `NULL` is distinct from empty text.
-- Each result keeps as many rows as the row limit in Settings says, at most 1,000; the rest is
-  read and discarded, and the cut is announced. The SQL is never changed.
+- Every row of a result is brought and shown; there is no row limit. The design has a **Row
+  limit** setting, left out for that reason. A very large result takes as much memory as it
+  needs; **Cancel** stops it. Values longer than 10,000 characters are still cut.
 - Cells are selected and copied as in [Select and copy](#select-and-copy), and columns are
   resized as in [Column widths](#column-widths).
 
@@ -587,7 +588,7 @@ Backups use client tools of the server's major version or newer
 **Partial**, not yet tried in the native window.
 
 Works: connecting (SSL modes and SSH tunnel), the object browser, the editor with highlighting
-and completion (names quoted with backquotes), Run with the row limit, cancel, query timeout
+and completion (names quoted with backquotes), Run, cancel, query timeout
 and errors with a line, history, saved queries, command search, **Format**, the query planner, the profiler, backup and restore, the
 [table editor and structure](#table-editor-and-structure-table-structure), the
 [ER diagram](#er-diagram-diagram), [import](#import-and-export-transfer), export of results and tables as CSV, JSON or
@@ -1685,7 +1686,6 @@ Shortcuts, Editor, Connections and safety, and About are done. Backups has the d
 | | autocomplete | **on** |
 | | uppercase keywords when formatting | **on** |
 | | wrap long lines | **off** |
-| | row limit: rows kept from each query result | 100, 500, **1000** |
 | Connections and safety | confirm risky statements | **on**, locked |
 | | production opens read-only | **on**, locked |
 | | review table edits before saving | **on**, locked |
@@ -1909,9 +1909,8 @@ Controls for later phases stay disabled until they work. Progress is in [TASKS.m
 
 To decide before building the screen concerned:
 
-1. **Row limit:** decided. The design adds `LIMIT 100` to queries without one; the app does not
-   change the SQL, and the setting only says how many rows of a result are kept. There is no
-   "none".
+1. **Row limit:** decided. The design adds `LIMIT 100` to queries without one and offers a row
+   limit; the app does neither. Queries run as written and every row is brought.
 2. **Backup engine:** decided: the `pg_dump` and `pg_restore` installed by the user.
 3. **Schedule:** decided: a fixed 02:00 while Teiú Studio is open, a missed backup runs when
    it is next open, and it is off until turned on (the design shows daily).

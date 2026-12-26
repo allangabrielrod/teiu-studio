@@ -15,7 +15,6 @@ export interface Preferences {
   uppercaseKeywords: boolean;
   wrapLines: boolean;
   /** Rows kept from each result of a query. The SQL is never changed. */
-  rowLimit: number;
   /** In seconds; `null` is off. */
   queryTimeout: number | null;
   /** In minutes; `null` is never. */
@@ -32,7 +31,6 @@ export const defaults: Preferences = {
   autocomplete: true,
   uppercaseKeywords: true,
   wrapLines: false,
-  rowLimit: 1000,
   queryTimeout: 30,
   idleDisconnect: 30,
   backupsToKeep: 7,

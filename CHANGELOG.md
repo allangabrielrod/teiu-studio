@@ -54,6 +54,9 @@ All notable changes are listed here. The format follows
 
 ### Changed
 
+- Queries and **View data** bring every row: there is no row limit, and the setting is gone.
+- The password store is asked once for each secret while the app is open, not at each
+  operation.
 - **Backup and restore** opens on the SQL dump tab, which is now the first. The downloaded
   tools and their notices are on **Full backups** only.
 - The first run screen has a **Choose a theme** button that opens Settings, as in the design,
