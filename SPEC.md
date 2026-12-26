@@ -1538,8 +1538,13 @@ only; the other screens are the ones designed for PostgreSQL, adapted as below.
   Users. System collections are not listed. Picking a collection or view opens its documents.
 - **Documents:** filter, sort and projection are documents in MongoDB's extended JSON; 50
   documents a page, in the server's order unless sorted, with the number that match. Views
-  **Tree**, **JSON**, **Table** and **Structure**. **Add document** and **Edit** open the
-  document as JSON text (SPEC open question 5). **Delete** is in the edit form. A write is
+  **Tree**, **JSON**, **Table** and **Structure**. **Edit**, a double click and **Add
+  document** edit a document in its card, as **Fields** (name, type and value of each, types
+  without a control kept as they are) or as **JSON** text. **Command to run** shows what saving
+  does: the whole document is replaced (the design shows an `updateOne` of the changed fields).
+  **Cmd/Ctrl+Enter** saves, **Esc** cancels, leaving a changed document for another asks first,
+  and the edit is kept while another screen is open. **Delete**, on each card, shows the command
+  and asks, with the connection name in production. A write is
   refused if the document changed since it was found. A document that its text would not give
   back exactly, or longer than 100,000 characters, cannot be edited, nor one shown with a
   projection, which is only part of it. A projection cannot use the operators a filter cannot.
