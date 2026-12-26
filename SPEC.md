@@ -1413,9 +1413,9 @@ real; the screen says that the file is not encrypted and what a partial dump lea
 #### Downloading the tools
 
 When the computer has no `pg_dump` and `pg_restore`, or `mysqldump` and `mysql`, that work
-with the server, one notice on **Full backups** says so and offers to download them, showing
-version, size and origin, with progress and **Cancel**. The SQL dump tab has no such notice:
-its preview says what is missing. The design has no screen for this.
+with the server, one notice, on the **SQL dump** and on **Full backups**, says so and offers to
+download them, showing version, size and origin, with progress and **Cancel**. Until they are
+there, the SQL dump has no preview and cannot be exported. The design has no screen for this.
 
 - An installed tool that works is always used before a downloaded one.
 - Nothing is downloaded until **Download** is pressed.

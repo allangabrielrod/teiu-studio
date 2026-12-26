@@ -52,11 +52,11 @@ export function BackupScreen() {
           </button>
         </nav>
       )}
+      {connected && id && <DownloadOffer connectionId={id} problem={problem} />}
       {dump ? (
         <DumpPanel key={`${id} ${current}`} database={current} />
       ) : (
         <>
-          {connected && id && <DownloadOffer connectionId={id} problem={problem} />}
           <div className="panels" style={{ flex: "none" }}>
             <BackUpPanel key={`backup-${id}`} databases={databases} />
             <SchedulePanel key={`schedule-${id}`} databases={databases} />

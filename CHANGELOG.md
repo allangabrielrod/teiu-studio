@@ -64,8 +64,8 @@ All notable changes are listed here. The format follows
   ellipsis until the column is widened.
 - The password store is asked once for each secret while the app is open, not at each
   operation.
-- **Backup and restore** opens on the SQL dump tab, which is now the first. The downloaded
-  tools and their notices are on **Full backups** only.
+- **Backup and restore** opens on the SQL dump tab, which is now the first. The list of
+  downloaded tools is on **Full backups** only. The notice about missing tools is on both tabs.
 - The first run screen has a **Choose a theme** button that opens Settings, as in the design,
   in place of the theme list (#187).
 - **Review changes** shows a diff by row, unified or side by side, with long lines wrapped and
