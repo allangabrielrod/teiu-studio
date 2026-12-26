@@ -14,6 +14,8 @@ vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 
 const { useApp } = await import("../../app/store");
 const { KeysScreen } = await import("./KeysScreen");
+const { useKeyDraft } = await import("./edit");
+const { usePreferences, defaults } = await import("../settings/preferences");
 
 const redis: Profile = { id: "r", name: "cache", engine: "redis", host: "localhost", port: 6379, database: "0", user: "", ssl: "off", environment: "development", readOnly: false };
 const cart: KeyDetails = { key: "cart:1", kind: "list", ttl: 7200, value: { type: "list", items: ["a", "b"] }, truncated: false, binary: false };
@@ -41,6 +43,8 @@ async function showKey(profile: Profile) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  useKeyDraft.setState({ draft: null });
+  usePreferences.setState({ values: defaults });
   scanKeys.mockResolvedValue({ keys: [{ key: "cart:1", kind: "list" }], cursor: null });
   readKey.mockResolvedValue(cart);
   deleteKey.mockResolvedValue(undefined);
@@ -51,6 +55,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+  vi.useRealTimers();
 });
 
 describe("the keys screen", () => {
@@ -141,7 +146,7 @@ describe("the keys screen", () => {
     // Arrange
     await showKey(redis);
     await click(button("Edit value"));
-    await click(host.querySelector('[aria-label="Remove 1"]')!);
+    await click(host.querySelector('[aria-label="Remove row 1"]')!);
 
     // Act
     await click(button("Save changes"));
@@ -159,5 +164,72 @@ describe("the keys screen", () => {
 
     // Assert
     expect(button("Edit value").disabled).toBe(true);
+  });
+
+  it("edits a value where it is shown, without a dialog", async () => {
+    // Arrange
+    await showKey(redis);
+
+    // Act
+    await click(button("Edit value"));
+
+    // Assert
+    expect([!!host.querySelector(".redit"), !!host.querySelector('[role="dialog"]')]).toEqual([true, false]);
+  });
+
+  it("asks before discarding what was typed", async () => {
+    // Arrange
+    await showKey(redis);
+    await click(button("Edit value"));
+    await type(host.querySelector<HTMLInputElement>('[aria-label="Item 1"]')!, "z");
+
+    // Act
+    await click(button("Cancel"));
+
+    // Assert
+    expect(host.textContent).toContain("Discard your changes?");
+  });
+
+  it("keeps the edit when the screen is left and opened again", async () => {
+    // Arrange
+    await showKey(redis);
+    await click(button("Edit value"));
+    await type(host.querySelector<HTMLInputElement>('[aria-label="Item 1"]')!, "z");
+    await act(async () => root.render(<></>));
+
+    // Act
+    await show(redis);
+
+    // Assert
+    expect(host.querySelector<HTMLInputElement>('[aria-label="Item 1"]')?.value).toBe("z");
+  });
+
+  it("reads the list again at the interval picked", async () => {
+    // Arrange
+    vi.useFakeTimers();
+    usePreferences.setState({ values: { ...usePreferences.getState().values, keysRefresh: 5 } });
+    await show(redis);
+    scanKeys.mockClear();
+
+    // Act
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+
+    // Assert
+    expect(scanKeys).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not refresh while a value is edited", async () => {
+    // Arrange
+    vi.useFakeTimers();
+    usePreferences.setState({ values: { ...usePreferences.getState().values, keysRefresh: 5 } });
+    await showKey(redis);
+    await click(button("Edit value"));
+    scanKeys.mockClear();
+
+    // Act
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+
+    // Assert
+    expect(scanKeys).not.toHaveBeenCalled();
   });
 });
