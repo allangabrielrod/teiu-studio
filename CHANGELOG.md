@@ -6,6 +6,10 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The website at teiu.studio animates even when the system asks for reduced motion.
+
 ### Fixed
 
 - macOS: in the disk image window, the names sit inside their green labels.
