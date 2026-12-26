@@ -936,6 +936,7 @@ export const extra: Record<string, [string, string, string]> = {
   "Download": ["Baixar", "Descargar", "下载"],
   "Download progress": ["Progresso do download", "Progreso de la descarga", "下载进度"],
   "Download the tools": ["Baixar as ferramentas", "Descargar las herramientas", "下载工具"],
+  "Nothing has been downloaded.": ["Nada foi baixado.", "No se ha descargado nada.", "尚未下载任何内容。"],
   "Downloaded tools": ["Ferramentas baixadas", "Herramientas descargadas", "已下载的工具"],
   "Dump saved": ["Dump salvo", "Volcado guardado", "转储已保存"],
   "Export dump": ["Exportar dump", "Exportar volcado", "导出转储"],

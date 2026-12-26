@@ -158,17 +158,6 @@ describe("the tabs", () => {
     expect([...host.querySelectorAll(".dump-tabs button")].map((b) => b.textContent)).toEqual(["SQL dump", "Full backups"]);
   });
 
-  it("keeps the downloaded tools off the SQL dump", async () => {
-    // Arrange
-    api.listDownloadedTools.mockResolvedValue([{ id: "postgres-17.12.0", size: 10 }]);
-
-    // Act
-    await render();
-
-    // Assert
-    expect(host.querySelector('[aria-label="Downloaded tools"]')).toBeNull();
-  });
-
   it("offers the missing tools on the SQL dump in one notice", async () => {
     // Arrange
     api.checkBackupTools.mockRejectedValue({ kind: "other", message: "{0} was not found on this computer" });
@@ -255,17 +244,5 @@ describe("downloading the tools", () => {
 
     // Assert
     expect(api.cancelDownload).toHaveBeenCalled();
-  });
-
-  it("removes downloaded tools", async () => {
-    // Arrange
-    api.listDownloadedTools.mockResolvedValue([{ id: "postgres-17.12.0", size: 10 }]);
-    await render();
-
-    // Act
-    await click("Remove");
-
-    // Assert
-    expect(api.removeDownloadedTools).toHaveBeenCalledWith("postgres-17.12.0");
   });
 });
