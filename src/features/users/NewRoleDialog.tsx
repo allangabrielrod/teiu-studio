@@ -4,6 +4,7 @@ import type { Roles } from "../../ipc";
 import { isGroup, label, SERVER, words, type Dialect, type Scope } from "./dialect";
 import { allRoles, generatePassword, nameError } from "./model";
 import { emptyUsers, targetKey, useUsers, type Target } from "./store";
+import { useUnsaved } from "../update/unsaved";
 
 const toggle = (list: string[], item: string) => (list.includes(item) ? list.filter((x) => x !== item) : [...list, item]);
 
@@ -38,6 +39,8 @@ export function NewRoleDialog({ target, data, dialect, scope, onClose }: Props) 
   const logins = needsLogin ? allRoles(data, drafts).filter((r) => r.server && !r.group && !r.system && !taken.has(label(r.name))) : [];
   const [login, setLogin] = useState("");
   const chosen = login || logins[0]?.name || "";
+
+  useUnsaved(!!name || !!password);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();

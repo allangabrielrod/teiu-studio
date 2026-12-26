@@ -1,4 +1,3 @@
-import { useUnsaved } from "../update/unsaved";
 import { useRef, type KeyboardEvent, type ReactNode } from "react";
 import { useT } from "../../app/store";
 import { Code } from "../code/Code";
@@ -24,8 +23,6 @@ export function DocumentEditor({ draft, collection, locked, failure, onChange, o
   const { tabWidth, indentWith } = usePreferences((s) => s.values);
   const indent = indentWith === "tabs" ? "\t" : " ".repeat(tabWidth);
   const added = useRef<number | null>(null);
-  const opened = useRef(JSON.stringify(draft.fields));
-  useUnsaved(JSON.stringify(draft.fields) !== opened.current);
   const error = problem(draft);
   const lines = command(draft, collection);
   const unsaveable = locked || !!error || !lines;

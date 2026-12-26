@@ -1,5 +1,7 @@
+import { useEffect, useState } from "react";
 import { Modal } from "../../app/Modal";
 import { useT } from "../../app/store";
+import { api } from "../../ipc";
 import { fileSize } from "../backup/backup";
 import { Bar, Failed, Notes } from "./parts";
 import { failureTitle, useUpdate } from "./store";
@@ -8,10 +10,21 @@ import { workInProgress } from "./work";
 export function UpdateDialog() {
   const t = useT();
   const { dialog, status, info, failure, show, skip, download, cancel, installOnQuit, restart, retry, dismiss } = useUpdate();
+  const deciding = dialog && (status === "ready" || status === "onQuit");
+  /** Whether a server has work that is not committed; `null` until it is known. */
+  const [uncommitted, setUncommitted] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!deciding) return;
+    let current = true;
+    setUncommitted(null);
+    // When it cannot be told, it is said.
+    void api.uncommittedWork().catch(() => true).then((found) => current && setUncommitted(found));
+    return () => void (current = false);
+  }, [deciding]);
   if (!dialog || status === "idle" || status === "current" || status === "checking") return null;
   // An installation under way cannot be left.
   const close = () => status !== "installing" && show(false);
-  const work = status === "ready" || status === "onQuit" ? workInProgress() : null;
+  const work = deciding ? workInProgress() : null;
 
   return (
     <Modal label={t("Updates")} onClose={close}>
@@ -47,7 +60,7 @@ export function UpdateDialog() {
           <div>{t("The signature was verified. Teiú Studio will close and open again.")}</div>
           <ul className="upwarn">
             {work.running && <li>{t("A query is still running and will be cancelled.")}</li>}
-            {work.unsaved && <li>{t("Uncommitted or unsaved changes will be lost.")}</li>}
+            {(work.unsaved || uncommitted) && <li>{t("Uncommitted or unsaved changes will be lost.")}</li>}
             <li>{t("Unsaved tabs come back after the restart.")}</li>
           </ul>
           {status === "onQuit" && <div role="status">{t("The update will be installed when you quit.")}</div>}
@@ -57,7 +70,7 @@ export function UpdateDialog() {
             ) : (
               <button className="btn" onClick={close}>{t("Close")}</button>
             )}
-            <button className="btn pri" onClick={() => void restart()}>{t("Restart now")}</button>
+            <button className="btn pri" disabled={uncommitted === null} onClick={() => void restart()}>{t("Restart now")}</button>
           </div>
         </>
       )}

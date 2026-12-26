@@ -784,7 +784,9 @@ stops. The dialog names the statement, the database and, when the server has an 
 the number of rows. In production the user types the connection name to continue.
 
 A `MERGE` that deletes, and a column type change with `USING`, are confirmed too, as is
-MySQL's `REPLACE`, which deletes the rows it collides with. A MySQL script is checked one
+MySQL's `REPLACE`, which deletes the rows it collides with. So are dropping a partition,
+MariaDB's `CREATE OR REPLACE TABLE`, and a MySQL script with `PREPARE` or `EXECUTE IMMEDIATE`
+that has a destructive command in a string. A MySQL script is checked one
 statement at a time, split as it will run. A statement the parser cannot read, such as an
 `UPDATE` of a list of tables or one with an executable comment, asks when it may destroy data.
 
@@ -1756,17 +1758,24 @@ release. The first version that has it, 0.6.0, must be installed by hand.
 - **Downloading** shows the progress; **Hide** keeps it going and **Cancel download** stops
   it. **Download in the background** starts it without asking and never installs.
 - **Ready** warns of a running query or operation and of uncommitted or unsaved changes, with
-  **Install when I quit** and **Restart now**. Nothing installs or restarts otherwise.
-- The package is verified against the key built into the app before it is installed.
+  **Install when I quit** and **Restart now**. Nothing installs or restarts otherwise. The
+  servers are asked about open transactions; one that is busy or does not answer in 2 seconds
+  counts as having one. Forms being filled in count as unsaved.
+- An installation that fails is not tried again on quit.
+- The package is verified against the key built into the app before it is installed, and its
+  signature has to name the version that was offered.
 - The text of the editor tabs is written to the app's data folder for the restart, and read
-  and removed at the next start.
+  and removed at the next start. It is encrypted, with a key in the system's password store
+  that is removed with it. While an update waits for the quit, it is written again when typing
+  pauses. Without a password store, updating in place is not possible.
 - **Settings › Updates** has the installed version, the last check, **Check now**, the same
-  states inline and the two switches.
+  states inline and the two switches. Its **Restart now** opens the dialog with the warnings.
 - A copy built from source or packaged by a distribution says it cannot update itself.
 - Windows runs the installer passively with `/UPDATE`: folder, scope, file association,
   context menu and shortcuts stay as chosen. An installation for everyone asks for
   administrator approval.
-- `.deb` and `.rpm` are installed with `pkexec`; closing its prompt installs nothing.
+- `.deb` and `.rpm` are installed with `pkexec`; closing its prompt installs nothing. The
+  verified package is handed to it directly and kept in a folder only root can open.
 
 ## AI access (MCP)
 

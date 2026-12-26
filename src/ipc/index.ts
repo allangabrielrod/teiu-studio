@@ -718,6 +718,10 @@ export const api = {
   },
   cancelUpdateDownload: () => invoke<void>("cancel_update_download"),
   installUpdateOnQuit: () => invoke<void>("install_update_on_quit"),
+  /** Takes back `installUpdateOnQuit`. */
+  forgetUpdateOnQuit: () => invoke<void>("forget_update_on_quit"),
+  /** Whether ending the app now would roll back or cut short work on a server. */
+  uncommittedWork: () => invoke<boolean>("uncommitted_work"),
   /** Returns only if it fails: the app restarts. */
   installUpdateAndRestart: () => invoke<void>("install_update_and_restart"),
   saveSession: (session: Session) => invoke<void>("save_session", { session }),

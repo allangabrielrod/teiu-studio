@@ -1,6 +1,7 @@
 //! Updating the app in place. Nothing here runs unless the interface asks: a check reads
 //! one file from GitHub, and only the user installs or restarts.
 use std::{
+    io::Write,
     path::Path,
     sync::{
         Mutex,
@@ -28,6 +29,16 @@ pub struct Updates {
     package: Mutex<Option<Vec<u8>>>,
     cancel: Notify,
     on_quit: AtomicBool,
+}
+
+impl Updates {
+    /// After trying to install. Only closing the password prompt leaves things as
+    /// they were: what failed is not tried again behind the user's back.
+    fn tried(&self, outcome: &Result<()>) {
+        if !matches!(outcome, Err(error) if error.kind == ErrorKind::Cancelled) {
+            self.on_quit.store(false, Ordering::SeqCst);
+        }
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -222,17 +233,23 @@ pub fn install_update_on_quit(state: State<'_, Updates>) -> Result<()> {
     Ok(())
 }
 
+/// Takes back [`install_update_on_quit`].
+#[tauri::command]
+pub fn forget_update_on_quit(state: State<'_, Updates>) {
+    state.on_quit.store(false, Ordering::SeqCst);
+}
+
 /// Installs and starts the new version. On Windows the installer closes the app and
 /// opens it again by itself.
 #[tauri::command]
 pub async fn install_update_and_restart(app: AppHandle) -> Result<()> {
     let handle = app.clone();
-    tauri::async_runtime::spawn_blocking(move || install(&handle, true))
+    let outcome = tauri::async_runtime::spawn_blocking(move || install(&handle, true))
         .await
-        .map_err(DbError::other)??;
-    app.state::<Updates>()
-        .on_quit
-        .store(false, Ordering::SeqCst);
+        .map_err(DbError::other)
+        .flatten();
+    app.state::<Updates>().tried(&outcome);
+    outcome?;
     app.request_restart();
     Ok(())
 }
@@ -266,7 +283,7 @@ fn install(app: &AppHandle, restart: bool) -> Result<()> {
                 }
                 _ => failure(error),
             }),
-        Install::Package(program, flag) => install_package(app, &update, &package, program, flag),
+        Install::Package(program, flag) => install_package(&update, &package, program, flag),
     }
 }
 
@@ -276,29 +293,39 @@ fn prompt_refused(code: Option<i32>) -> bool {
     matches!(code, Some(126 | 127))
 }
 
-fn install_package(
-    app: &AppHandle,
-    update: &Update,
+/// Run as root. It keeps the package in a folder only root can open, so nothing of
+/// the user can change it between its verification and its installation. A failure is
+/// always 1, since 126 and 127 are how `pkexec` says that it was refused.
+const INSTALL_AS_ROOT: &str = r#"umask 077
+folder=$(mktemp -d) || exit 1
+trap 'rm -rf "$folder"' EXIT
+cat > "$folder/update.$3" && "$1" "$2" "$folder/update.$3" || exit 1"#;
+
+/// Gives `package` to [`INSTALL_AS_ROOT`], started by `root`, on its standard input.
+fn hand_over(
+    mut root: std::process::Command,
     package: &[u8],
     program: &str,
     flag: &str,
-) -> Result<()> {
+) -> std::io::Result<std::process::ExitStatus> {
+    let extension = if program == "dpkg" { "deb" } else { "rpm" };
+    let mut child = root
+        .args(["/bin/sh", "-c", INSTALL_AS_ROOT, "sh", program, flag])
+        .arg(extension)
+        .stdin(std::process::Stdio::piped())
+        .spawn()?;
+    // Fails when the prompt is dismissed. A package cut short is not installed by
+    // either program, and the status says what happened.
+    if let Some(mut input) = child.stdin.take() {
+        let _ = input.write_all(package);
+    }
+    child.wait()
+}
+
+fn install_package(update: &Update, package: &[u8], program: &str, flag: &str) -> Result<()> {
     update.verify(package).map_err(failure)?;
-    let folder = app.path().app_cache_dir().map_err(DbError::other)?;
-    std::fs::create_dir_all(&folder).map_err(DbError::other)?;
-    let file = folder.join(if program == "dpkg" {
-        "update.deb"
-    } else {
-        "update.rpm"
-    });
-    std::fs::write(&file, package).map_err(DbError::other)?;
-    let status = std::process::Command::new("pkexec")
-        .arg(program)
-        .arg(flag)
-        .arg(&file)
-        .status();
-    let _ = std::fs::remove_file(&file);
-    match status {
+    let pkexec = std::process::Command::new("pkexec");
+    match hand_over(pkexec, package, program, flag) {
         Ok(status) if status.success() => Ok(()),
         Ok(status) if prompt_refused(status.code()) => Err(cancelled()),
         other => {
