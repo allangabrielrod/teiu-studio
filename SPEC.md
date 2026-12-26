@@ -1375,8 +1375,9 @@ File drop uses Tauri's drag-and-drop event, not HTML5 drop.
 
 #### SQL dump (`DumpSql`)
 
-**Partial**: PostgreSQL only; not tried in the native window. The **Full backups** and **SQL
-dump** tabs are shown for PostgreSQL connections only: MySQL's full backups are SQL already.
+**Partial**: PostgreSQL only; not tried in the native window. The **SQL dump** and **Full
+backups** tabs are shown for PostgreSQL connections only, and the screen opens on the SQL dump:
+MySQL's full backups are SQL already.
 
 - **Tables** of the database in use, of every schema but PostgreSQL's own, each with
   **Structure** and **Data** boxes and the planner's row estimate (— when never analyzed).
@@ -1406,8 +1407,9 @@ real; the screen says that the file is not encrypted and what a partial dump lea
 #### Downloading the tools
 
 When the computer has no `pg_dump` and `pg_restore`, or `mysqldump` and `mysql`, that work
-with the server, the screen offers to download them, showing version, size and origin, with
-progress and **Cancel**. The design has no screen for this.
+with the server, one notice on **Full backups** says so and offers to download them, showing
+version, size and origin, with progress and **Cancel**. The SQL dump tab has no such notice:
+its preview says what is missing. The design has no screen for this.
 
 - An installed tool that works is always used before a downloaded one.
 - Nothing is downloaded until **Download** is pressed.
@@ -1415,8 +1417,8 @@ progress and **Cancel**. The design has no screen for this.
   built into the app before anything is unpacked: PostgreSQL 14 to 19 from
   [theseus-rs/postgresql-binaries](https://github.com/theseus-rs/postgresql-binaries), a third
   party; MySQL 8.4 and 9.7 from Oracle's `cdn.mysql.com` (GPL, so never part of the installers).
-- They are kept in the app's local data folder, listed under **Downloaded tools** with their
-  size, and removed with **Remove**.
+- They are kept in the app's local data folder, listed under **Downloaded tools** on **Full
+  backups** with their size, and removed with **Remove**.
 - Not offered: MySQL 8.4 for Intel Macs (Oracle publishes 9.7 only), MySQL on Windows ARM64,
   PostgreSQL 14 and 15 on Windows ARM64, MongoDB's tools, and MySQL newer than 9.
 - The macOS builds need macOS 14 (MySQL) or 15 (PostgreSQL); the Linux ones need system

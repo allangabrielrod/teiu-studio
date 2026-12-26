@@ -121,7 +121,7 @@ export const useBackup = create<BackupState>()((set, get) => {
     picked: null,
     failure: null,
     restored: null,
-    tab: "full",
+    tab: "dump",
     only: null,
     showTab: (tab) => set({ tab, failure: null }),
     dumpTable: (only) => set({ tab: "dump", only, failure: null }),
