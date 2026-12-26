@@ -42,6 +42,43 @@ export function AddAssistant({ onClose, onAdded }: { onClose(): void; onAdded(cr
   );
 }
 
+/** Letting an assistant change production takes typing the connection's name. */
+export function ConfirmProduction({ assistant, connection, writes, removes, onConfirm, onClose }: {
+  assistant: string;
+  connection: string;
+  /** Some tool will change data without asking. */
+  writes: boolean;
+  /** Removing data will not be asked about either. */
+  removes: boolean;
+  onConfirm(): void;
+  onClose(): void;
+}) {
+  const t = useT();
+  const [typed, setTyped] = useState("");
+  const confirm = (event: FormEvent) => {
+    event.preventDefault();
+    if (typed === connection) onConfirm();
+  };
+
+  return (
+    <Modal label={t("Let {0} change {1}?", assistant, connection)} onClose={onClose}>
+      <h2>{t("Let {0} change {1}?", assistant, connection)}</h2>
+      <div>{writes ? t("It will change production data without asking you.") : t("It will be able to change production data.")}</div>
+      {removes && <div className="err">{t("It will also delete, drop and truncate without asking. Without a backup, this cannot be undone.")}</div>}
+      <form onSubmit={confirm} style={{ display: "contents" }}>
+        <label className="field">
+          {t("Type {0} to confirm.", connection)}
+          <input autoFocus value={typed} onChange={(e) => setTyped(e.target.value)} />
+        </label>
+        <div className="acts">
+          <button type="button" className="btn" onClick={onClose}>{t("Cancel")}</button>
+          <button className="btn bad" disabled={typed !== connection}>{t("Allow")}</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
 /** The only time a token is on screen: closing it drops the last copy the app has. */
 export function NewConfig({ created, onClose }: { created: McpNewToken; onClose(): void }) {
   const t = useT();

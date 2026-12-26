@@ -959,7 +959,7 @@ export type McpPreset = "none" | "schema" | "read" | "write";
 
 export interface McpLimits {
   /** What happens to DELETE, DROP and TRUNCATE. */
-  destructive: "block" | "ask";
+  destructive: "block" | "ask" | "allow";
   rows: 100 | 500 | 1000;
   timeoutSeconds: 10 | 30 | 60;
   /** `table.column` or `*.column`. */
@@ -969,6 +969,8 @@ export interface McpLimits {
 /** What one assistant may do on one connection. */
 export interface McpGrant {
   allowed: boolean;
+  /** The connection's name was typed to let it change production. */
+  productionWrites: boolean;
   /** A tool that is absent is off. */
   tools: Partial<Record<McpTool, McpAccess>>;
   limits: McpLimits;

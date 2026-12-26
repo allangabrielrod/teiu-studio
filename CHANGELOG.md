@@ -6,6 +6,13 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- AI access: tools that change data can be set to **Allow**, and `DELETE`, `DROP` and
+  `TRUNCATE` to run without asking. Production can be written to too, after you type the
+  connection's name. The defaults are unchanged: off, and destructive statements blocked
+  (#229).
+
 ## [0.6.0] - 2026-12-26
 
 ### Added
