@@ -355,3 +355,13 @@ describe("formatSql for CQL", () => {
     expect(result).toBeNull();
   });
 });
+
+describe("indentation of Format", () => {
+  it("indents with tabs when asked to", () => {
+    // Act
+    const result = formatSql("select 1", { useTabs: true });
+
+    // Assert
+    expect(result).toBe("SELECT\n\t1");
+  });
+});

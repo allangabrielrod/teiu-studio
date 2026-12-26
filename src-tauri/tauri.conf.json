@@ -30,6 +30,9 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "resources": {
+      "licenses/": "licenses/"
+    },
     "fileAssociations": [
       {
         "ext": ["sql"],

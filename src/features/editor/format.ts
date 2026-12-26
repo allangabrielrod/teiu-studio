@@ -19,6 +19,7 @@ export interface FormatOptions {
   engine?: Engine;
   uppercase?: boolean;
   tabWidth?: number;
+  useTabs?: boolean;
 }
 
 // Only what PostgreSQL treats as blank: a non-breaking space is part of a name.
@@ -143,14 +144,14 @@ export function formatSql(script: string, options: FormatOptions = {}): string |
   return formatted.includes(null) ? null : formatted.join("");
 }
 
-function formatPart(script: string, dialect: Dialect, { uppercase = true, tabWidth = 2 }: FormatOptions): string | null {
+function formatPart(script: string, dialect: Dialect, { uppercase = true, tabWidth = 2, useTabs = false }: FormatOptions): string | null {
   const before = dialect.lex(script);
   if (!before.complete || dialect.accepts?.(script, before.tokens) === false) return null;
   const shielded = dialect.shield ? dialect.shield(script, before.tokens) : { script, restore: (text: string) => text };
   if (!shielded) return null;
   let formatted: string;
   try {
-    formatted = shielded.restore(formatDialect(shielded.script, { dialect: dialect.sql, keywordCase: uppercase ? "upper" : "preserve", tabWidth }));
+    formatted = shielded.restore(formatDialect(shielded.script, { dialect: dialect.sql, keywordCase: uppercase ? "upper" : "preserve", tabWidth, useTabs }));
   } catch {
     return null;
   }
@@ -200,8 +201,8 @@ export function formatChange(state: EditorState, options?: FormatOptions): Trans
 
 /** Formats as chosen in Settings. */
 export function formatEditor(view: Pick<EditorView, "state" | "dispatch">, engine?: Engine): void {
-  const { uppercaseKeywords, tabWidth } = usePreferences.getState().values;
-  const change = formatChange(view.state, { engine, uppercase: uppercaseKeywords, tabWidth });
+  const { uppercaseKeywords, tabWidth, indentWith } = usePreferences.getState().values;
+  const change = formatChange(view.state, { engine, uppercase: uppercaseKeywords, tabWidth, useTabs: indentWith === "tabs" });
   if (change) view.dispatch(change);
 }
 

@@ -33,7 +33,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 .sql { flex: 1; min-height: 0; background: var(--bg); }
 .sql .cm-editor { height: 100%; }
 .sql .cm-editor.cm-focused { outline: none; }
-.sql .cm-scroller { font-family: 'Fira Code', monospace; line-height: 1.7; }
+.sql .cm-scroller { line-height: var(--code-line, 1.7); }
 .sql .cm-gutters { background: var(--bg); color: var(--muted); border: 0; }
 .sql .cm-content { caret-color: var(--text); padding: 10px 0; }
 .sql .cm-cursor { border-left-color: var(--text); }
@@ -135,7 +135,6 @@ html.rz-cursor, html.rz-cursor * { cursor: col-resize !important; user-select: n
 .star { margin-right: 6px; }
 .sql.preview { flex: none; max-height: 220px; overflow: auto; }
 .sql.preview .cm-editor { height: auto; }
-.editor-preview { overflow: hidden; border: 1px solid var(--border); border-radius: 8px; }
 /* ER diagram */
 .er { flex: 1; min-height: 0; overflow: auto; position: relative; background: var(--bg) radial-gradient(var(--border) 1px, transparent 1px) 0 0 / 16px 16px; }
 .er-lines { position: absolute; left: 0; top: 0; fill: none; stroke: var(--accent); stroke-width: 2; }
@@ -326,8 +325,6 @@ dialog.approval::backdrop { background: transparent; }
 
 /* Settings */
 .settings-cap { padding: var(--space-12) var(--space-12) 0; }
-.editor-sample { padding: var(--space-12); }
-.editor-sample > .cap, .home .cap { padding-left: 0; }
 .about-head { display: flex; align-items: center; gap: var(--space-24); padding: var(--space-24) var(--space-12); }
 
 /* The JSON panel of the table editor. It stays under the review, which covers the table. */
@@ -401,3 +398,23 @@ label.chip { gap: 6px; cursor: pointer; }
 .integration-card input { width: 20px; height: 20px; flex: none; }
 .integration-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px; }
 .integration-actions .btn { height: 36px; padding: 0 var(--space-16); }
+
+/* The editor font of Settings, wherever code is shown. `font.ts` sets the variables. */
+.app .sql .cm-scroller, .app .code, .app .code pre, .app .code input, .app pre.mono, .app textarea.mono, .app .gsql, .app .glines, .app .jstack > .jhl, .app .jstack > .jta {
+  font-family: var(--code-font, 'Fira Code', monospace);
+  font-weight: var(--code-weight, 400);
+  -webkit-text-stroke-width: var(--code-stroke, 0px);
+  tab-size: var(--code-tab, 2);
+}
+.app .code, .app .code pre, .app .code input, .app pre.mono, .app textarea.mono, .app .gsql, .app .glines, .app .jstack > .jhl, .app .jstack > .jta {
+  font-size: var(--code-size, 13px);
+  line-height: var(--code-line, 22px);
+}
+/* Not the JSON editor, whose two layers must keep the same letters. */
+.app .sql .cm-scroller, .app .code, .app .code *, .app pre.mono, .app pre.mono *, .app textarea.mono, .app .gsql, .app .gsql *, .app .glines { font-variant-ligatures: var(--code-ligatures, normal); }
+.app .code .k, .app pre.mono .k, .app .gsql .k { font-weight: var(--code-keyword-weight, 500); }
+.app .grid, .app .main table:not(.upriv), .app .main table:not(.upriv) td, .app .main table:not(.upriv) .mono, .app .main table:not(.upriv) .jcell { font-family: var(--grid-font, 'Fira Code', monospace); }
+/* Longer translations and narrow windows: the control moves under its label. */
+.app .frow { flex-wrap: wrap; }
+.app .frow .seg button { white-space: nowrap; }
+@media (max-width: 1100px) { .app .fgrid { grid-template-columns: minmax(0, 1fr); } }

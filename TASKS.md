@@ -64,6 +64,10 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [x] Home screen (`WelcomeBack`)
 - [x] Settings screen: themes, language, shortcuts and about
 - [x] Editor preferences
+- [x] Editor font and indentation (#200)
+- [ ] Try the editor font in the native window on each system: installed and typed fonts (also
+  ones installed by the user on macOS), bundled fonts offline, grid widths with other fonts, and
+  the license files in the installers (#200)
 - [x] App icon that follows the theme, and full-tile icon on Windows and Linux
 - [x] Safety preferences: query timeout and idle disconnect; the guards are locked on
 - [x] Backup preferences

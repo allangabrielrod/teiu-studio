@@ -15,7 +15,7 @@ import { formatEditor, formatKey } from "./format";
 import { editorSettings } from "./settings";
 
 export const highlight = HighlightStyle.define([
-  { tag: keywordTags, color: "var(--accent)", fontWeight: "500" },
+  { tag: keywordTags, color: "var(--accent)", fontWeight: "var(--code-keyword-weight, 500)" },
   { tag: stringTags, color: "var(--string)" },
   { tag: commentTags, color: "var(--muted)" },
 ]);
@@ -108,7 +108,8 @@ export function SqlEditor({ tables, viewRef }: { tables: TableColumns[]; viewRef
           ])),
           lineNumbers(), history(), drawSelection(), highlightSpecialChars(), bracketMatching(), closeBrackets(),
           preferred.of(preferences(usePreferences.getState().values)),
-          // Tab inserts the suggestion, and indents when none is shown.
+          // Tab inserts the suggestion, and indents when none is shown. Esc and then Tab, or
+          // the default Ctrl M (Shift Alt M on macOS), moves the focus out.
           keymap.of([{ key: "Tab", run: acceptCompletion }, ...completionKeymap, ...defaultKeymap, ...historyKeymap, indentWithTab]),
           syntaxHighlighting(highlight),
           language.of(sqlSupport([])),

@@ -389,7 +389,7 @@ Screens `Main`, `Autocomplete`, `Running`, `QueryError`, `NoRows`, `Search`.
   connection (the form is not in the design). Saving the same tab again replaces the query.
 - Toolbar: **Format** and **Run**. `⌘/Ctrl Enter` runs the selection, or the whole editor.
 - **Format** (`⌘/Ctrl Shift F`) formats the selection, or the whole editor, as one undoable
-  edit, with the keyword case and tab width chosen in Settings. A script that cannot be
+  edit, with the keyword case and indentation chosen in Settings. A script that cannot be
   formatted without changing its meaning stays unchanged. MySQL is read with its default
   `sql_mode` (a backslash escapes inside quotes). On MySQL only words reserved before version
   8.0 change case, plus `end` closing a `CASE` and `offset` after a `LIMIT`, since other words
@@ -404,6 +404,8 @@ Screens `Main`, `Autocomplete`, `Running`, `QueryError`, `NoRows`, `Search`.
   or Keyword. Arrows choose, Enter or Tab inserts, Esc closes, `Ctrl Space` reopens.
 - The divider between editor and results can be dragged or moved with the arrow keys, and
   double-click resets it. The results pane can be maximized or hidden.
+- Tab accepts the shown suggestion, and otherwise indents. To move the focus out, press `Esc`
+  and then Tab (or Shift Tab), or switch Tab back to focus with `Ctrl M` (`Shift Alt M` on macOS).
 
 ### Read-only code
 
@@ -1678,8 +1680,14 @@ Shortcuts, Editor, Connections and safety, and About are done. Backups has the d
 |---|---|---|
 | Themes | theme | the fifteen above, grouped as Standard and High contrast, **Teiu** |
 | Language | language | **English**, Português, Español, 简体中文 |
-| Editor | code font size | 12, **13**, 15, 17 px |
-| | tab width | **2**, 4 |
+| Editor | font family | **Fira Code**, JetBrains Mono, Source Code Pro, IBM Plex Mono, an installed font, a typed name |
+| | font size | 10 to 24 px, **13** |
+| | line height | compact, **normal**, relaxed (1.4, 1.7, 2) |
+| | weight | **regular**, medium, bold, extra bold |
+| | ligatures | **on** |
+| | also use in result grids | **on** |
+| | indent using | **spaces**, tabs |
+| | indent width | **2**, 4, 8 |
 | | autocomplete | **on** |
 | | uppercase keywords when formatting | **on** |
 | | wrap long lines | **off** |
@@ -1874,6 +1882,29 @@ screens or options; whether to keep offering it is open.
 | Format query | `Shift F` | Done |
 | New query tab | `T` | Done |
 | Settings | `,` | Done |
+
+### Editor font
+
+**Done**. Screen `SettingsEditor`. A card with a live preview and **Restore defaults**, which
+resets the font settings and leaves indentation alone.
+
+- The four included families are bundled, so they work offline; their licenses (OFL) and
+  Arimo's are installed with the app, from `src-tauri/licenses`.
+- **Installed on this computer** lists the monospaced families the system reports. Any other
+  font can be typed. A font that is not found shows a warning, and Fira Code is used.
+- The choice applies wherever code is shown: the editor, including the Redis console, saved
+  query previews, read-only code, the JSON editor and the diff reviews. The JSON editor keeps
+  ligatures off, so that its two text layers stay aligned.
+- **Extra bold** on a font without that weight (all but JetBrains Mono and Source Code Pro) adds
+  a thin outline, as the prototype does.
+- **Also use in result grids** changes only the family of the result grids and data tables. With
+  a font that is not bundled, natural column widths follow the width of its `0`, so a
+  proportional font may cut some values short until the column is resized.
+- Preferences saved before are kept: the font size, and the tab width as the indent width.
+
+Differences from the design: the help of **Indent using** also says how to leave the editor with
+the keyboard; the preview moves under the controls in narrow windows; only the groups of fonts
+found on the computer are listed; and Tab in the JSON editor still moves the focus.
 
 ## Storage and security
 

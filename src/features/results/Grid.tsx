@@ -1,6 +1,8 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useMemo, useRef } from "react";
 import type { Cell } from "../../ipc";
+import { gridCharacter } from "../settings/font";
+import { usePreferences } from "../settings/preferences";
 import { useCellSelection } from "./useCellSelection";
 import { useColumnResize } from "./useColumnResize";
 import { columnWidths, fitWidth } from "./widths";
@@ -13,11 +15,13 @@ const CUT_AT = 10_000;
 /** `clipped` says that some value of the result arrived cut. */
 export function Grid({ columns, rows, clipped }: { columns: string[]; rows: Cell[][]; clipped?: boolean }) {
   const scroller = useRef<HTMLDivElement>(null);
-  const natural = useMemo(() => columnWidths(columns, rows), [columns, rows]);
+  const preferences = usePreferences((s) => s.values);
+  const character = useMemo(() => gridCharacter(preferences), [preferences]);
+  const natural = useMemo(() => columnWidths(columns, rows, character), [columns, rows, character]);
   const resize = useColumnResize({
     id: JSON.stringify(["grid", columns]),
     current: () => natural,
-    fit: (column, header) => fitWidth(rows, column, contentWidth(header)),
+    fit: (column, header) => fitWidth(rows, column, contentWidth(header), character),
   });
   const widths = resize.widths ?? natural;
   const virtual = useVirtualizer({ count: rows.length, getScrollElement: () => scroller.current, estimateSize: () => ROW, overscan: 10 });
