@@ -6,6 +6,8 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-26
+
 ### Added
 
 - Settings › Editor: choose the code font (four bundled families, an installed one or a typed

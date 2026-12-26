@@ -1,6 +1,6 @@
 [package]
 name = "teiu-studio"
-version = "0.4.0"
+version = "0.5.0"
 license = "MIT"
 description = "Connect, query and manage databases"
 authors = []
