@@ -6,7 +6,6 @@ import { api, toDbError, type DbError, type KeyDetails, type KeyInfo, type KeyVa
 import { Code } from "../code/Code";
 import { ConnectionError } from "../connections/ConnectionError";
 import { commands, isDirty, problem, rowsOf, useKeyDraft, valueOf, type Draft, type Editable } from "./edit";
-import { KeyViews } from "./KeyViews";
 import { isJson, timeLeft, valueText } from "./format";
 import { startingWith, useKeysRequest } from "./request";
 import { ValueEditor } from "./ValueEditor";
@@ -318,7 +317,6 @@ function Keys({ profile, database }: { profile: Profile; database: string }) {
       )}
       <div className="panels fill keys">
         <section className="panel key-panel" ref={list} style={{ width }}>
-          <div className="key-views"><KeyViews /></div>
           <form onSubmit={(e) => { e.preventDefault(); void load(pattern, null); }} className="row">
             <input aria-label={t("Key pattern")} title={t("Key pattern")} value={pattern} onChange={(e) => setPattern(e.target.value)} className="mono key-pattern" autoCapitalize="off" autoComplete="off" spellCheck={false} />
           </form>

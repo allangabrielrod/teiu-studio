@@ -351,8 +351,6 @@ dialog.approval::backdrop { background: transparent; }
 .rcmds { margin-top: auto; padding-top: var(--space-8); border-top: 1px solid var(--border); }
 .rcmds .cap { padding: 0 0 var(--space-8); }
 .rcmds pre { margin: 0; padding: var(--space-8) var(--space-12); background: var(--bg); border-radius: 8px; line-height: 22px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
-.key-views { display: flex; gap: var(--space-4); }
-.key-views > .tab { margin: 0; height: 32px; align-self: auto; }
 
 /* AI access: on a short window the permissions scroll as one, and the log gives up height. */
 .permissions { overflow-y: auto; }
