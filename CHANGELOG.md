@@ -6,6 +6,10 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The website at teiu.studio animates even when the system asks for reduced motion.
+
 ## [0.5.0] - 2026-12-26
 
 ### Added
