@@ -303,7 +303,19 @@ dialog.approval::backdrop { background: transparent; }
 
 /* MongoDB documents */
 .doc-list { display: flex; flex-direction: column; gap: var(--space-8); padding: var(--space-12); }
-.doc { display: flex; gap: var(--space-12); padding: var(--space-8) var(--space-12); border: 1px solid var(--border); border-radius: 8px; background: var(--bg); }
+.doc { display: flex; flex: none; gap: var(--space-12); padding: var(--space-8) var(--space-12); border: 1px solid var(--border); border-radius: 8px; background: var(--bg); }
+.macts { display: flex; gap: var(--space-8); align-items: flex-start; font-family: Arimo, Arial, sans-serif; font-size: 13px; }
+.medit { flex-direction: column; gap: var(--space-8); border-color: var(--accent); }
+.mhead { display: flex; align-items: center; gap: var(--space-8); flex-wrap: wrap; border-bottom: 1px solid var(--border); padding-bottom: var(--space-8); }
+.mhead > .tab { height: 32px; margin: 0; padding: 0 8px; }
+.mrows { display: flex; flex-direction: column; gap: var(--space-8); }
+.mrow { display: grid; grid-template-columns: minmax(0, 1fr) 110px minmax(0, 1.6fr) 32px; gap: var(--space-8); align-items: center; }
+.mkey { display: flex; min-width: 0; align-items: center; height: 32px; }
+.mrow input, .mrow select { width: 100%; min-width: 0; height: 32px; background: var(--surface); user-select: text; -webkit-user-select: text; }
+.mrow input:disabled, .mrow select:disabled { opacity: .55; }
+.mrow input.bad { border-color: var(--danger); }
+.medit .json-input { flex: none; min-height: 180px; max-height: 420px; }
+.medit .rcmds pre { max-height: 132px; overflow: auto; background: var(--surface); }
 /* The structure view takes the grid's font for its tables, not for its headings. */
 .grid > .bar { font: 13px/1.45 Arimo, Arial, sans-serif; }
 

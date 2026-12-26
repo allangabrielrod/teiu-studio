@@ -64,6 +64,8 @@ All notable changes are listed here. The format follows
   **SQL workspace** button goes back to the keys.
 - JSON is colored while it is typed in a MongoDB document and in a Redis value, and the
   values of MongoDB's **Table** view are colored too.
+- MongoDB documents are edited in their card, field by field with types or as JSON, with the
+  command that saving runs; each card has **Delete**.
 - Restoring says beside **Start restore**, in a visible color, why it is off.
 - The screen with no file open has no **+** button above it: **New query** does the same.
 - Queries and **View data** bring every row: there is no row limit, and the setting is gone.

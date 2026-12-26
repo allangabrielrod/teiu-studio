@@ -7,15 +7,17 @@ import type { Profile } from "../../ipc";
 const text = '{"_id": {"$oid": "65a0f1c2e4b0f1c2e4b0f1c2"}, "name": "Desk lamp"}';
 const findDocuments = vi.fn(async () => ({ documents: [{ text, editable: true }], total: 1 }));
 const deleteDocument = vi.fn(async () => {});
+const replaceDocument = vi.fn(async () => {});
 const collectionStructure = vi.fn(async () => ({ sampled: 1, fields: [], indexes: [{ name: "name_1", keys: '{"name":1}', unique: false, options: "" }] }));
 const dropIndex = vi.fn(async () => {});
 const listHistory = vi.fn(async () => []);
-vi.mock("../../ipc", () => ({ api: { findDocuments, deleteDocument, collectionStructure, dropIndex, listHistory }, toDbError: (e: unknown) => e }));
+vi.mock("../../ipc", () => ({ api: { findDocuments, deleteDocument, replaceDocument, collectionStructure, dropIndex, listHistory }, toDbError: (e: unknown) => e }));
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 
 const { useApp } = await import("../../app/store");
 const { useDocuments } = await import("./store");
+const { useDocumentDraft } = await import("./edit");
 const { DocumentsScreen } = await import("./DocumentsScreen");
 
 const profile: Profile = { id: "m", name: "catalog", engine: "mongodb", host: "localhost", port: 27017, database: "admin", user: "", ssl: "off", environment: "development", readOnly: false };
@@ -30,7 +32,10 @@ const mount = async (change: Partial<Profile> = {}, view = false, writable = fal
 const button = (label: string) => [...document.querySelectorAll("button")].find((b) => b.textContent === label)!;
 const press = (label: string) => act(async () => button(label).click());
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  useDocumentDraft.setState({ draft: null });
+});
 afterEach(() => {
   act(() => root.unmount());
   document.body.innerHTML = "";
@@ -72,7 +77,6 @@ describe("documents screen", () => {
   it("deletes nothing before the deletion is confirmed", async () => {
     // Arrange
     await mount();
-    await press("Edit");
 
     // Act
     await press("Delete");
@@ -84,11 +88,10 @@ describe("documents screen", () => {
   it("deletes the document once confirmed", async () => {
     // Arrange
     await mount();
-    await press("Edit");
     await press("Delete");
 
     // Act
-    await press("Delete");
+    await press("Delete document");
 
     // Assert
     expect(deleteDocument).toHaveBeenCalledWith("m", { database: "catalog", name: "products" }, text, true);
@@ -97,13 +100,12 @@ describe("documents screen", () => {
   it("asks for the connection's name to delete on production", async () => {
     // Arrange
     await mount({ environment: "production" }, false, true);
-    await press("Edit");
 
     // Act
     await press("Delete");
 
     // Assert
-    expect(button("Delete").disabled).toBe(true);
+    expect(button("Delete document").disabled).toBe(true);
   });
 
   it("waits for Find before running a find opened from the history", async () => {
@@ -155,5 +157,63 @@ describe("documents screen", () => {
 
     // Assert
     expect(button("Drop").disabled).toBe(true);
+  });
+
+  const type = (label: string, value: string, at = 0) =>
+    act(async () => {
+      const input = document.querySelectorAll<HTMLInputElement>(`input[aria-label="${label}"]`)[at];
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+  it("edits a document in its card, without a dialog", async () => {
+    // Arrange
+    await mount();
+
+    // Act
+    await press("Edit");
+
+    // Assert
+    expect([!!document.querySelector(".medit"), !!document.querySelector('[role="dialog"]')]).toEqual([true, false]);
+  });
+
+  it("saves the whole document with the value typed", async () => {
+    // Arrange
+    await mount();
+    await press("Edit");
+    await type("Value", "Floor lamp", 1);
+
+    // Act
+    await press("Save changes");
+
+    // Assert
+    expect(replaceDocument).toHaveBeenCalledWith("m", { database: "catalog", name: "products" }, text, '{\n  "_id": { "$oid": "65a0f1c2e4b0f1c2e4b0f1c2" },\n  "name": "Floor lamp"\n}');
+  });
+
+  it("keeps what was typed when the server refuses it", async () => {
+    // Arrange
+    replaceDocument.mockRejectedValueOnce({ kind: "other", message: "The document changed" });
+    await mount();
+    await press("Edit");
+    await type("Value", "Floor lamp", 1);
+
+    // Act
+    await press("Save changes");
+
+    // Assert
+    expect(document.querySelectorAll<HTMLInputElement>('input[aria-label="Value"]')[1].value).toBe("Floor lamp");
+  });
+
+  it("asks before discarding what was typed", async () => {
+    // Arrange
+    await mount();
+    await press("Edit");
+    await type("Value", "Floor lamp", 1);
+
+    // Act
+    await press("Cancel");
+
+    // Assert
+    expect(document.body.textContent).toContain("Discard your changes?");
   });
 });
