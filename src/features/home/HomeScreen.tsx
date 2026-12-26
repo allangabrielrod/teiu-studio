@@ -1,3 +1,4 @@
+import { UpdateButton } from "../update/UpdateButton";
 import { useEffect, type ReactNode } from "react";
 import { shortDate } from "../../app/dates";
 import { modKey } from "../../app/platform";
@@ -31,6 +32,7 @@ export function HomeScreen() {
           <button className="btn pri sp" style={{ height: 40 }} onClick={() => show({ name: "form", id: null })}>
             {t("New connection")}
           </button>
+          <UpdateButton />
         </header>
         <button className="find home-find" onClick={() => setSearching(true)}>
           {t("Search connections, tables, saved queries and commands")}

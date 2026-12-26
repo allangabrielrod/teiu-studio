@@ -28,6 +28,7 @@ mod store;
 mod system_integration;
 mod tsql;
 pub mod uninstall;
+mod updates;
 mod versions;
 
 use tauri::{DragDropEvent, Manager, WindowEvent};
@@ -53,6 +54,8 @@ pub fn run() {
     };
     builder
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(updates::Updates::default())
         // Managed before setup: macOS may ask for a file before it runs.
         .manage(sql_files::Waiting::default())
         .setup(|app| {
@@ -199,10 +202,21 @@ pub fn run() {
             mcp_commands::mcp_approvals_ready,
             mcp_commands::mcp_pending_approvals,
             mcp_commands::mcp_answer_approval,
+            updates::check_update,
+            updates::download_update,
+            updates::cancel_update_download,
+            updates::install_update_on_quit,
+            updates::install_update_and_restart,
+            updates::session::save_session,
+            updates::session::take_session,
+            updates::session::clear_session,
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
         .run(|_app, _event| {
+            if let tauri::RunEvent::Exit = _event {
+                updates::install_on_quit(_app);
+            }
             // How macOS opens a file, on a cold start and while the app runs.
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Opened { urls } = _event {

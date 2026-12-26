@@ -46,6 +46,10 @@ export interface Preferences {
   keysInterval: number;
   /** In pixels, the width of its list of keys. */
   keysListWidth: number;
+  /** At launch and once a day. */
+  autoUpdateCheck: boolean;
+  /** Downloads a found update; installing is always asked for. */
+  autoUpdateDownload: boolean;
 }
 
 export const defaults: Preferences = {
@@ -69,6 +73,8 @@ export const defaults: Preferences = {
   keysRefresh: 0,
   keysInterval: 5,
   keysListWidth: 320,
+  autoUpdateCheck: true,
+  autoUpdateDownload: false,
 };
 
 export const KEY_REFRESH = [0, 1, 5, 10, 30] as const;

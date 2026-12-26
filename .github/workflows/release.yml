@@ -2,6 +2,8 @@ name: Release
 
 # A version tag builds the installers and creates a draft release. On a pull request that
 # changes this file, it only builds them, as a rehearsal.
+# The app looks for updates in the newest release that is neither a draft nor a
+# pre-release, so publish the draft as a full release.
 on:
   push:
     tags: ["v*"]
@@ -32,6 +34,13 @@ jobs:
         run: |
           test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
           git merge-base --is-ancestor "$GITHUB_SHA" origin/master
+      - name: Updates can be signed
+        if: github.ref_type == 'tag'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          test -n "$TAURI_SIGNING_PRIVATE_KEY" || { echo "::error::The secret TAURI_SIGNING_PRIVATE_KEY is not set"; exit 1; }
+          test -n "$(node -p "require('./src-tauri/tauri.conf.json').plugins.updater.pubkey")" || { echo "::error::plugins.updater.pubkey is empty in tauri.conf.json"; exit 1; }
 
   build:
     name: ${{ matrix.os }} ${{ matrix.arch }}
@@ -41,8 +50,8 @@ jobs:
       matrix:
         include:
           # Both macOS builds run on Intel: ARM64 runners are often not assigned.
-          - { os: macos, arch: x64, runner: macos-15-intel, target: x86_64-apple-darwin, bundles: dmg }
-          - { os: macos, arch: arm64, runner: macos-15-intel, target: aarch64-apple-darwin, bundles: dmg }
+          - { os: macos, arch: x64, runner: macos-15-intel, target: x86_64-apple-darwin, bundles: "app,dmg" }
+          - { os: macos, arch: arm64, runner: macos-15-intel, target: aarch64-apple-darwin, bundles: "app,dmg" }
           - { os: windows, arch: x64, runner: windows-latest, target: x86_64-pc-windows-msvc, bundles: "nsis,msi" }
           - { os: windows, arch: arm64, runner: windows-latest, target: aarch64-pc-windows-msvc, bundles: "nsis,msi" }
           # The oldest supported Ubuntu, so the packages also run on newer systems.
@@ -69,10 +78,17 @@ jobs:
           workspaces: src-tauri
           key: ${{ matrix.target }}
       - run: npm ci
-      - run: npm run tauri build -- --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
+      - name: Build the installers
+        shell: bash
+        # Without the key, as in a rehearsal from a fork, nothing for updates is made.
+        run: |
+          echo '{ "bundle": { "createUpdaterArtifacts": '"$([ -n "$TAURI_SIGNING_PRIVATE_KEY" ] && echo true || echo false)"' } }' > updater.json
+          npm run tauri build -- --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} --config updater.json
         env:
           # On CI the bundler skips the step that lays out the disk image window.
           TAURI_BUNDLER_DMG_IGNORE_CI: ${{ matrix.os == 'macos' }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
       - name: Check the disk image window
         if: matrix.os == 'macos'
         run: |
@@ -83,12 +99,31 @@ jobs:
       # Release assets cannot keep the accent in the app's name.
       - name: Name the installers
         shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           version=$(node -p "require('./package.json').version")
+          bundle=src-tauri/target/${{ matrix.target }}/release/bundle
           mkdir dist-release
           shopt -s nullglob
-          for file in src-tauri/target/${{ matrix.target }}/release/bundle/*/*.{dmg,exe,msi,deb,rpm,AppImage}; do
-            cp "$file" "dist-release/teiu-studio_${version}_${{ matrix.os }}_${{ matrix.arch }}.${file##*.}"
+          # The macOS app bundle's archive is what an update downloads there.
+          for file in "$bundle"/*/*.{dmg,exe,msi,deb,rpm,AppImage} "$bundle"/macos/*.app.tar.gz; do
+            case "$file" in
+              *.app.tar.gz) extension=app.tar.gz ;;
+              *) extension=${file##*.} ;;
+            esac
+            name="dist-release/teiu-studio_${version}_${{ matrix.os }}_${{ matrix.arch }}.$extension"
+            cp "$file" "$name"
+            if [ "$extension" = dmg ] || [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+              continue
+            fi
+            # The bundler signs what it knows to be an updater file; the rest is signed here.
+            if [ -f "$file.sig" ]; then
+              cp "$file.sig" "$name.sig"
+            else
+              npx tauri signer sign --app-version "$version" "$name"
+            fi
           done
           ls -l dist-release
       - uses: actions/upload-artifact@v4
@@ -118,5 +153,6 @@ jobs:
           version=${GITHUB_REF_NAME#v}
           awk -v title="## [$version]" 'index($0, title) == 1 { found = 1; next } /^## / { found = 0 } found' CHANGELOG.md > notes.md
           test -s notes.md
+          node scripts/latest-json.mjs assets "$version" "$GITHUB_REPOSITORY" notes.md
           (cd assets && sha256sum -- * > SHA256SUMS)
           gh release create "$GITHUB_REF_NAME" assets/* --draft --verify-tag --title "Teiú Studio $version" --notes-file notes.md

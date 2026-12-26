@@ -11,6 +11,7 @@ import { DownloadedTools } from "../backup/ToolDownload";
 import { choose, options } from "../integration/options";
 import { useIntegration } from "../integration/store";
 import { EditorFont, Switch } from "./EditorFont";
+import { UpdateCard } from "../update/UpdateCard";
 import { usePreferences, type Preferences } from "./preferences";
 import { Art } from "../../theme/Art";
 import { engines } from "../../app/engines";
@@ -21,6 +22,7 @@ export const sections = [
   { id: "editor", title: "Editor", hint: "How queries look and behave while you type", component: Editor },
   { id: "safety", title: "Connections and safety", hint: "Guard rails for your data", component: Safety },
   { id: "backups", title: "Backups", hint: "Defaults for new backups", component: Backups },
+  { id: "updates", title: "Updates", hint: "How Teiú Studio keeps itself up to date", component: Updates },
   { id: "shortcuts", title: "Shortcuts", hint: isMac ? "macOS keys" : "Windows and Linux keys", component: Shortcuts },
   { id: "about", title: "About", hint: "", component: About },
 ];
@@ -217,6 +219,23 @@ function Backups() {
         <button className="btn" disabled={!screens.backup} onClick={() => show({ name: "backup" })}>{t("Open")}</button>
       </Row>
       <DownloadedTools />
+    </>
+  );
+}
+
+function Updates() {
+  const t = useT();
+  return (
+    <>
+      <UpdateCard />
+      <Toggle ready id="autoUpdateCheck" name="Check for updates automatically" help="When the app opens and once a day" />
+      <Toggle ready id="autoUpdateDownload" name="Download in the background" help="Installing still waits for you" />
+      <div className="set">
+        <div style={{ flex: 1 }}>
+          <b>{t("Privacy")}</b>
+          <div className="mu">{t("The check reads one file from GitHub and sends nothing about your databases")}</div>
+        </div>
+      </div>
     </>
   );
 }

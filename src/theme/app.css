@@ -492,3 +492,10 @@ label.chip { gap: 6px; cursor: pointer; }
 .app .frow { flex-wrap: wrap; }
 .app .frow .seg button { white-space: nowrap; }
 @media (max-width: 1100px) { .app .fgrid { grid-template-columns: minmax(0, 1fr); } }
+
+/* Updates */
+/* The rows of Settings are inset by 12px; the card lines up with them. */
+.upcard { padding-inline: var(--space-12); }
+.upnotes { max-height: 220px; overflow: auto; user-select: text; -webkit-user-select: text; }
+.upnotes .cap { padding: 0; }
+.update-detail { overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }

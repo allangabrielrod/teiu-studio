@@ -102,3 +102,34 @@ describe("preferences", () => {
     expect(usePreferences.getState().values).toEqual(defaults);
   });
 });
+
+describe("update preferences", () => {
+  beforeEach(() => storage.clear());
+
+  it("checks for updates unless turned off", async () => {
+    // Act
+    const { usePreferences } = await start();
+
+    // Assert
+    expect(usePreferences.getState().values.autoUpdateCheck).toBe(true);
+  });
+
+  it("does not download in the background unless turned on", async () => {
+    // Act
+    const { usePreferences } = await start();
+
+    // Assert
+    expect(usePreferences.getState().values.autoUpdateDownload).toBe(false);
+  });
+
+  it("keeps the automatic check turned off", async () => {
+    // Arrange
+    (await start()).usePreferences.getState().set("autoUpdateCheck", false);
+
+    // Act
+    const { usePreferences } = await start();
+
+    // Assert
+    expect(usePreferences.getState().values.autoUpdateCheck).toBe(false);
+  });
+});

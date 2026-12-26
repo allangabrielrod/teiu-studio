@@ -302,3 +302,19 @@ a.item.on:hover{background:var(--selected)}
 .fprev .code{border:1px solid var(--border);border-radius:8px;padding:12px 14px;overflow:auto}
 .fprev .c,.fprev .ws{color:var(--muted)}
 .fprev .ws{opacity:.55}
+.upacts{display:flex;justify-content:flex-end;gap:8px;margin-top:4px;flex-wrap:wrap}
+.upacts .upleft{margin-right:auto}
+.upbar{height:8px;border-radius:99px;background:var(--bg);border:1px solid var(--border);overflow:hidden}
+.upbar i{display:block;height:100%;background:var(--accent);transition:width .2s}
+.upcard{display:flex;flex-direction:column;gap:10px;padding:16px;border-bottom:1px solid var(--border)}
+.upcard .upacts{justify-content:flex-start}
+.upcard .upacts .upleft{margin-right:0}
+.uphead{display:flex;align-items:center;gap:14px}
+.uphead>div{flex:1;min-width:0}
+.upmeta{display:flex;justify-content:space-between;color:var(--muted);font-size:12px}
+.upnotes{border:1px solid var(--border);border-radius:8px;padding:10px 12px;background:var(--bg)}
+.upnotes ul,.upwarn{margin:6px 0 0;padding-left:18px;line-height:22px}
+.upwarn{margin:0;border:1px solid var(--border);border-radius:8px;padding:10px 12px 10px 30px;background:var(--bg)}
+.uptop{height:30px;flex:none;display:inline-flex;align-items:center;gap:7px;padding:0 12px;border:1px solid var(--accent);border-radius:8px;background:var(--accent);color:var(--on-accent);font:inherit;font-weight:700;white-space:nowrap;cursor:pointer}
+.uptop.bad{background:transparent;border-color:var(--danger);color:var(--danger)}
+.upver{font-size:20px;font-weight:700}
