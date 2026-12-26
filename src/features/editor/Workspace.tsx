@@ -36,46 +36,49 @@ export function Workspace() {
   return (
     <main className="main" style={{ gap: 0 }}>
       <section className="panel" style={object || empty ? { flex: 1 } : { flex: mode === "max" ? "none" : mode === "hidden" ? 1 : `0 1 ${height}px`, height: mode === "max" ? 51 : undefined }}>
-        <div className="bar ebar">
-          {engineOf(active).keyValue && <KeyViews />}
-          <div className="etabs" role="tablist">
-            {tabs.map((tab) => (
-              <div key={tab.id} className={`etab ${!object && tab.id === tabId ? "on" : ""}`}>
-                <button className="nm" role="tab" aria-selected={!object && tab.id === tabId} onClick={() => pickTab(tab.id)}>
-                  <Icon name="file" size={13} />
-                  {tab.label}
+        {/* With no tab open the bar holds nothing but Redis's key views. */}
+        {(!empty || engineOf(active).keyValue) && (
+          <div className="bar ebar">
+            {engineOf(active).keyValue && <KeyViews />}
+            <div className="etabs" role="tablist">
+              {tabs.map((tab) => (
+                <div key={tab.id} className={`etab ${!object && tab.id === tabId ? "on" : ""}`}>
+                  <button className="nm" role="tab" aria-selected={!object && tab.id === tabId} onClick={() => pickTab(tab.id)}>
+                    <Icon name="file" size={13} />
+                    {tab.label}
+                  </button>
+                  <button className="x" aria-label={t("Close {0}", tab.label)} onClick={() => closeTab(tab.id)}>×</button>
+                </div>
+              ))}
+              {objects.tabs.map((o) => (
+                <div key={o.id} className={`etab ${o === object ? "on" : ""}`}>
+                  <button className="nm" role="tab" aria-selected={o === object} title={`${o.schema}.${o.name}`} onClick={() => void openObject(o)}>
+                    <Icon name="file" size={13} />
+                    {o.name}
+                  </button>
+                  <button className="x" aria-label={t("Close {0}", o.name)} onClick={() => objects.close(o.id)}>×</button>
+                </div>
+              ))}
+              {!empty && <button className="addtab" aria-label={t("New query tab")} title={`${t("New query")} (${modKey}T)`} onClick={newTab}>+</button>}
+            </div>
+            {!object && !empty && (
+              <>
+                <button className="btn sp" title={`${t("Save query")} (${modKey}S)`} aria-label={t("Save")} onClick={() => askSave(true)}><Icon name="bookmark" size={14} /></button>
+                {/* A console command has no plan and no layout. */}
+                {!engineOf(active).keyValue && (
+                  <>
+                    <button className="btn" disabled={!active || !worksWith(engineOf(active), "plan")} title={`${t("Explain query")} (${modKey}E)`} aria-label={t("Explain query")} onClick={() => show({ name: "plan" })}><Icon name="plan" size={14} /></button>
+                    <button className="btn" title={t("Format query")} disabled={!worksWith(engineOf(active), "format")} onClick={() => view.current && formatEditor(view.current, engineOf(active).id)}>{t("Format")}</button>
+                  </>
+                )}
+                <button className="btn pri" disabled={!connected} onClick={() => view.current && void run(textToRun(view.current))}>
+                  <Icon name="run" size={14} />
+                  {t("Run")}
                 </button>
-                <button className="x" aria-label={t("Close {0}", tab.label)} onClick={() => closeTab(tab.id)}>×</button>
-              </div>
-            ))}
-            {objects.tabs.map((o) => (
-              <div key={o.id} className={`etab ${o === object ? "on" : ""}`}>
-                <button className="nm" role="tab" aria-selected={o === object} title={`${o.schema}.${o.name}`} onClick={() => void openObject(o)}>
-                  <Icon name="file" size={13} />
-                  {o.name}
-                </button>
-                <button className="x" aria-label={t("Close {0}", o.name)} onClick={() => objects.close(o.id)}>×</button>
-              </div>
-            ))}
-            <button className="addtab" aria-label={t("New query tab")} title={`${t("New query")} (${modKey}T)`} onClick={newTab}>+</button>
+              </>
+            )}
           </div>
-          {!object && !empty && (
-            <>
-              <button className="btn sp" title={`${t("Save query")} (${modKey}S)`} aria-label={t("Save")} onClick={() => askSave(true)}><Icon name="bookmark" size={14} /></button>
-              {/* A console command has no plan and no layout. */}
-              {!engineOf(active).keyValue && (
-                <>
-                  <button className="btn" disabled={!active || !worksWith(engineOf(active), "plan")} title={`${t("Explain query")} (${modKey}E)`} aria-label={t("Explain query")} onClick={() => show({ name: "plan" })}><Icon name="plan" size={14} /></button>
-                  <button className="btn" title={t("Format query")} disabled={!worksWith(engineOf(active), "format")} onClick={() => view.current && formatEditor(view.current, engineOf(active).id)}>{t("Format")}</button>
-                </>
-              )}
-              <button className="btn pri" disabled={!connected} onClick={() => view.current && void run(textToRun(view.current))}>
-                <Icon name="run" size={14} />
-                {t("Run")}
-              </button>
-            </>
-          )}
-        </div>
+        )}
         {object ? <ObjectView key={object.id} object={object} /> : (
           <>
             {active?.environment === "production" && !active.readOnly && (

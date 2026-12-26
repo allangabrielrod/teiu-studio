@@ -58,6 +58,7 @@ All notable changes are listed here. The format follows
 
 ### Changed
 
+- The screen with no file open has no **+** button above it: **New query** does the same.
 - Queries and **View data** bring every row: there is no row limit, and the setting is gone.
 - The table editor shows every row of a table, not the first 1,000, and draws only those in
   view. Its columns keep their widths while scrolling, and a long value is cut with an
