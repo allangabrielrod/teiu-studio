@@ -8,6 +8,7 @@ import { missingFeature, serverWarning } from "./server";
 import { useActive, useApp, useT, type ToolName } from "./store";
 import { version } from "../../package.json";
 import { Art } from "../theme/Art";
+import { UpdateButton } from "../features/update/UpdateButton";
 
 const environments = { development: "Development", staging: "Staging", production: "Production" };
 
@@ -44,6 +45,7 @@ export function TopBar() {
         <Icon name="search" size={14} />
         {t("Search tables, queries, commands")}
       </button>
+      <UpdateButton />
     </div>
   );
 }

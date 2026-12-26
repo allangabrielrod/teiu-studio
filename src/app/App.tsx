@@ -22,6 +22,8 @@ import { opensNewTab, opensSearch, opensSettings, savesQuery } from "./shortcuts
 import { useActive, useApp, useT } from "./store";
 import { showThemeIcon } from "../theme/appIcon";
 import { TitleBar } from "./TitleBar";
+import { UpdateDialog } from "../features/update/UpdateDialog";
+import { useUpdateSchedule } from "../features/update/schedule";
 
 export function App() {
   const t = useT();
@@ -35,6 +37,7 @@ export function App() {
   useEffect(() => void useIntegration.getState().load(), []);
   useIdleDisconnect();
   useScheduledBackups(loaded);
+  useUpdateSchedule(loaded);
   useEffect(() => void (document.documentElement.lang = language), [language]);
   useEffect(() => void showThemeIcon(theme), [theme]);
   useEffect(() => {
@@ -157,6 +160,7 @@ export function App() {
       <DropDialog />
       <SaveDialog />
       <CommandSearch />
+      <UpdateDialog />
       <ApprovalDialog />
       <FileOpening />
       {toast && <div className="toast" role="status">{toast}</div>}

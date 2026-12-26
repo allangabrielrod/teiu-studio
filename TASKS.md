@@ -21,6 +21,9 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 
 ## To verify
 
+- [ ] In-app update from a real release on macOS, Windows (both scopes, `.exe` and `.msi`)
+  and Linux (AppImage, `.deb`, `.rpm`)
+- [x] The signing key, its two secrets and `plugins.updater.pubkey`
 - [ ] `⌘K` / `Ctrl K` and focus in the native window
 - [ ] The home screen in the native window
 - [ ] The export save dialog, and exporting and cancelling from the native window

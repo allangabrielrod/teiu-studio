@@ -64,6 +64,9 @@ tar = { version = "0.4", default-features = false }
 zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
 lzma-rust2 = { version = "0.27", default-features = false, features = ["std", "xz"] }
 fontdb = "0.24.0"
+# Without `rustls-tls`, which adds a second crypto provider that makes every TLS connection
+# panic. Its `reqwest` gets TLS from the features asked for below.
+tauri-plugin-updater = { version = "2", default-features = false, features = ["system-proxy", "zip"] }
 
 
 # macOS keeps a single instance itself.
