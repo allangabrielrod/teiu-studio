@@ -748,10 +748,10 @@ export const api = {
   /** `null` when the script names no table, or the engine has no such keys. */
   tableKeys: (id: string, sql: string) => invoke<TableKeys | null>("table_keys", { id, sql }),
   /** `timeout` is in seconds; `null` leaves the server's own. */
-  runQuery(id: string, sql: string, limit: number, confirmed: boolean, timeout: number | null, onEvent: (e: QueryEvent) => void) {
+  runQuery(id: string, sql: string, confirmed: boolean, timeout: number | null, onEvent: (e: QueryEvent) => void) {
     const events = new Channel<QueryEvent>();
     events.onmessage = onEvent;
-    return invoke<RunOutcome>("run_query", { id, sql, limit, confirmed, timeout, events });
+    return invoke<RunOutcome>("run_query", { id, sql, confirmed, timeout, events });
   },
   /** Runs `EXPLAIN ANALYZE`, which executes the statement. */
   explainQuery: (id: string, sql: string, confirmed: boolean, timeout: number | null) =>
@@ -846,7 +846,7 @@ export const api = {
   /** Its queries are kept, in no folder. */
   deleteFolder: (name: string) => invoke<void>("delete_folder", { name }),
   markSavedRun: (id: string) => invoke<void>("mark_saved_run", { id }),
-  tableRows: (id: string, table: TableRef, filter: string, limit: number) =>
+  tableRows: (id: string, table: TableRef, filter: string, limit: number | null) =>
     invoke<TableData>("table_rows", { id, table, filter, limit }),
   previewChanges: (id: string, table: TableRef, changes: Change[]) =>
     invoke<string[]>("preview_changes", { id, table, changes }),

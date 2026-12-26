@@ -1,6 +1,8 @@
 //! Connection profiles in a JSON file; passwords only in the system's password store.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
 use crate::drivers::{DbError, Profile, Result};
 use crate::json_file;
@@ -83,26 +85,62 @@ pub fn set_ssh_password(id: &str, password: &str) -> Result<()> {
     set_password(&ssh_password_account(id), password)
 }
 
+/// The secrets already read, so that the system asks for the password store's password
+/// once, not at each operation. Only in memory, and gone when the app closes.
+#[derive(Default)]
+struct Secrets(Mutex<HashMap<String, String>>);
+
+static SECRETS: LazyLock<Secrets> = LazyLock::new(Secrets::default);
+
+impl Secrets {
+    fn known(&self) -> MutexGuard<'_, HashMap<String, String>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The lock is held while reading, so that two operations at once ask only once.
+    /// A failed or refused read is asked for again.
+    fn get(&self, id: &str, read: impl FnOnce() -> Result<String>) -> Result<String> {
+        let mut known = self.known();
+        if let Some(secret) = known.get(id) {
+            return Ok(secret.clone());
+        }
+        let secret = read()?;
+        known.insert(id.to_owned(), secret.clone());
+        Ok(secret)
+    }
+
+    /// Forgets the value first, so that a failed write is not hidden by the old one.
+    fn set(&self, id: &str, secret: &str, write: impl FnOnce() -> Result<()>) -> Result<()> {
+        let mut known = self.known();
+        known.remove(id);
+        write()?;
+        known.insert(id.to_owned(), secret.to_owned());
+        Ok(())
+    }
+}
+
 pub fn password(id: &str) -> Result<String> {
-    match entry(id)?.get_password() {
+    SECRETS.get(id, || match entry(id)?.get_password() {
         Ok(password) => Ok(password),
         Err(keyring::Error::NoEntry) => Ok(String::new()),
         Err(e) => Err(DbError::other(e)),
-    }
+    })
 }
 
 /// An empty password removes the stored one.
 pub fn set_password(id: &str, password: &str) -> Result<()> {
-    let entry = entry(id)?;
-    let result = if password.is_empty() {
-        match entry.delete_credential() {
-            Err(keyring::Error::NoEntry) => Ok(()),
-            other => other,
-        }
-    } else {
-        entry.set_password(password)
-    };
-    result.map_err(DbError::other)
+    SECRETS.set(id, password, || {
+        let entry = entry(id)?;
+        let result = if password.is_empty() {
+            match entry.delete_credential() {
+                Err(keyring::Error::NoEntry) => Ok(()),
+                other => other,
+            }
+        } else {
+            entry.set_password(password)
+        };
+        result.map_err(DbError::other)
+    })
 }
 
 /// Removes every password kept for a connection.
@@ -145,6 +183,60 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.dir);
         }
+    }
+
+    #[test]
+    fn reads_a_secret_from_the_password_store_once() {
+        // Arrange
+        let secrets = Secrets::default();
+        secrets.get("c", || Ok("first".into())).unwrap();
+
+        // Act
+        let again = secrets.get("c", || panic!("read twice"));
+
+        // Assert
+        assert_eq!(again.unwrap(), "first");
+    }
+
+    #[test]
+    fn asks_again_after_a_refused_read() {
+        // Arrange
+        let secrets = Secrets::default();
+        let _ = secrets.get("c", || Err(DbError::other("denied")));
+
+        // Act
+        let again = secrets.get("c", || Ok("allowed".into()));
+
+        // Assert
+        assert_eq!(again.unwrap(), "allowed");
+    }
+
+    #[test]
+    fn gives_the_new_secret_after_it_changes() {
+        // Arrange
+        let secrets = Secrets::default();
+        secrets.get("c", || Ok("old".into())).unwrap();
+        secrets.set("c", "new", || Ok(())).unwrap();
+
+        // Act
+        let found = secrets.get("c", || panic!("read twice"));
+
+        // Assert
+        assert_eq!(found.unwrap(), "new");
+    }
+
+    #[test]
+    fn reads_again_after_a_failed_write() {
+        // Arrange
+        let secrets = Secrets::default();
+        secrets.get("c", || Ok("old".into())).unwrap();
+        let _ = secrets.set("c", "new", || Err(DbError::other("denied")));
+
+        // Act
+        let found = secrets.get("c", || Ok("stored".into()));
+
+        // Assert
+        assert_eq!(found.unwrap(), "stored");
     }
 
     fn unsaved() -> Profile {

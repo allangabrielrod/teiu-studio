@@ -655,12 +655,15 @@ async fn explain_recorded(
     result
 }
 
+/// The interface asks for every row. This is past what any result holds, and still a
+/// number each engine accepts in a `LIMIT`, `TOP` or page size.
+const ALL_ROWS: usize = i32::MAX as usize - 1;
+
 #[tauri::command]
 pub async fn run_query(
     state: State<'_, AppState>,
     id: String,
     sql: String,
-    limit: usize,
     confirmed: bool,
     timeout: Option<u32>,
     events: Channel<QueryEvent>,
@@ -679,9 +682,7 @@ pub async fn run_query(
     };
     let name = state.store.get(&id)?.name;
     let sent = Sent::now(&sql);
-    let result = session
-        .execute(&sql, limit.clamp(1, 100_000), &mut sink)
-        .await;
+    let result = session.execute(&sql, ALL_ROWS, &mut sink).await;
     state.remember(&id, name, Some(sent), &result);
     result?;
     Ok(RunOutcome::Done)
@@ -1192,11 +1193,15 @@ pub async fn table_rows(
     id: String,
     table: TableRef,
     filter: String,
-    limit: usize,
+    limit: Option<usize>,
 ) -> Result<TableData> {
     let session = state.session(&id).await?;
     session
-        .table_rows(&table, &filter, limit.clamp(1, 100_000))
+        .table_rows(
+            &table,
+            &filter,
+            limit.map_or(ALL_ROWS, |l| l.clamp(1, ALL_ROWS)),
+        )
         .await
 }
 

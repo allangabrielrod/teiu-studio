@@ -1,15 +1,15 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useActive, useApp, useDatabaseName, useT } from "../../app/store";
 import { engineOf } from "../../app/engines";
-import { api, type BackupContents, type DbError, type ScheduleSettings } from "../../ipc";
+import { api, type BackupContents, type ScheduleSettings } from "../../ipc";
 import { usePreferences } from "../settings/preferences";
 import { Waiting } from "../transfer/Waiting";
 import { contentsNames, fileSize, useBackup, when } from "./backup";
 import { DumpPanel } from "./DumpPanel";
 import { RestorePanel } from "./RestorePanel";
+import { Problem } from "./Problem";
 import { DownloadedToolsPanel, DownloadOffer } from "./ToolDownload";
 import { nextRun } from "./schedule";
-import { errorDetail, errorMessage } from "../../app/errors";
 
 const checks = { verified: "verified", notVerified: "not verified", failed: "failed" };
 
@@ -42,15 +42,13 @@ export function BackupScreen() {
 
   return (
     <main className="main" style={{ overflow: "auto" }}>
-      {connected && problem && <Problem error={problem} />}
-      {connected && id && <DownloadOffer connectionId={id} missing={!!problem} />}
       {dumps && (
         <nav className="dump-tabs" aria-label={t("Backup type")}>
-          <button className={`tab ${dump ? "" : "on"}`} aria-current={dump ? undefined : "page"} onClick={() => useBackup.getState().showTab("full")}>
-            {t("Full backups")}
-          </button>
           <button className={`tab ${dump ? "on" : ""}`} aria-current={dump ? "page" : undefined} onClick={() => useBackup.getState().showTab("dump")}>
             {t("SQL dump")}
+          </button>
+          <button className={`tab ${dump ? "" : "on"}`} aria-current={dump ? undefined : "page"} onClick={() => useBackup.getState().showTab("full")}>
+            {t("Full backups")}
           </button>
         </nav>
       )}
@@ -58,12 +56,14 @@ export function BackupScreen() {
         <DumpPanel key={`${id} ${current}`} database={current} />
       ) : (
         <>
+          {connected && id && <DownloadOffer connectionId={id} problem={problem} />}
           <div className="panels" style={{ flex: "none" }}>
             <BackUpPanel key={`backup-${id}`} databases={databases} />
             <SchedulePanel key={`schedule-${id}`} databases={databases} />
           </div>
           <BackupList />
           {picked && picked.connectionId === id && <RestorePanel key={JSON.stringify(picked.source)} picked={picked} databases={databases} />}
+          <DownloadedToolsPanel />
         </>
       )}
       {failure && failure.connectionId === id && <Problem error={failure.error} />}
@@ -72,22 +72,10 @@ export function BackupScreen() {
           {t("Restore finished.")}
         </div>
       )}
-      <DownloadedToolsPanel />
       {running && (
         <Waiting title={t(running === "backup" ? "Backing up…" : running === "dump" ? "Exporting SQL dump…" : "Restoring the backup…")} startedAt={startedAt} onCancel={() => void useBackup.getState().cancel()} />
       )}
     </main>
-  );
-}
-
-function Problem({ error }: { error: DbError }) {
-  const t = useT();
-  return (
-    <div className="err" role="alert" style={{ flex: "none" }}>
-      <b>{errorMessage(t, error)}</b>
-      {error.detail && <div className="mono" style={{ whiteSpace: "pre-wrap" }}>{errorDetail(t, error)}</div>}
-      {error.hint && <div>{t(error.hint)}</div>}
-    </div>
   );
 }
 

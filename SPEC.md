@@ -309,7 +309,7 @@ column of a table opens it on **Columns**. The tab shows the name and kind, **Ne
 | View, materialized view | Data, Definition |
 | Function, sequence, type | Definition |
 
-- **Data** is read in a read-only transaction, up to the row limit of the settings.
+- **Data** is read in a read-only transaction, every row of it.
 - **Columns** and **Indexes** read what the table structure view reads.
 - **Definition** is written from the catalog. A table's has its columns, constraints and
   indexes; triggers, grants, comments and ownership are left out.
@@ -464,8 +464,9 @@ The History tab lists what was run on the current connection, as in [History](#h
 
 - View tabs: Results, History, Profile. A summary shows rows and time, then **Export**.
 - A virtualized grid; `NULL` is distinct from empty text.
-- Each result keeps as many rows as the row limit in Settings says, at most 1,000; the rest is
-  read and discarded, and the cut is announced. The SQL is never changed.
+- Every row of a result is brought and shown; there is no row limit. The design has a **Row
+  limit** setting, left out for that reason. A very large result takes as much memory as it
+  needs; **Cancel** stops it. Values longer than 10,000 characters are still cut.
 - Cells are selected and copied as in [Select and copy](#select-and-copy), and columns are
   resized as in [Column widths](#column-widths).
 
@@ -589,7 +590,7 @@ Backups use client tools of the server's major version or newer
 **Partial**, not yet tried in the native window.
 
 Works: connecting (SSL modes and SSH tunnel), the object browser, the editor with highlighting
-and completion (names quoted with backquotes), Run with the row limit, cancel, query timeout
+and completion (names quoted with backquotes), Run, cancel, query timeout
 and errors with a line, history, saved queries, command search, **Format**, the query planner, the profiler, backup and restore, the
 [table editor and structure](#table-editor-and-structure-table-structure), the
 [ER diagram](#er-diagram-diagram), [import](#import-and-export-transfer), export of results and tables as CSV, JSON or
@@ -1377,8 +1378,9 @@ File drop uses Tauri's drag-and-drop event, not HTML5 drop.
 
 #### SQL dump (`DumpSql`)
 
-**Partial**: PostgreSQL only; not tried in the native window. The **Full backups** and **SQL
-dump** tabs are shown for PostgreSQL connections only: MySQL's full backups are SQL already.
+**Partial**: PostgreSQL only; not tried in the native window. The **SQL dump** and **Full
+backups** tabs are shown for PostgreSQL connections only, and the screen opens on the SQL dump:
+MySQL's full backups are SQL already.
 
 - **Tables** of the database in use, of every schema but PostgreSQL's own, each with
   **Structure** and **Data** boxes and the planner's row estimate (— when never analyzed).
@@ -1408,8 +1410,9 @@ real; the screen says that the file is not encrypted and what a partial dump lea
 #### Downloading the tools
 
 When the computer has no `pg_dump` and `pg_restore`, or `mysqldump` and `mysql`, that work
-with the server, the screen offers to download them, showing version, size and origin, with
-progress and **Cancel**. The design has no screen for this.
+with the server, one notice on **Full backups** says so and offers to download them, showing
+version, size and origin, with progress and **Cancel**. The SQL dump tab has no such notice:
+its preview says what is missing. The design has no screen for this.
 
 - An installed tool that works is always used before a downloaded one.
 - Nothing is downloaded until **Download** is pressed.
@@ -1417,8 +1420,8 @@ progress and **Cancel**. The design has no screen for this.
   built into the app before anything is unpacked: PostgreSQL 14 to 19 from
   [theseus-rs/postgresql-binaries](https://github.com/theseus-rs/postgresql-binaries), a third
   party; MySQL 8.4 and 9.7 from Oracle's `cdn.mysql.com` (GPL, so never part of the installers).
-- They are kept in the app's local data folder, listed under **Downloaded tools** with their
-  size, and removed with **Remove**.
+- They are kept in the app's local data folder, listed under **Downloaded tools** on **Full
+  backups** with their size, and removed with **Remove**.
 - Not offered: MySQL 8.4 for Intel Macs (Oracle publishes 9.7 only), MySQL on Windows ARM64,
   PostgreSQL 14 and 15 on Windows ARM64, MongoDB's tools, and MySQL newer than 9.
 - The macOS builds need macOS 14 (MySQL) or 15 (PostgreSQL); the Linux ones need system
@@ -1691,7 +1694,6 @@ Shortcuts, Editor, Connections and safety, and About are done. Backups has the d
 | | autocomplete | **on** |
 | | uppercase keywords when formatting | **on** |
 | | wrap long lines | **off** |
-| | row limit: rows kept from each query result | 100, 500, **1000** |
 | Connections and safety | confirm risky statements | **on**, locked |
 | | production opens read-only | **on**, locked |
 | | review table edits before saving | **on**, locked |
@@ -1938,9 +1940,8 @@ Controls for later phases stay disabled until they work. Progress is in [TASKS.m
 
 To decide before building the screen concerned:
 
-1. **Row limit:** decided. The design adds `LIMIT 100` to queries without one; the app does not
-   change the SQL, and the setting only says how many rows of a result are kept. There is no
-   "none".
+1. **Row limit:** decided. The design adds `LIMIT 100` to queries without one and offers a row
+   limit; the app does neither. Queries run as written and every row is brought.
 2. **Backup engine:** decided: the `pg_dump` and `pg_restore` installed by the user.
 3. **Schedule:** decided: a fixed 02:00 while Teiú Studio is open, a missed backup runs when
    it is next open, and it is off until turned on (the design shows daily).

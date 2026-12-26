@@ -164,7 +164,6 @@ function Editor() {
       <Toggle ready id="autocomplete" name="Autocomplete" help="Suggest tables, columns and keywords" />
       <Toggle ready id="uppercaseKeywords" name="Uppercase keywords" help="Applied when you press Format" />
       <Toggle ready id="wrapLines" name="Wrap long lines" help="Instead of scrolling sideways" />
-      <Choice ready id="rowLimit" name="Row limit" help="Rows kept from each query result. The SQL is not changed." options={[[100, "100"], [500, "500"], [1000, "1000"]]} />
     </>
   );
 }

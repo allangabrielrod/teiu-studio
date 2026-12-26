@@ -47,13 +47,12 @@ describe("Editor section", () => {
     expect(usePreferences.getState().values.tabWidth).toBe(4);
   });
 
-  it("offers no way to lift the row limit", async () => {
+  it("offers no row limit, as results come whole", async () => {
     // Act
     await show();
 
     // Assert
-    const offered = [...host.querySelectorAll('[aria-label="Row limit"] button')].map((b) => b.textContent);
-    expect(offered).toEqual(["100", "500", "1000"]);
+    expect(host.querySelector('[aria-label="Row limit"]')).toBeNull();
   });
 
   it("shows the preview with the keyword case that Format would use", async () => {

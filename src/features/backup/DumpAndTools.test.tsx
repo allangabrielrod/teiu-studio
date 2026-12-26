@@ -69,6 +69,20 @@ afterEach(() => {
 });
 
 describe("SQL dump tab", () => {
+  it("highlights the preview as SQL", async () => {
+    // Arrange
+    api.previewSqlDump.mockResolvedValue("CREATE TABLE t ();");
+    vi.useFakeTimers();
+    await render();
+
+    // Act
+    await act(() => vi.runAllTimersAsync());
+    vi.useRealTimers();
+
+    // Assert
+    expect(host.querySelector(".dump-preview .k")?.textContent).toBe("CREATE");
+  });
+
   it("exports every table with its structure and data", async () => {
     // Arrange
     await render();
@@ -135,10 +149,50 @@ describe("SQL dump tab", () => {
   });
 });
 
+describe("the tabs", () => {
+  it("lists the SQL dump first", async () => {
+    // Act
+    await render();
+
+    // Assert
+    expect([...host.querySelectorAll(".dump-tabs button")].map((b) => b.textContent)).toEqual(["SQL dump", "Full backups"]);
+  });
+
+  it("keeps the downloaded tools off the SQL dump", async () => {
+    // Arrange
+    api.listDownloadedTools.mockResolvedValue([{ id: "postgres-17.12.0", size: 10 }]);
+
+    // Act
+    await render();
+
+    // Assert
+    expect(host.querySelector('[aria-label="Downloaded tools"]')).toBeNull();
+  });
+
+  it("shows no notice about missing tools on the SQL dump", async () => {
+    // Arrange
+    api.checkBackupTools.mockRejectedValue({ kind: "other", message: "{0} was not found on this computer" });
+
+    // Act
+    await render();
+
+    // Assert
+    expect(host.querySelector(".tool-download, .main > .err")).toBeNull();
+  });
+});
+
 describe("downloading the tools", () => {
   beforeEach(() => {
     useBackup.setState({ tab: "full" });
     api.checkBackupTools.mockRejectedValue({ kind: "other", message: "{0} was not found on this computer" });
+  });
+
+  it("puts the problem and the offer in one notice", async () => {
+    // Act
+    await render();
+
+    // Assert
+    expect([host.querySelectorAll('[role="alert"]').length, !!host.querySelector('.tool-download [role="alert"]')]).toEqual([1, true]);
   });
 
   it("downloads nothing until asked", async () => {
