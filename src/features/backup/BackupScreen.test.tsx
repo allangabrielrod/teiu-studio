@@ -281,6 +281,18 @@ describe("BackupScreen", () => {
     expect(button("Enable writing")).toBeUndefined();
   });
 
+  it("says beside the button that a read-only connection cannot restore", async () => {
+    // Arrange
+    connectTo({ ...production, readOnly: true });
+    await render();
+
+    // Act
+    await click("Restore…");
+
+    // Assert
+    expect(host.querySelector(".restore-blocked")?.textContent).toBe("This connection is read-only. Edit the connection to restore.");
+  });
+
   it("does not offer a new database for a backup with data only", async () => {
     // Arrange
     listBackups.mockResolvedValue({ ...listing, backups: [{ ...backup, contents: "data" }] });
