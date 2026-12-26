@@ -1740,8 +1740,8 @@ Shortcuts, Editor, Connections and safety, Updates and About are done. Backups h
 
 ### Updates
 
-**Done**, tried only with a simulated backend. The first version that has it must be installed
-by hand.
+**Done**, tried on macOS with a local server (`dev/try-update.sh`), not yet from a published
+release. The first version that has it, 0.6.0, must be installed by hand.
 
 - The app reads `latest.json` from the newest full release on GitHub: at launch and once a
   day while **Check for updates automatically** is on, and when **Check now** is pressed. It
