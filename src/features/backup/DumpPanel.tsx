@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useActive, useApp, useT } from "../../app/store";
 import { errorMessage } from "../../app/errors";
 import { api, toDbError, type DbError, type DumpOptions, type DumpTable } from "../../ipc";
+import { Code } from "../code/Code";
 import { useBackup } from "./backup";
 import { dumpFileName, initialOptions, quickOptions, selection, tableKey, type Choices } from "./dump";
 
@@ -128,7 +129,7 @@ export function DumpPanel({ database }: { database: string }) {
         </section>
         <section className="panel dump-preview" aria-label={t("Preview")}>
           <div className="bar"><b>{t("Preview")}</b></div>
-          <div className="code"><pre>{preview}</pre></div>
+          <div className="code"><pre><Code code={preview} engine="postgres" /></pre></div>
         </section>
       </div>
       <section className="panel dump-options" aria-label={t("Options")}>

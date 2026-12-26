@@ -69,6 +69,20 @@ afterEach(() => {
 });
 
 describe("SQL dump tab", () => {
+  it("highlights the preview as SQL", async () => {
+    // Arrange
+    api.previewSqlDump.mockResolvedValue("CREATE TABLE t ();");
+    vi.useFakeTimers();
+    await render();
+
+    // Act
+    await act(() => vi.runAllTimersAsync());
+    vi.useRealTimers();
+
+    // Assert
+    expect(host.querySelector(".dump-preview .k")?.textContent).toBe("CREATE");
+  });
+
   it("exports every table with its structure and data", async () => {
     // Arrange
     await render();

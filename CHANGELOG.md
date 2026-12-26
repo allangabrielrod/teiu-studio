@@ -65,6 +65,7 @@ All notable changes are listed here. The format follows
 
 ### Fixed
 
+- The preview on the SQL dump tab is highlighted as SQL.
 - The query planner works with MySQL 9, whose plans it could not read (#194).
 - The object tree opens on MariaDB and MySQL 5.7, which refused one of its settings (#194).
 - Code is highlighted wherever it is read: object definitions, query plans, confirmations, AI
