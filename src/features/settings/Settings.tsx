@@ -11,9 +11,7 @@ import { DownloadedTools } from "../backup/ToolDownload";
 import { choose, options } from "../integration/options";
 import { useIntegration } from "../integration/store";
 import { EditorFont, Switch } from "./EditorFont";
-import { UpdatePanel } from "../update/UpdatePanel";
-import { useUpdate } from "../update/store";
-import { when } from "../backup/backup";
+import { UpdateCard } from "../update/UpdateCard";
 import { usePreferences, type Preferences } from "./preferences";
 import { Art } from "../../theme/Art";
 import { engines } from "../../app/engines";
@@ -24,7 +22,7 @@ export const sections = [
   { id: "editor", title: "Editor", hint: "How queries look and behave while you type", component: Editor },
   { id: "safety", title: "Connections and safety", hint: "Guard rails for your data", component: Safety },
   { id: "backups", title: "Backups", hint: "Defaults for new backups", component: Backups },
-  { id: "updates", title: "Updates", hint: "Nothing installs without asking you", component: Updates },
+  { id: "updates", title: "Updates", hint: "How Teiú Studio keeps itself up to date", component: Updates },
   { id: "shortcuts", title: "Shortcuts", hint: isMac ? "macOS keys" : "Windows and Linux keys", component: Shortcuts },
   { id: "about", title: "About", hint: "", component: About },
 ];
@@ -227,29 +225,17 @@ function Backups() {
 
 function Updates() {
   const t = useT();
-  const language = useApp((s) => s.language);
-  const { status, lastCheck, check } = useUpdate();
-  const busy = ["checking", "downloading", "ready", "onQuit", "installing"].includes(status);
   return (
     <>
-      <div className="set">
-        <b style={{ flex: 1 }}>{t("Installed version")}</b>
-        <span className="mono">{version}</span>
-      </div>
+      <UpdateCard />
+      <Toggle ready id="autoUpdateCheck" name="Check for updates automatically" help="When the app opens and once a day" />
+      <Toggle ready id="autoUpdateDownload" name="Download in the background" help="Installing still waits for you" />
       <div className="set">
         <div style={{ flex: 1 }}>
-          <b>{t("Last check")}</b>
-          <div className="mu">{lastCheck ? when(language, lastCheck) : t("Never")}</div>
+          <b>{t("Privacy")}</b>
+          <div className="mu">{t("The check reads one file from GitHub and sends nothing about your databases")}</div>
         </div>
-        {status === "current" && <span role="status">{t("You have the newest version.")}</span>}
-        <button className="btn" disabled={busy} onClick={() => void check(true)}>{t(status === "checking" ? "Checking…" : "Check now")}</button>
       </div>
-      <div className="settings-update">
-        <UpdatePanel />
-      </div>
-      <Toggle ready id="autoUpdateCheck" name="Check for updates automatically" help="At launch and once a day" />
-      <Toggle ready id="autoUpdateDownload" name="Download in the background" help="Never installs by itself" />
-      <div className="set mu">{t("Checking only reads one file from GitHub.")}</div>
     </>
   );
 }

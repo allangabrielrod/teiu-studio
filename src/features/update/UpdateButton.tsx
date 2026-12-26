@@ -6,7 +6,6 @@ const labels: Partial<Record<Status, string>> = {
   downloading: "Downloading update",
   ready: "Restart to update",
   onQuit: "Installs on quit",
-  installing: "Installing update",
   error: "Update failed",
 };
 
@@ -21,8 +20,11 @@ export function UpdateButton({ className = "" }: { className?: string }) {
   const label = labels[shown];
   if (!label) return null;
   return (
-    <button className={`btn update-button ${shown === "error" ? "bad" : ""} ${className}`} onClick={() => show(true)}>
-      {t(label)}
+    <button type="button" className={`uptop ${shown === "error" ? "bad" : ""} ${className}`} onClick={() => show(true)}>
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M12 3v12M7 10l5 5 5-5M5 21h14" />
+      </svg>
+      <span>{t(label)}</span>
     </button>
   );
 }

@@ -11,6 +11,17 @@ export interface Failure {
   error: DbError;
 }
 
+const BAD_SIGNATURE = "The signature does not match, so nothing was installed.";
+/** Its message already says that nothing was installed. */
+export const badSignature = ({ error }: Failure) => error.message === BAD_SIGNATURE;
+
+export function failureTitle(failure: Failure) {
+  const { during } = failure;
+  if (badSignature(failure)) return "The update could not be verified";
+  if (during === "check") return "Could not check for updates";
+  return during === "download" ? "The download failed" : "The update could not be installed";
+}
+
 const LAST_CHECK = "teiu-update-checked";
 const SKIPPED = "teiu-update-skipped";
 export const DAY = 24 * 60 * 60 * 1000;
@@ -35,6 +46,8 @@ interface State {
   installOnQuit(): Promise<void>;
   restart(): Promise<void>;
   retry(): Promise<void>;
+  /** Puts a failure away, back to the update if one is known. */
+  dismiss(): void;
 }
 
 /** Stops saving the tabs as they change. */
@@ -95,6 +108,7 @@ export const useUpdate = create<State>()((set, get) => ({
   },
 
   async cancel() {
+    set({ dialog: false });
     try {
       await api.cancelUpdateDownload();
     } catch (error) {
@@ -142,6 +156,8 @@ export const useUpdate = create<State>()((set, get) => ({
       set({ status: "error", failure: { during: "install", error } });
     }
   },
+
+  dismiss: () => set((s) => ({ status: s.info ? "available" : "idle", failure: null, dialog: false })),
 
   async retry() {
     const during = get().failure?.during;

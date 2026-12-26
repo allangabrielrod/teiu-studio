@@ -119,7 +119,7 @@ fn failure(error: Error) -> DbError {
             "This version has no update for your system."
         }
         Error::Minisign(_) | Error::Base64(_) | Error::SignatureUtf8(_) => {
-            "The signature of the download could not be verified, so nothing was installed."
+            "The signature does not match, so nothing was installed."
         }
         Error::PreviousAppNotRestored(_) => {
             "The update failed and the previous app was not put back. The details say where it is."
