@@ -78,7 +78,11 @@ export function Rail() {
           title={unavailable(name) ? `${t(label)} — ${unavailable(name)}` : t(label)}
           aria-current={current === name ? "page" : undefined}
           disabled={!!unavailable(name)}
-          onClick={() => show({ name })}
+          onClick={() => {
+            // Redis's console is left for its keys by the workspace's own button.
+            if (name === "workspace") useApp.getState().showKeyConsole(false);
+            show({ name });
+          }}
           style={name === "settings" ? { marginTop: "auto" } : undefined}
         >
           <Icon name={icon} />

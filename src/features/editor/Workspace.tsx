@@ -6,7 +6,6 @@ import { engineOf, worksWith } from "../../app/engines";
 import { useActive, useApp, useT } from "../../app/store";
 import { ResultsPanel } from "../results/ResultsPanel";
 import { CqlKeys } from "./CqlKeys";
-import { KeyViews } from "../keys/KeyViews";
 import { ObjectView } from "../objects/ObjectView";
 import { useObjects } from "../objects/store";
 import { openObject } from "../objects/actions";
@@ -36,10 +35,8 @@ export function Workspace() {
   return (
     <main className="main" style={{ gap: 0 }}>
       <section className="panel" style={object || empty ? { flex: 1 } : { flex: mode === "max" ? "none" : mode === "hidden" ? 1 : `0 1 ${height}px`, height: mode === "max" ? 51 : undefined }}>
-        {/* With no tab open the bar holds nothing but Redis's key views. */}
-        {(!empty || engineOf(active).keyValue) && (
+        {!empty && (
           <div className="bar ebar">
-            {engineOf(active).keyValue && <KeyViews />}
             <div className="etabs" role="tablist">
               {tabs.map((tab) => (
                 <div key={tab.id} className={`etab ${!object && tab.id === tabId ? "on" : ""}`}>
@@ -59,7 +56,7 @@ export function Workspace() {
                   <button className="x" aria-label={t("Close {0}", o.name)} onClick={() => objects.close(o.id)}>×</button>
                 </div>
               ))}
-              {!empty && <button className="addtab" aria-label={t("New query tab")} title={`${t("New query")} (${modKey}T)`} onClick={newTab}>+</button>}
+              <button className="addtab" aria-label={t("New query tab")} title={`${t("New query")} (${modKey}T)`} onClick={newTab}>+</button>
             </div>
             {!object && !empty && (
               <>

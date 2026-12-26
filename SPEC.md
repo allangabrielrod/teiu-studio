@@ -1596,8 +1596,8 @@ only; the other screens are the ones designed for PostgreSQL, adapted as below.
 ### Keys (Redis)
 
 **Done**, with the limits below. It takes the place of the SQL workspace for a Redis
-connection, with a [console](#redis-console) beside it (**Keys** and **Console** switch
-between them). Saved queries, History, Profiler and Import and export work; the other tools of
+connection. Its [console](#redis-console) is opened by **New query** (Cmd/Ctrl+T, or the
+command search), and the **SQL workspace** button of the rail goes back to the keys. Saved queries, History, Profiler and Import and export work; the other tools of
 the rail need SQL or tables and are disabled. What the keys screen does is not recorded in the
 history.
 
