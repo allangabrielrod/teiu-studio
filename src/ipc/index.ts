@@ -122,6 +122,26 @@ export interface OracleOptions {
   wallet: string;
 }
 
+/** A newer version than the one running. */
+export interface UpdateInfo {
+  version: string;
+  currentVersion: string;
+  notes: string | null;
+  /** In bytes, when the release says it. */
+  size: number | null;
+}
+
+export interface UpdateProgress {
+  received: number;
+  total: number | null;
+}
+
+/** The editor's tabs, kept across the restart of an update. */
+export interface Session {
+  tabs: { id: number; label: string; sql: string; savedId?: string; file?: string }[];
+  tabId: number;
+}
+
 export type ErrorKind = "sql" | "cancelled" | "readOnly" | "connection" | "ssh" | "busy" | "other";
 
 /** An SSH server key the user has not trusted yet. */
@@ -688,6 +708,22 @@ export interface Review {
 export const api = {
   /** Families of the monospaced fonts installed on this computer. */
   installedFonts: () => invoke<string[]>("installed_fonts"),
+  /** `null` when this is the newest version. Reads one file from GitHub. */
+  checkUpdate: () => invoke<UpdateInfo | null>("check_update"),
+  /** `false` when it was cancelled. */
+  downloadUpdate(onProgress: (progress: UpdateProgress) => void) {
+    const progress = new Channel<UpdateProgress>();
+    progress.onmessage = onProgress;
+    return invoke<boolean>("download_update", { progress });
+  },
+  cancelUpdateDownload: () => invoke<void>("cancel_update_download"),
+  installUpdateOnQuit: () => invoke<void>("install_update_on_quit"),
+  /** Returns only if it fails: the app restarts. */
+  installUpdateAndRestart: () => invoke<void>("install_update_and_restart"),
+  saveSession: (session: Session) => invoke<void>("save_session", { session }),
+  /** What was saved, only once. */
+  takeSession: () => invoke<Session | null>("take_session"),
+  clearSession: () => invoke<void>("clear_session"),
   listRoles: (id: string) => invoke<Roles>("list_roles", { id }),
   rolePrivileges: (id: string, schema: string) => invoke<Privileges>("role_privileges", { id, schema }),
   previewRoleChanges: (id: string, request: ChangeRequest) => invoke<Review>("preview_role_changes", { id, request }),

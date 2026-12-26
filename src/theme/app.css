@@ -492,3 +492,11 @@ label.chip { gap: 6px; cursor: pointer; }
 .app .frow { flex-wrap: wrap; }
 .app .frow .seg button { white-space: nowrap; }
 @media (max-width: 1100px) { .app .fgrid { grid-template-columns: minmax(0, 1fr); } }
+
+/* Updates */
+.top .update-button, .home .update-button { height: 30px; flex: none; }
+.update { display: flex; flex-direction: column; gap: var(--space-12); }
+.update progress { width: 100%; accent-color: var(--accent); }
+.update-notes { max-height: 220px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--border); border-radius: 8px; padding: var(--space-8) var(--space-12); user-select: text; -webkit-user-select: text; }
+.update-detail { overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.settings-update:not(:empty) { padding: var(--space-12) var(--space-16); border-bottom: 1px solid var(--border); }

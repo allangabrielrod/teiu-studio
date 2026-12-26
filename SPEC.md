@@ -1696,7 +1696,7 @@ apply.
 ## Settings
 
 Screen `Settings`. **Done**: it opens from the rail and with `⌘/Ctrl ,`. Themes, Language,
-Shortcuts, Editor, Connections and safety, and About are done. Backups has the defaults for new backups, and verification is locked on. About lists only PostgreSQL, the engine that works. Defaults in bold.
+Shortcuts, Editor, Connections and safety, Updates and About are done. Backups has the defaults for new backups, and verification is locked on. About lists only PostgreSQL, the engine that works. Defaults in bold.
 
 | Section | Setting | Values |
 |---|---|---|
@@ -1724,6 +1724,8 @@ Shortcuts, Editor, Connections and safety, and About are done. Backups has the d
 | | compress | **on** |
 | | verify | **on**, locked |
 | | encrypt with a password | **off** |
+| Updates | check for updates automatically | **on** |
+| | download in the background | **off** |
 | Shortcuts | read-only list | see below |
 | About | version, platforms, databases | |
 
@@ -1735,6 +1737,36 @@ Shortcuts, Editor, Connections and safety, and About are done. Backups has the d
   active and nothing running. It never closes one with an open transaction, an operation
   running or waiting for confirmation, or unsaved table edits, nor during an export or
   import. Results stay. Temporary tables and session settings are lost with the session.
+
+### Updates
+
+**Done**, tried only with a simulated backend. The first version that has it must be installed
+by hand.
+
+- The app reads `latest.json` from the newest full release on GitHub: at launch and once a
+  day while **Check for updates automatically** is on, and when **Check now** is pressed. It
+  is the only thing a check sends or reads. A failed automatic check says nothing; a failed
+  manual one shows why.
+- A button at the far right of the top bar, and on the home screen, appears only when there
+  is something to say: **Update available**, **Downloading update**, **Restart to update**,
+  **Installs on quit**, **Update failed**.
+- **Available** shows both versions, the size and the release notes, with **Skip this
+  version**, **Later** and **Download and install**. A skipped version is offered again only
+  by **Check now**; a later one is offered as usual.
+- **Downloading** shows the progress; **Hide** keeps it going and **Cancel download** stops
+  it. **Download in the background** starts it without asking and never installs.
+- **Ready** warns of a running query or operation and of uncommitted or unsaved changes, with
+  **Install when I quit** and **Restart now**. Nothing installs or restarts otherwise.
+- The package is verified against the key built into the app before it is installed.
+- The text of the editor tabs is written to the app's data folder for the restart, and read
+  and removed at the next start.
+- **Settings › Updates** has the installed version, the last check, **Check now**, the same
+  states inline and the two switches.
+- A copy built from source or packaged by a distribution says it cannot update itself.
+- Windows runs the installer passively with `/UPDATE`: folder, scope, file association,
+  context menu and shortcuts stay as chosen. An installation for everyone asks for
+  administrator approval.
+- `.deb` and `.rpm` are installed with `pkexec`; closing its prompt installs nothing.
 
 ## AI access (MCP)
 
@@ -1937,6 +1969,8 @@ found on the computer are listed; and Tab in the JSON editor still moves the foc
   interface.
 - Only the Rust side talks to databases; the interface calls it through `src/ipc`.
 - The content security policy allows no remote code.
+- Besides the databases, their SSH servers and the backup tools you ask it to download, the
+  app connects to GitHub to look for updates. The check can be turned off.
 - AI access: `mcp.json` holds the permissions and the hash of each assistant's token;
   `mcp_activity.jsonl` holds what was asked, without results. The running app is reached over a
   Unix socket or a Windows named pipe that only the same user can open, never a network port.

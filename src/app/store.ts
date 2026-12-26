@@ -228,6 +228,21 @@ export const useApp = create<State>()((set, get) => {
     toast: "",
 
     async load() {
+      // Before anything is shown, so no tab is typed into and then replaced.
+      try {
+        const session = await api.takeSession();
+        if (session?.tabs.length) {
+          tabSeq = Math.max(...session.tabs.map((t) => t.id), tabSeq);
+          set((s) => {
+            // Files the system opened meanwhile stay, after the tabs that come back.
+            const opened = s.tabs.filter((t) => t.file && !session.tabs.some((kept) => kept.file === t.file));
+            const added = opened.map((t) => ({ ...t, id: ++tabSeq }));
+            return { tabs: [...session.tabs, ...added], tabId: added[added.length - 1]?.id ?? session.tabId };
+          });
+        }
+      } catch {
+        // Nothing was kept, or it could not be read: the editor starts empty.
+      }
       try {
         set({ connections: await api.listConnections(), loaded: true });
       } catch (error) {
