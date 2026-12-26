@@ -1610,10 +1610,17 @@ history.
   such as streams, show only their name and expiry and can be deleted.
 - At most 1,000 elements and 1 MiB of a value are read. A cut value, or one that is not UTF-8
   text (shown escaped, as `\xNN`), cannot be edited.
-- **Edit value** (a form the design does not have) edits a string as text and the others as
-  rows. It writes only what changed, keeps the expiry, and is refused if the key changed since
+- **Edit value**, or a double click on the value, edits it where it is shown: a string as text,
+  with **Format** for JSON, and the others as rows. **Commands to run** lists what saving sends.
+  **Cmd/Ctrl+Enter** saves and **Esc** cancels; leaving a changed value asks first, and the edit
+  is kept while another screen is open. It writes only what changed, keeps the expiry, and is refused if the key changed since
   it was read. An edit that drops elements asks first. It cannot create or rename a key, or
   change its type.
+- **Auto refresh** (off, 1, 5, 10 or 30 seconds, off at first) and **Refresh now** read the list,
+  as far as it was loaded, and the key shown again. It waits while a value is edited, a dialog
+  is open or the window is hidden. The line under it says when the list was last read.
+- The list is resized by dragging the handle beside it, or with the arrow keys on it; a double
+  click puts it back. The width and the refresh interval are remembered.
 - **Change expiry** (not designed either) sets a number of seconds or removes the expiry.
 - **Delete** asks first. In production, it and an edit that drops elements also need the
   connection name typed.

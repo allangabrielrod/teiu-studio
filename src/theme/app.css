@@ -177,12 +177,8 @@ button.home-row:hover { background: var(--surface-2); }
 .key-item span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .key-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .key-value { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: var(--space-12); line-height: 22px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
-.app .key-edit textarea { user-select: text; -webkit-user-select: text; }
 .key-edit { display: flex; flex-direction: column; gap: 12px; }
-.key-edit textarea, .key-edit input { padding: 6px 10px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--bg); color: var(--text); }
-.key-rows { max-height: 320px; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
-.key-row { display: flex; gap: 6px; }
-.key-row input { flex: 1; min-width: 0; }
+.key-edit input { padding: 6px 10px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--bg); color: var(--text); }
 
 /* AI access */
 .mcp-server { flex: none; flex-direction: row; align-items: center; gap: var(--space-16); padding: var(--space-12); }
@@ -323,7 +319,38 @@ dialog.approval::backdrop { background: transparent; }
 .done-note { padding: var(--space-12); border-radius: 10px; background: var(--selected); color: var(--on-selected); }
 
 /* Redis keys: the list gives up width before the value does. */
-.key-panel { flex: 0 1 320px; min-width: 220px; padding: var(--space-8); gap: var(--space-8); }
+.key-panel { flex: 0 1 auto; min-width: 220px; padding: var(--space-8); gap: var(--space-8); }
+/* The handle between the list and the value is the gap. */
+.panels.keys { gap: 0; }
+.key-detail { flex: 1; min-width: 0; }
+.vsplit { width: var(--panel-gap); flex: none; cursor: col-resize; position: relative; touch-action: none; }
+.vsplit::after { content: ""; position: absolute; left: 50%; top: 50%; width: 4px; height: 48px; margin: -24px 0 0 -2px; border-radius: 2px; background: var(--border-strong); }
+.vsplit:hover::after, .vsplit:focus-visible::after, .vsplit:active::after { background: var(--accent); top: 0; height: 100%; margin-top: 0; }
+.vsplit:focus-visible { outline: none; }
+.rtools { display: flex; align-items: center; justify-content: space-between; gap: var(--space-8); }
+.rtools label { display: flex; align-items: center; gap: var(--space-8); font-size: 12px; min-width: 0; }
+.rtools label span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rtools select, .rtools .btn { height: 28px; }
+.rtools .btn { flex: none; }
+.rstamp { display: flex; align-items: center; gap: var(--space-8); font-size: 11px; color: var(--muted); padding: 0 2px var(--space-8); border-bottom: 1px solid var(--border); }
+.rstamp i { width: 7px; height: 7px; border-radius: 50%; background: var(--border-strong); flex: none; }
+.rstamp i.live { background: var(--accent); }
+.redit { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--space-8); padding: var(--space-12) var(--space-16); overflow: auto; }
+.redit input, .redit textarea { border: 1px solid var(--border-strong); border-radius: 6px; background: var(--bg); color: var(--text); min-width: 0; user-select: text; -webkit-user-select: text; }
+.redit input.bad { border-color: var(--danger); }
+.rtext { flex: 1; min-height: 160px; padding: var(--space-8) var(--space-12); line-height: 22px; resize: none; }
+.rrows { display: flex; flex-direction: column; gap: var(--space-8); }
+.rrow { display: grid; gap: var(--space-8); align-items: center; }
+.rrow.one { grid-template-columns: minmax(0, 1fr) 32px; }
+.rrow.two { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) 32px; }
+.rhead { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.rdel { height: 32px; border: 0; border-radius: 6px; background: transparent; color: var(--text); font-size: 18px; }
+.rdel:hover, .rdel:focus-visible { background: var(--surface-2); }
+.rline { display: flex; align-items: center; gap: var(--space-8); min-height: 32px; flex: none; }
+.rerr { padding: var(--space-8) var(--space-12); font-size: 12px; border: 1px solid var(--border-strong); border-left: 3px solid var(--danger); border-radius: 6px; }
+.rcmds { margin-top: auto; padding-top: var(--space-8); border-top: 1px solid var(--border); }
+.rcmds .cap { padding: 0 0 var(--space-8); }
+.rcmds pre { margin: 0; padding: var(--space-8) var(--space-12); background: var(--bg); border-radius: 8px; line-height: 22px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 .key-views { display: flex; gap: var(--space-4); }
 .key-views > .tab { margin: 0; height: 32px; align-self: auto; }
 

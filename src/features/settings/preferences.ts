@@ -40,6 +40,10 @@ export interface Preferences {
   backupsToKeep: number | null;
   compressBackups: boolean;
   encryptBackups: boolean;
+  /** Seconds between readings of the Redis keys screen; 0 is off. */
+  keysRefresh: number;
+  /** In pixels, the width of its list of keys. */
+  keysListWidth: number;
 }
 
 export const defaults: Preferences = {
@@ -60,7 +64,11 @@ export const defaults: Preferences = {
   backupsToKeep: 7,
   compressBackups: true,
   encryptBackups: false,
+  keysRefresh: 0,
+  keysListWidth: 320,
 };
+
+export const KEY_REFRESH = [0, 1, 5, 10, 30] as const;
 
 /** What "Restore defaults" of the editor font puts back. */
 const fontKeys = ["fontFamily", "customFont", "fontSize", "lineHeight", "fontWeight", "ligatures", "fontInGrids"] as const;
@@ -75,6 +83,8 @@ function offered(values: Preferences): Preferences {
     tabWidth: oneOf(INDENT_WIDTHS, values.tabWidth, defaults.tabWidth),
     lineHeight: oneOf(LINE_HEIGHTS, values.lineHeight, defaults.lineHeight),
     fontWeight: oneOf(FONT_WEIGHTS, values.fontWeight, defaults.fontWeight),
+    keysRefresh: oneOf(KEY_REFRESH, values.keysRefresh, defaults.keysRefresh),
+    keysListWidth: Number(values.keysListWidth) || defaults.keysListWidth,
   };
 }
 

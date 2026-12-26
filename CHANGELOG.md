@@ -58,6 +58,8 @@ All notable changes are listed here. The format follows
 
 ### Changed
 
+- Redis keys: a value is edited where it is shown, with the commands that saving runs; the
+  list refreshes on its own when asked to, and can be resized.
 - Restoring says beside **Start restore**, in a visible color, why it is off.
 - The screen with no file open has no **+** button above it: **New query** does the same.
 - Queries and **View data** bring every row: there is no row limit, and the setting is gone.
