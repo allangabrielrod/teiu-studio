@@ -62,6 +62,8 @@ All notable changes are listed here. The format follows
   list refreshes on its own when asked to, and can be resized.
 - Redis has no **Keys** and **Console** tabs: **New query** opens the console, and the
   **SQL workspace** button goes back to the keys.
+- JSON is colored while it is typed in a MongoDB document and in a Redis value, and the
+  values of MongoDB's **Table** view are colored too.
 - Restoring says beside **Start restore**, in a visible color, why it is off.
 - The screen with no file open has no **+** button above it: **New query** does the same.
 - Queries and **View data** bring every row: there is no row limit, and the setting is gone.

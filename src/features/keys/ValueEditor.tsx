@@ -1,5 +1,6 @@
 import { useRef, type KeyboardEvent } from "react";
 import { useT } from "../../app/store";
+import { JsonInput } from "../code/JsonInput";
 import { usePreferences } from "../settings/preferences";
 import { badNames, commands, isScore, problem, type Draft, type Editable, type Row } from "./edit";
 
@@ -60,7 +61,11 @@ export function ValueEditor({ draft, onChange, onSave, onCancel }: Props) {
     <div className="redit" onKeyDown={keys}>
       {!label ? (
         <>
-          <textarea className="mono rtext" aria-label={t("Value")} spellCheck={false} autoFocus value={draft.text} onChange={(e) => onChange({ ...draft, text: e.target.value })} />
+          {/^\s*[[{]/.test(draft.text) ? (
+            <JsonInput className="rtext" aria-label={t("Value")} autoFocus value={draft.text} onChange={(e) => onChange({ ...draft, text: e.target.value })} />
+          ) : (
+            <textarea className="mono rtext" aria-label={t("Value")} spellCheck={false} autoFocus value={draft.text} onChange={(e) => onChange({ ...draft, text: e.target.value })} />
+          )}
           <div className="rline">
             <span className="mu">{t(json ? "Valid JSON" : "Plain text")}</span>
             {!!json && (
