@@ -108,9 +108,17 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 .data th.rz-hot, .data th:has(> .rz-r:hover), .data th:has(+ th > .rz-l:hover),
 .grid-head .grid-cell.rz-hot, .grid-head .grid-cell:has(> .rz-r:hover), .grid-head .grid-cell:has(+ * > .rz-l:hover) { box-shadow: inset -3px 0 0 var(--accent); }
 html.rz-cursor, html.rz-cursor * { cursor: col-resize !important; user-select: none; -webkit-user-select: none; }
-.data table.resized { table-layout: fixed; min-width: 0; }
-.data table.resized th, .data table.resized td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; box-sizing: border-box; }
-.data table.resized .jcell { max-width: 100%; }
+/* Only the rows in view are in the document: the widths are set, and do not follow them. */
+.data table.fixed { table-layout: fixed; }
+.data table.fixed th, .data table.fixed td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; box-sizing: border-box; }
+.data table.fixed .jcell { max-width: 100%; }
+/* The zebra of the design follows the row, not how many rows are above it in the document. */
+.data table.fixed tbody tr { background: transparent; }
+.data table.fixed tbody tr.even { background: var(--bg); }
+.data table.fixed tr.spacer td { padding: 0; border: 0; }
+/* The input of a narrow column lies over the next one. */
+.data table.fixed td:has(> .cell-input) { position: relative; z-index: 1; overflow: visible; }
+.data table.fixed td > .cell-input { width: calc(100% - 52px); }
 .row-act { margin-left: 6px; padding: 0 6px; border: 0; border-radius: 4px; background: transparent; color: var(--muted); font: 12px Arimo, Arial, sans-serif; }
 .row-act:hover, .row-act:focus-visible { color: var(--text); background: var(--surface-2); }
 .note-line { flex: none; padding: var(--space-8) var(--space-12); border-top: 1px solid var(--border); }

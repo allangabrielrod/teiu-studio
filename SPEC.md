@@ -1153,8 +1153,11 @@ current database. When the server does not have it, the screen says so and how t
     - PostgreSQL and MySQL show the selected node's path as an SQL expression, with **Copy path**.
     - Differences from the design: `json` columns have the panel too; a value that cannot be
       edited has no footer; `Esc` closes the panel only while nothing was changed.
-  - The filter is a `WHERE` condition, run as one statement in a read-only transaction. At most
-    1,000 rows are shown, sorted by primary key.
+  - The filter is a `WHERE` condition, run as one statement in a read-only transaction. Every
+    row is read, sorted by primary key; there is no row limit. A very large table takes as much
+    memory as it needs, and a read longer than the engine's time limit fails.
+  - Only the rows in view are drawn, with the one being edited. Column widths come from the
+    values of the whole table (up to 420 px) and do not change while scrolling.
   - Apply runs on a session of its own. Each statement must change exactly one row; otherwise,
     or on any error, everything is rolled back and the edits are kept.
   - Without a primary key the table cannot be edited, rows cannot be added either. Read-only
@@ -1298,7 +1301,7 @@ On SQL Server the schema selector starts at `dbo`, and on Oracle at the user's o
   names.
   - **Export** in the results bar opens this screen with the current result selected.
   - A query result is exported from the rows kept; the query is never run again. A result
-    cut at the row limit, or holding values cut at 10,000 characters, says so first.
+    holding values cut at 10,000 characters says so first.
   - A table or view is read whole, in a read-only transaction of its own.
   - `NULL` in CSV is an empty field and empty text is `""`. JSON and SQL keep every value as
     the server's text (JSON strings, SQL literals) or `null`/`NULL`.

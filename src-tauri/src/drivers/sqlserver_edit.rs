@@ -506,11 +506,7 @@ fn query(shape: &Shape, table: &TableRef, filter: &str, limit: usize) -> Result<
         .iter()
         .map(selected)
         .collect::<Result<Vec<_>>>()?;
-    let mut sql = format!(
-        "SELECT TOP ({}) {} FROM {from}",
-        limit + 1,
-        columns.join(", ")
-    );
+    let mut sql = format!("SELECT TOP ({}) {} FROM {from}", limit, columns.join(", "));
     if !filter.trim().is_empty() {
         // On its own lines, so a trailing comment cannot swallow the rest.
         sql = format!("{sql} WHERE (\n{filter}\n)");
@@ -562,11 +558,9 @@ pub(super) async fn read(
         .await
         .map_err(|_| DbError::new(ErrorKind::Cancelled, "Query cancelled"))??;
 
-    let truncated = found.len() > limit;
     let mut clipped = Vec::new();
     let rows = found
         .into_iter()
-        .take(limit)
         .enumerate()
         .map(|(r, row)| {
             row.into_iter()
@@ -597,7 +591,6 @@ pub(super) async fn read(
         primary_key: shape.primary_key.clone(),
         rows,
         clipped,
-        truncated,
     };
     Ok((data, shape))
 }

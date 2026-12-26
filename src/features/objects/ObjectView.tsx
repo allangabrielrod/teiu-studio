@@ -94,7 +94,7 @@ const tableOf = ({ database, schema, name }: ObjectTab) => ({ database, schema, 
 function Data({ object }: { object: ObjectTab }) {
   const t = useT();
   // Read in a read-only transaction of its own.
-  const { value, error } = useRead(() => api.tableRows(object.connectionId, tableOf(object), "", null));
+  const { value, error } = useRead(() => api.tableRows(object.connectionId, tableOf(object), ""));
   if (!value) return <Pending error={error} />;
   if (value.rows.length === 0) return <div className="state"><b>{t("0 rows")}</b></div>;
   return (

@@ -20,16 +20,43 @@ const between = (n: number, x: number, y: number) => n >= Math.min(x, y) && n <=
 export const isSelected = (blocks: Block[], row: number, column: number) =>
   blocks.some(({ a, b }) => between(row, a[0], b[0]) && between(column, a[1], b[1]));
 
-/** Each selected cell once, as `row:column`. */
-export function selectedCells(blocks: Block[]): Set<string> {
-  const cells = new Set<string>();
-  for (const { a, b } of blocks) {
-    for (let r = Math.min(a[0], b[0]); r <= Math.max(a[0], b[0]); r++) {
-      for (let c = Math.min(a[1], b[1]); c <= Math.max(a[1], b[1]); c++) cells.add(`${r}:${c}`);
-    }
+type Range = [from: number, to: number];
+
+/** The ranges put together, in order, with no overlap. */
+function union(ranges: Range[]): Range[] {
+  const merged: Range[] = [];
+  for (const [from, to] of [...ranges].sort((x, y) => x[0] - y[0])) {
+    const last = merged[merged.length - 1];
+    if (last && from <= last[1] + 1) last[1] = Math.max(last[1], to);
+    else merged.push([from, to]);
   }
-  return cells;
+  return merged;
 }
+
+const span = (x: number, y: number): Range => [Math.min(x, y), Math.max(x, y)];
+const size = (ranges: Range[]) => ranges.reduce((sum, [from, to]) => sum + to - from + 1, 0);
+const numbers = (ranges: Range[]) => ranges.flatMap(([from, to]) => Array.from({ length: to - from + 1 }, (_, i) => from + i));
+
+/**
+ * How many cells the blocks hold, each once. It does not list them: every row of a large
+ * table may be selected, and this is counted on each render.
+ */
+export function countCells(blocks: Block[]): number {
+  // Between two of these rows the same blocks cover every row.
+  const edges = [...new Set(blocks.flatMap(({ a, b }) => [Math.min(a[0], b[0]), Math.max(a[0], b[0]) + 1]))].sort((x, y) => x - y);
+  let count = 0;
+  for (let i = 0; i + 1 < edges.length; i++) {
+    const columns = blocks.filter(({ a, b }) => between(edges[i], a[0], b[0])).map(({ a, b }) => span(a[1], b[1]));
+    count += (edges[i + 1] - edges[i]) * size(union(columns));
+  }
+  return count;
+}
+
+/** The rows and columns that hold a selected cell, in order. */
+export const selectedLines = (blocks: Block[]) => ({
+  rows: numbers(union(blocks.map(({ a, b }) => span(a[0], b[0])))),
+  columns: numbers(union(blocks.map(({ a, b }) => span(a[1], b[1])))),
+});
 
 /** NULL is an empty field and empty text is `""`, as in the CSV export. */
 function field(value: Cell | undefined, quoted: (text: string) => boolean): string {
@@ -61,11 +88,8 @@ function uniqueNames(names: string[]): string[] {
  * an empty field, and is left out of JSON.
  */
 export function copyText(format: CopyFormat, blocks: Block[], names: string[], valueAt: ValueAt): string {
-  const cells = selectedCells(blocks);
-  const points = [...cells].map((key) => key.split(":").map(Number));
-  const rows = [...new Set(points.map((p) => p[0]))].sort((x, y) => x - y);
-  const columns = [...new Set(points.map((p) => p[1]))].sort((x, y) => x - y);
-  const at = (r: number, c: number) => (cells.has(`${r}:${c}`) ? valueAt(r, c) : undefined);
+  const { rows, columns } = selectedLines(blocks);
+  const at = (r: number, c: number) => (isSelected(blocks, r, c) ? valueAt(r, c) : undefined);
   const head = columns.map((c) => names[c]);
 
   if (format === "json") {
@@ -81,7 +105,7 @@ export function copyText(format: CopyFormat, blocks: Block[], names: string[], v
     return `[\n${objects.join(",\n")}\n]`;
   }
   // One value is pasted as it is, not as a field of a table.
-  if (format === "tsv" && cells.size === 1) {
+  if (format === "tsv" && countCells(blocks) === 1) {
     const value = valueAt(rows[0], columns[0]);
     return value === "" ? '""' : (value ?? "");
   }

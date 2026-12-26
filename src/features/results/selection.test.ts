@@ -1,21 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { copyText, selectedCells, type Block } from "./selection";
+import { copyText, countCells, type Block } from "./selection";
 import type { Cell } from "../../ipc";
 
 const names = ["id", "note"];
 const grid = (rows: Cell[][]) => (r: number, c: number) => rows[r][c];
 const all = (rows: number, columns: number): Block[] => [{ a: [0, 0], b: [rows - 1, columns - 1] }];
 
-describe("selectedCells", () => {
+describe("countCells", () => {
   it("counts a cell held by two blocks once", () => {
     // Arrange
     const blocks: Block[] = [{ a: [0, 0], b: [1, 0] }, { a: [1, 0], b: [1, 1] }];
 
     // Act
-    const cells = selectedCells(blocks);
+    const count = countCells(blocks);
 
     // Assert
-    expect(cells.size).toBe(3);
+    expect(count).toBe(3);
   });
 });
 
@@ -151,5 +151,18 @@ describe("copyText", () => {
 
     // Assert
     expect(JSON.parse(text)).toEqual([{}]);
+  });
+});
+
+describe("a selection of very many cells", () => {
+  it("is counted without listing them", () => {
+    // Arrange
+    const blocks: Block[] = [{ a: [0, 0], b: [199_999, 199] }, { a: [199_999, 0], b: [200_000, 0] }];
+
+    // Act
+    const count = countCells(blocks);
+
+    // Assert
+    expect(count).toBe(40_000_001);
   });
 });

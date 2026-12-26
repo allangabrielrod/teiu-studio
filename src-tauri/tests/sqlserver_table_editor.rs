@@ -3,8 +3,8 @@
 
 use teiu_studio_lib::drivers::sqlserver::SqlServerSession;
 use teiu_studio_lib::drivers::{
-    Change, ColumnValue, DbError, Engine, Environment, ErrorKind, Profile, QueryEvent, Session,
-    SslMode, TableData, TableRef,
+    ALL_ROWS, Change, ColumnValue, DbError, Engine, Environment, ErrorKind, Profile, QueryEvent,
+    Session, SslMode, TableData, TableRef,
 };
 
 mod sqlserver_server;
@@ -204,7 +204,7 @@ async fn reads_only_the_rows_of_the_filter() {
 }
 
 #[tokio::test]
-async fn says_when_there_are_more_rows_than_shown() {
+async fn reads_no_more_rows_than_asked() {
     need_server!();
     // Arrange
     let fixture = Fixture::filled().await;
@@ -218,7 +218,7 @@ async fn says_when_there_are_more_rows_than_shown() {
 
     // Assert
     fixture.drop().await;
-    assert_eq!((data.rows.len(), data.truncated), (1, true));
+    assert_eq!(data.rows.len(), 1);
 }
 
 /// What a filter must not get done. `{}` is the table, which must keep its rows.
@@ -678,4 +678,24 @@ async fn applies_nothing_once_the_columns_changed() {
     let names = fixture.names().await;
     fixture.drop().await;
     assert_eq!((result.is_err(), names[0].as_str()), (true, "a"));
+}
+
+#[tokio::test]
+async fn reads_every_row_with_the_largest_limit() {
+    need_server!();
+    // Arrange
+    let fixture = Fixture::new("(id int PRIMARY KEY)").await;
+    fixture
+        .sql(
+            "INSERT INTO {} SELECT TOP 1500 ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) \
+             FROM sys.all_objects a CROSS JOIN sys.all_objects b",
+        )
+        .await;
+
+    // Act
+    let data = fixture.admin.table_rows(&fixture.table, "", ALL_ROWS).await;
+    fixture.drop().await;
+
+    // Assert
+    assert_eq!(data.unwrap().rows.len(), 1500);
 }

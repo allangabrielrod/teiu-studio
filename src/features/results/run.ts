@@ -13,7 +13,6 @@ export interface Run {
   /** Each column's type; only Oracle says it. */
   types: string[];
   affected: number;
-  truncated: boolean;
   /** Some value was too long to be kept whole. */
   clipped: boolean;
   startedAt: number;
@@ -29,7 +28,7 @@ export interface Run {
 export function startRun(seq: number, connectionId: string, sql: string, startedAt: number): Run {
   return {
     seq, connectionId, sql, startedAt,
-    status: "running", columns: null, rows: [], binary: [], types: [], affected: 0, truncated: false, clipped: false, elapsedMs: 0, firstMs: null, error: null, risks: [], destructive: false,
+    status: "running", columns: null, rows: [], binary: [], types: [], affected: 0, clipped: false, elapsedMs: 0, firstMs: null, error: null, risks: [], destructive: false,
   };
 }
 
@@ -37,7 +36,7 @@ export function startRun(seq: number, connectionId: string, sql: string, started
 export function applyEvent(run: Run, event: QueryEvent): Run {
   switch (event.type) {
     case "columns":
-      return { ...run, columns: event.names, rows: [], binary: [], types: [], truncated: false, clipped: false };
+      return { ...run, columns: event.names, rows: [], binary: [], types: [], clipped: false };
     case "columnTypes":
       return { ...run, types: event.types };
     case "binaryColumns":
@@ -48,7 +47,6 @@ export function applyEvent(run: Run, event: QueryEvent): Run {
       return {
         ...run,
         affected: event.affected,
-        truncated: run.truncated || event.truncated,
         clipped: run.clipped || event.clipped,
       };
   }

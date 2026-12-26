@@ -8,7 +8,6 @@ const table = (types: string[], row: Cell[], clipped: [number, number][] = []): 
   primaryKey: ["id"],
   rows: [row],
   clipped,
-  truncated: false,
 });
 
 const edit = (data: TableData, column: string, value: Cell) => setValue(noChanges, rowsOf(data)[0], column, value);
