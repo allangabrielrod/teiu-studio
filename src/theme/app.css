@@ -1,4 +1,6 @@
 /* Rules the app adds on top of design.css. */
+/* The window buttons keep macOS's colors in every theme. */
+:root { --window-close: #FF5F57; --window-minimize: #FEBC2E; --window-maximize: #28C840; }
 html, body, #root { height: 100%; margin: 0; overflow: hidden; }
 .app { user-select: none; -webkit-user-select: none; }
 .app input, .cm-content, .grid, .err { user-select: text; -webkit-user-select: text; }
@@ -10,6 +12,9 @@ button:disabled, input:disabled { cursor: default; }
 .tab:disabled { opacity: .45; }
 .titlebar .tt, .titlebar .tt * { pointer-events: none; }
 .lights button { width: 12px; height: 12px; padding: 0; border: 0; border-radius: 99px; }
+.lights .close { background: var(--window-close); }
+.lights .minimize { background: var(--window-minimize); }
+.lights .maximize { background: var(--window-maximize); }
 .ic { display: inline-block; }
 .node button.label { display: flex; flex: 1; min-width: 0; height: 100%; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; }
 .node .note { color: var(--muted); font-style: italic; }
