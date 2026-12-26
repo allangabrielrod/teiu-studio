@@ -58,6 +58,8 @@ All notable changes are listed here. The format follows
 
 ### Changed
 
+- Redis keys: **New key** creates one of any of the five types, with an expiry; a button under
+  a value adds an element to it; auto refresh is a switch.
 - Redis keys: a value is edited where it is shown, with the commands that saving runs; the
   list refreshes on its own when asked to, and can be resized.
 - Redis has no **Keys** and **Console** tabs: **New query** opens the console, and the

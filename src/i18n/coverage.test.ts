@@ -72,6 +72,8 @@ const notShown = new Set([
   "Table Update",
   "Microsoft SQL Server 2005 XML Showplan",
   // Names of fonts and of systems.
+  // An example of a Redis key.
+  "user:1002",
   "Fira Code",
   "JetBrains Mono",
   "Source Code Pro",

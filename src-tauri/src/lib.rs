@@ -133,6 +133,7 @@ pub fn run() {
             commands::read_key,
             commands::set_key_expiry,
             commands::save_key,
+            commands::create_key,
             commands::delete_key,
             key_commands::slow_log,
             key_commands::export_keys,

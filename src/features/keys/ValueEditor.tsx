@@ -4,7 +4,7 @@ import { JsonInput } from "../code/JsonInput";
 import { usePreferences } from "../settings/preferences";
 import { badNames, commands, isScore, problem, type Draft, type Editable, type Row } from "./edit";
 
-const labels: Record<Exclude<Editable["type"], "string">, { add: string; a: string; b?: string }> = {
+export const labels: Record<Exclude<Editable["type"], "string">, { add: string; a: string; b?: string }> = {
   hash: { add: "Add field", a: "Field", b: "Value" },
   list: { add: "Add item", a: "Item" },
   set: { add: "Add member", a: "Member" },
@@ -89,7 +89,7 @@ export function ValueEditor({ draft, onChange, onSave, onCancel }: Props) {
                   value={row.a}
                   spellCheck={false}
                   autoCapitalize="off"
-                  autoFocus={added.current === row.id || (added.current === null && i === 0)}
+                  autoFocus={added.current === row.id || (added.current === null && (draft.focus === undefined ? i === 0 : draft.focus === row.id))}
                   onChange={(e) => change(row.id, "a", e.target.value)}
                 />
                 {second && (

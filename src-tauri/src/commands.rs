@@ -814,6 +814,21 @@ pub async fn save_key(
         .await
 }
 
+/// Writes a new key, and nothing if one with that name exists.
+#[tauri::command]
+pub async fn create_key(
+    state: State<'_, AppState>,
+    id: String,
+    key: String,
+    value: KeyValue,
+    seconds: Option<u32>,
+) -> Result<()> {
+    let session = state.session(&id).await?;
+    keys_of(session.as_ref())?
+        .create(&key, value, seconds)
+        .await
+}
+
 #[tauri::command]
 pub async fn delete_key(
     state: State<'_, AppState>,

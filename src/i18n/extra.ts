@@ -1172,4 +1172,10 @@ export const extra: Record<string, [string, string, string]> = {
   "Tabs": ["Tabulação", "Tabuladores", "制表符"],
   "Indent width": ["Largura da indentação", "Ancho de sangría", "缩进宽度"],
   "Columns per indent level": ["Colunas por nível de indentação", "Columnas por nivel de sangría", "每级缩进的列数"],
+  "New key": ["Nova chave", "Nueva clave", "新建键"],
+  "Refresh interval": ["Intervalo de atualização", "Intervalo de actualización", "刷新间隔"],
+  "Create key": ["Criar chave", "Crear clave", "创建键"],
+  "Key created": ["Chave criada", "Clave creada", "键已创建"],
+  "Expiry must be a whole number of seconds.": ["A expiração deve ser um número inteiro de segundos.", "La expiración debe ser un número entero de segundos.", "过期时间必须是整数秒。"],
+  "A key with this name already exists.": ["Já existe uma chave com esse nome.", "Ya existe una clave con ese nombre.", "同名的键已存在。"],
 };
