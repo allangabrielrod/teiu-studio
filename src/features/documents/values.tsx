@@ -27,6 +27,14 @@ function special(value: Json): { before: string; text: string; after: string; ki
   return null;
 }
 
+/** The design's class for a value: `s` for text, ids and dates, `k` for the others. */
+export function colorOf(value: Json): "s" | "k" | undefined {
+  const known = special(value);
+  if (known) return known.kind;
+  if (typeof value === "string") return "s";
+  return value === null || typeof value !== "object" ? "k" : undefined;
+}
+
 /** One line of text for a table cell. */
 export function cell(value: Json): string {
   const known = special(value);

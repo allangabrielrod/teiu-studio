@@ -270,6 +270,11 @@ dialog.approval::backdrop { background: transparent; }
 .code-json .ts { color: var(--string); }
 .code-json .tn { color: color-mix(in srgb, var(--danger) 55%, var(--accent)); }
 .code-json .tp { color: var(--muted); }
+.json-input { border: 1px solid var(--border-strong); border-radius: 6px; }
+.dlg .json-input { flex: none; height: 396px; }
+.json-input.rtext { padding: 0; }
+/* Over the styles of a dialog's textarea, which would cover the colors behind it. */
+.app .json-input .jta { border: 0; border-radius: 0; background: transparent; color: transparent; padding: 12px 14px; resize: none; }
 .btn.row-btn { height: 24px; }
 
 /* Object browser and command search */

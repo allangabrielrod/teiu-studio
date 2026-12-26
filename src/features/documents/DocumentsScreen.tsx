@@ -4,11 +4,12 @@ import { Modal } from "../../app/Modal";
 import { useActive, useApp, useT } from "../../app/store";
 import { api, toDbError, type DbError, type DocumentPage, type FindQuery, type Profile, type ShownDocument } from "../../ipc";
 import { Code } from "../code/Code";
+import { JsonInput } from "../code/JsonInput";
 import { usePreferences } from "../settings/preferences";
 import { findText, noQuery } from "./find";
 import { useDocuments, type OpenCollection } from "./store";
 import { Structure } from "./Structure";
-import { cell, Fields, read } from "./values";
+import { cell, Fields, read, colorOf } from "./values";
 
 const PAGE = 50;
 const views = ["Tree", "JSON", "Table", "Structure"] as const;
@@ -205,7 +206,7 @@ function Table({ documents }: { documents: ShownDocument[] }) {
       <tbody>
         {rows.map((row, i) => (
           <tr key={i}>
-            {columns.map((column) => <td key={column} style={{ maxWidth: 320, overflow: "hidden", textOverflow: "ellipsis" }}>{column in row ? cell(row[column]) : ""}</td>)}
+            {columns.map((column) => <td key={column} style={{ maxWidth: 320, overflow: "hidden", textOverflow: "ellipsis" }}>{column in row && <span className={colorOf(row[column])}>{cell(row[column])}</span>}</td>)}
           </tr>
         ))}
       </tbody>
@@ -269,7 +270,7 @@ function Editor({ profile, collection, draft, onClose, onDone }: { profile: Prof
   return (
     <Modal label={title} onClose={onClose} width={640}>
       <h2>{title}</h2>
-      <textarea aria-label={title} className="mono" rows={18} value={text} onChange={(e) => setText(e.target.value)} autoFocus spellCheck={false} autoCapitalize="off" autoCorrect="off" />
+      <JsonInput aria-label={title} value={text} onChange={(e) => setText(e.target.value)} autoFocus />
       {failure}
       <div className="acts">
         {original !== undefined && <button className="btn bad lead" onClick={() => { setError(null); setConfirming(true); }}>{t("Delete")}</button>}
