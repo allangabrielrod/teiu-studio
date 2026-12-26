@@ -44,6 +44,8 @@ export const extra: Record<string, [string, string, string]> = {
   "Connect": ["Conectar", "Conectar", "连接"],
   "Refresh": ["Atualizar", "Actualizar", "刷新"],
   "Could not open {0}. Opened the default database.": ["Não foi possível abrir {0}. O banco de dados padrão foi aberto.", "No se pudo abrir {0}. Se abrió la base de datos predeterminada.", "无法打开 {0}。已打开默认数据库。"],
+  "This connection is read-only. Edit the connection to restore.": ["Esta conexão é somente leitura. Edite a conexão para restaurar.", "Esta conexión es de solo lectura. Edita la conexión para restaurar.", "此连接为只读。请编辑连接后再恢复。"],
+  "Type the backup password to restore.": ["Digite a senha do backup para restaurar.", "Escribe la contraseña de la copia para restaurar.", "输入备份密码后才能恢复。"],
   "Not connected": ["Não conectado", "Sin conexión", "未连接"],
   "Connected": ["Conectado", "Conectado", "已连接"],
   "Connecting…": ["Conectando…", "Conectando…", "正在连接…"],
