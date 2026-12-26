@@ -69,26 +69,26 @@ export function DownloadOffer({ connectionId, problem }: { connectionId: string;
   );
 }
 
-/** What the app downloaded, to be removed. */
-export function DownloadedToolsPanel() {
+/** What the app downloaded, to be removed. Listed in Settings, under Backups. */
+export function DownloadedTools() {
   const t = useT();
   const installed = useTools((s) => s.installed);
 
   useEffect(() => void useTools.getState().load(), []);
 
-  if (!installed.length) return null;
   return (
-    <section className="panel tool-download" aria-label={t("Downloaded tools")}>
-      <div className="bar"><b>{t("Downloaded tools")}</b></div>
-      <div className="panel-body">
-        {installed.map((tools) => (
-          <div className="row" key={tools.id}>
-            <span className="mono">{tools.id}</span>
-            <span className="mu">{t("{0} on disk", fileSize(tools.size))}</span>
-            <button className="btn sp" aria-label={t("Remove {0}", tools.id)} onClick={() => void useTools.getState().remove(tools.id)}>{t("Remove")}</button>
+    <div role="group" aria-label={t("Downloaded tools")}>
+      <div className="cap settings-cap">{t("Downloaded tools")}</div>
+      {!installed.length && <div className="set mu">{t("Nothing has been downloaded.")}</div>}
+      {installed.map((tools) => (
+        <div className="set" key={tools.id}>
+          <div style={{ flex: 1 }}>
+            <b className="mono">{tools.id}</b>
+            <div className="mu">{t("{0} on disk", fileSize(tools.size))}</div>
           </div>
-        ))}
-      </div>
-    </section>
+          <button className="btn" aria-label={t("Remove {0}", tools.id)} onClick={() => void useTools.getState().remove(tools.id)}>{t("Remove")}</button>
+        </div>
+      ))}
+    </div>
   );
 }

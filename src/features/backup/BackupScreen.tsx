@@ -8,7 +8,7 @@ import { contentsNames, fileSize, useBackup, when } from "./backup";
 import { DumpPanel } from "./DumpPanel";
 import { RestorePanel } from "./RestorePanel";
 import { Problem } from "./Problem";
-import { DownloadedToolsPanel, DownloadOffer } from "./ToolDownload";
+import { DownloadOffer } from "./ToolDownload";
 import { nextRun } from "./schedule";
 
 const checks = { verified: "verified", notVerified: "not verified", failed: "failed" };
@@ -63,7 +63,6 @@ export function BackupScreen() {
           </div>
           <BackupList />
           {picked && picked.connectionId === id && <RestorePanel key={JSON.stringify(picked.source)} picked={picked} databases={databases} />}
-          <DownloadedToolsPanel />
         </>
       )}
       {failure && failure.connectionId === id && <Problem error={failure.error} />}

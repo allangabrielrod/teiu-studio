@@ -7,6 +7,7 @@ import { useApp, useT } from "../../app/store";
 import { languages } from "../../i18n";
 import { mascot, themes } from "../../theme";
 import { useBackup } from "../backup/backup";
+import { DownloadedTools } from "../backup/ToolDownload";
 import { choose, options } from "../integration/options";
 import { useIntegration } from "../integration/store";
 import { EditorFont, Switch } from "./EditorFont";
@@ -215,6 +216,7 @@ function Backups() {
       <Row name="Back up or restore" help="Run one now or bring data back" pending={!screens.backup}>
         <button className="btn" disabled={!screens.backup} onClick={() => show({ name: "backup" })}>{t("Open")}</button>
       </Row>
+      <DownloadedTools />
     </>
   );
 }

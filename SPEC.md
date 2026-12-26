@@ -1423,8 +1423,8 @@ there, the SQL dump has no preview and cannot be exported. The design has no scr
   built into the app before anything is unpacked: PostgreSQL 14 to 19 from
   [theseus-rs/postgresql-binaries](https://github.com/theseus-rs/postgresql-binaries), a third
   party; MySQL 8.4 and 9.7 from Oracle's `cdn.mysql.com` (GPL, so never part of the installers).
-- They are kept in the app's local data folder, listed under **Downloaded tools** on **Full
-  backups** with their size, and removed with **Remove**.
+- They are kept in the app's local data folder, listed under **Downloaded tools** in
+  **Settings › Backups** with their size, and removed with **Remove**.
 - Not offered: MySQL 8.4 for Intel Macs (Oracle publishes 9.7 only), MySQL on Windows ARM64,
   PostgreSQL 14 and 15 on Windows ARM64, MongoDB's tools, and MySQL newer than 9.
 - The macOS builds need macOS 14 (MySQL) or 15 (PostgreSQL); the Linux ones need system
