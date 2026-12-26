@@ -687,6 +687,8 @@ export interface Review {
 }
 
 export const api = {
+  /** Families of the monospaced fonts installed on this computer. */
+  installedFonts: () => invoke<string[]>("installed_fonts"),
   listRoles: (id: string) => invoke<Roles>("list_roles", { id }),
   rolePrivileges: (id: string, schema: string) => invoke<Privileges>("role_privileges", { id, schema }),
   previewRoleChanges: (id: string, request: ChangeRequest) => invoke<Review>("preview_role_changes", { id, request }),

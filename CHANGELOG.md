@@ -8,6 +8,10 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- Settings › Editor: choose the code font (four bundled families, an installed one or a typed
+  name), its size from 10 to 24 px, line height, weight and ligatures, with a live preview,
+  and whether result grids use it too. Indentation can be spaces or tabs, 2, 4 or 8 wide,
+  replacing **Tab width** (#200).
 - The server's version is read on connect and shown in the status bar. A version older than the
   oldest supported one, or MariaDB, gets a warning, and what the server cannot do is disabled,
   saying which version it needs (#194).

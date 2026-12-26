@@ -71,8 +71,11 @@ const notShown = new Set([
   "Table Spool",
   "Table Update",
   "Microsoft SQL Server 2005 XML Showplan",
-  // Names of a font and of systems.
+  // Names of fonts and of systems.
   "Fira Code",
+  "JetBrains Mono",
+  "Source Code Pro",
+  "IBM Plex Mono",
   "Windows, Linux, macOS",
   // Only logged: the app icon is decoration, and its failure is not reported.
   "The app icon must be a PNG image.",
@@ -88,6 +91,14 @@ const notShown = new Set([
   "SELECT",
   "FROM",
   "caatinga;",
+  // The SQL sample of the editor font preview.
+  "'Recife'",
+  "'void'",
+  "data-&gt;&gt;'city' &lt;&gt;",
+  "id, total, status",
+  "orders",
+  "status !=",
+  "total &gt;= 100",
   "UTF-8",
   "ms",
   "ms ·",

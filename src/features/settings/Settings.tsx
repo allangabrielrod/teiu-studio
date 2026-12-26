@@ -9,8 +9,7 @@ import { mascot, themes } from "../../theme";
 import { useBackup } from "../backup/backup";
 import { choose, options } from "../integration/options";
 import { useIntegration } from "../integration/store";
-import { formatSql } from "../editor/format";
-import { Preview } from "../saved/Preview";
+import { EditorFont, Switch } from "./EditorFont";
 import { usePreferences, type Preferences } from "./preferences";
 import { Art } from "../../theme/Art";
 import { engines } from "../../app/engines";
@@ -129,14 +128,6 @@ interface SettingProps<K> { id: K; name: string; help: string; ready?: boolean }
 
 type Flag = { [K in keyof Preferences]: Preferences[K] extends boolean ? K : never }[keyof Preferences];
 
-function Switch({ label, on, disabled, onClick }: { label: string; on: boolean; disabled: boolean; onClick?: () => void }) {
-  return (
-    <button className="sw" role="switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={onClick}>
-      <i />
-    </button>
-  );
-}
-
 /** Set `ready` once the app honors the preference. */
 function Toggle({ id, name, help, ready = false }: SettingProps<Flag>) {
   const t = useT();
@@ -164,26 +155,15 @@ function Choice<K extends keyof Preferences>({ id, name, help, ready = false, op
   );
 }
 
-// The long comment shows whether lines wrap.
-const sample = `-- Orders that still count. This line is long on purpose, to show what happens to text that does not fit in the width of the editor: it scrolls or wraps.
-select id, total from orders where status <> 'void';`;
-
 function Editor() {
-  const t = useT();
-  const { uppercaseKeywords, tabWidth } = usePreferences((s) => s.values);
   return (
     <>
-      <Choice ready id="fontSize" name="Code font size" help="Fira Code" options={[[12, "12 px"], [13, "13 px"], [15, "15 px"], [17, "17 px"]]} />
-      <Choice ready id="tabWidth" name="Tab width" help="Spaces per indent" options={[[2, "2"], [4, "4"]]} />
+      <EditorFont />
+      <Choice ready id="indentWith" name="Indent using" help="What the Tab key inserts. To leave the editor, press Esc and then Tab" options={[["spaces", "Spaces"], ["tabs", "Tabs"]]} />
+      <Choice ready id="tabWidth" name="Indent width" help="Columns per indent level" options={[[2, "2"], [4, "4"], [8, "8"]]} />
       <Toggle ready id="autocomplete" name="Autocomplete" help="Suggest tables, columns and keywords" />
       <Toggle ready id="uppercaseKeywords" name="Uppercase keywords" help="Applied when you press Format" />
       <Toggle ready id="wrapLines" name="Wrap long lines" help="Instead of scrolling sideways" />
-      <div className="editor-sample">
-        <div className="cap">{t("Preview")}</div>
-        <div className="editor-preview">
-          <Preview text={formatSql(sample, { uppercase: uppercaseKeywords, tabWidth }) ?? sample} />
-        </div>
-      </div>
     </>
   );
 }

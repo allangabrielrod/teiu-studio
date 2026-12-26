@@ -283,3 +283,22 @@ a.item.on:hover{background:var(--selected)}
 .upriv small{position:absolute;left:0;right:0;bottom:0;line-height:11px}
 .ulab{gap:6px}.dbox .gsql{padding:8px 0}
 .dbox>.urowf:last-child{margin-top:4px}
+/* editor font settings */
+.fcard{padding:14px 16px 18px;border-bottom:1px solid var(--border)}
+.fhead{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:10px}
+.fgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;align-items:start}
+.fctl{display:flex;flex-direction:column}
+.frow{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:48px}
+.frow>span{display:flex;flex-direction:column;min-width:0}
+.frow small{color:var(--muted);font-size:12px}
+.frow select,.frow input{width:230px;flex:none}
+.frow .sw{flex:none}
+.fwarn{padding:8px 10px;margin:2px 0 6px;font-size:12px;border:1px solid var(--border-strong);border-left:3px solid var(--accent);border-radius:6px}
+.fstep{display:flex;align-items:center;border:1px solid var(--border-strong);border-radius:8px;overflow:hidden}
+.fstep button{width:34px;height:32px;border:0;background:transparent;font-size:16px}
+.fstep button:disabled{opacity:.35;cursor:default}
+.fstep output{min-width:58px;text-align:center}
+.fprev .cap{padding:0 0 6px}
+.fprev .code{border:1px solid var(--border);border-radius:8px;padding:12px 14px;overflow:auto}
+.fprev .c,.fprev .ws{color:var(--muted)}
+.fprev .ws{opacity:.55}

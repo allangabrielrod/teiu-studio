@@ -3,7 +3,8 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../ipc", () => ({ api: {}, toDbError: (e: unknown) => ({ kind: "other", message: String(e) }) }));
+const installedFonts = vi.hoisted(() => vi.fn(async (): Promise<string[]> => []));
+vi.mock("../../ipc", () => ({ api: { installedFonts }, toDbError: (e: unknown) => ({ kind: "other", message: String(e) }) }));
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 // jsdom lays nothing out.
@@ -21,7 +22,9 @@ describe("Editor section", () => {
   const show = () => act(async () => root.render(createElement(Editor)));
   const button = (group: string, label: string) =>
     [...host.querySelectorAll<HTMLButtonElement>(`[aria-label="${group}"] button`)].find((b) => b.textContent === label)!;
-  const preview = () => host.querySelector(".editor-preview .cm-content")!.textContent;
+  const preview = () => host.querySelector(".fprev pre")!.textContent;
+  const click = (label: string) => act(async () => host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!.click());
+  const options = () => [...host.querySelectorAll("option")].map((o) => o.textContent);
 
   beforeEach(() => {
     usePreferences.setState({ values: defaults });
@@ -38,7 +41,7 @@ describe("Editor section", () => {
     await show();
 
     // Act
-    await act(async () => button("Tab width", "4").click());
+    await act(async () => button("Indent width", "4").click());
 
     // Assert
     expect(usePreferences.getState().values.tabWidth).toBe(4);
@@ -63,14 +66,72 @@ describe("Editor section", () => {
     expect(preview()).toContain("select");
   });
 
-  it("shows the preview in the chosen font size", async () => {
+  it("indents the preview with a dot for each space", async () => {
     // Arrange
     await show();
 
     // Act
-    await act(async () => usePreferences.getState().set("fontSize", 15));
+    await act(async () => button("Indent width", "4").click());
 
     // Assert
-    expect(host.querySelector<HTMLElement>(".editor-preview .cm-editor")!.style.fontSize).toBe("15px");
+    expect(preview()).toContain("····AND");
+  });
+
+  it("indents the preview with an arrow when tabs are chosen", async () => {
+    // Arrange
+    await show();
+
+    // Act
+    await act(async () => button("Indent using", "Tabs").click());
+
+    // Assert
+    expect(preview()).toContain("→ AND");
+  });
+
+  it("makes the font one pixel larger", async () => {
+    // Arrange
+    await show();
+
+    // Act
+    await click("Larger");
+
+    // Assert
+    expect(usePreferences.getState().values.fontSize).toBe(14);
+  });
+
+  it("stops at the smallest font size", async () => {
+    // Arrange
+    usePreferences.setState({ values: { ...defaults, fontSize: 10 } });
+
+    // Act
+    await show();
+
+    // Assert
+    expect(host.querySelector<HTMLButtonElement>('button[aria-label="Smaller"]')!.disabled).toBe(true);
+  });
+
+  it("offers the fonts installed on the computer, without repeating the bundled ones", async () => {
+    // Arrange
+    installedFonts.mockResolvedValueOnce(["Fira Code", "Menlo"]);
+
+    // Act
+    await show();
+
+    // Assert
+    expect(options()).toEqual(["Fira Code", "JetBrains Mono", "Source Code Pro", "IBM Plex Mono", "Menlo", "Other installed font…"]);
+  });
+
+  it("warns when the typed font is not found", async () => {
+    // Arrange
+    // Every text measures the same, as when no such font exists.
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ measureText: () => ({ width: 100 }) } as never);
+    usePreferences.setState({ values: { ...defaults, fontFamily: "custom", customFont: "No Such Mono" } });
+
+    // Act
+    await show();
+
+    // Assert
+    expect(host.querySelector('[role="alert"]')!.textContent).toContain("Fira Code is used instead");
+    vi.restoreAllMocks();
   });
 });

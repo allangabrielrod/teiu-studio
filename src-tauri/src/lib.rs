@@ -6,6 +6,7 @@ mod cql;
 mod document_commands;
 pub mod drivers;
 pub mod export;
+mod fonts;
 pub mod guard;
 mod history;
 pub mod import;
@@ -91,6 +92,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            fonts::installed_fonts,
             commands::list_connections,
             commands::test_connection,
             commands::trust_host_key,
