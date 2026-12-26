@@ -1,0 +1,57 @@
+name: Site
+
+# Publishes site/ and install.sh to https://teiu.studio, with the downloads of the newest release.
+on:
+  push:
+    branches: [master]
+    paths: ["site/**", "install.sh", ".github/workflows/site.yml"]
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site
+  cancel-in-progress: false
+
+jobs:
+  # A release runs from its tag, which may not deploy, so it starts the workflow on master.
+  released:
+    name: Publish after a release
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - run: gh workflow run site.yml --ref master --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  deploy:
+    name: Deploy
+    if: github.event_name != 'release' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build with the newest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # /releases/latest skips pre-releases, and this token also lists drafts.
+          version=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq 'map(select(.draft | not))[0].tag_name')
+          test -n "$version"
+          site/build.sh "$version" dist-site
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist-site
+      - id: deploy
+        uses: actions/deploy-pages@v5

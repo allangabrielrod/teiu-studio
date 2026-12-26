@@ -6,6 +6,10 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- An install script for macOS and Linux: `curl -fsSL … | sh`, see the README.
+
 ## [0.5.0] - 2026-12-26
 
 ### Added
