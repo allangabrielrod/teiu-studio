@@ -18,7 +18,7 @@ describe("Settings", () => {
 
     // Assert
     const names = [...html.matchAll(/class="nav"[^>]*>([^<]+)</g)].map((m) => m[1]);
-    expect(names).toEqual(["Themes", "Language", "Editor", "Connections and safety", "Backups", "Shortcuts", "About"]);
+    expect(names).toEqual(["Themes", "Language", "Editor", "Connections and safety", "Backups", "Updates", "Shortcuts", "About"]);
   });
 
   it("offers a preview card for every theme", () => {

@@ -64,6 +64,10 @@ The installers are not signed with a developer certificate, so the first opening
 
 `SHA256SUMS`, in the same release, lets you check a download. Backup and restore of PostgreSQL and MySQL use their client tools (`pg_dump` and `pg_restore`, `mysqldump` and `mysql`); if they are missing, the app offers to download them.
 
+### Updates
+
+The app looks for a newer version at launch and once a day by reading one file from GitHub, and shows a button when there is one. It never installs or restarts without you asking. **Settings › Updates** turns the check off. Versions up to 0.5.0 cannot update themselves: install the next one by hand.
+
 ## Requirements
 
 A server to connect to. The oldest supported versions are PostgreSQL 15, MySQL 8.4, SQL Server 2017, Oracle 19c, MongoDB 7.0, Redis 6.2 and Cassandra 4.0; older ones connect with a warning, and MariaDB is not supported. Not every version was tried: see [server versions](SPEC.md#server-versions).
