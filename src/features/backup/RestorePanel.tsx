@@ -94,11 +94,13 @@ export function RestorePanel({ picked, databases }: { picked: Picked; databases:
             <input type="password" autoComplete="off" value={password} onChange={(e) => setPassword(e.target.value)} />
           </label>
         )}
-        <span className="mu" style={{ flex: 1, minWidth: 220 }}>
+        <div className="restore-text mu" style={{ flex: 1, minWidth: 220 }}>
+          <span>
           {replace ? t(note, picked.database) : t("A new database leaves your current data untouched.")}
           {mysql && picked.source.kind === "file" && <><br />{t("The statements of the file run with your user's rights. Restore only files you trust.")}</>}
-        </span>
-        {reason && <span className="restore-blocked" role="status">{t(reason)}</span>}
+          </span>
+        </div>
+        {reason && <span className="restore-blocked restore-text" role="status">{t(reason)}</span>}
         {locked && !active.readOnly && connected && (
           <button className="btn" onClick={() => void useApp.getState().setWritable(true)}>{t("Enable writing")}</button>
         )}

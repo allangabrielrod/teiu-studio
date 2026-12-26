@@ -314,7 +314,9 @@ dialog.approval::backdrop { background: transparent; }
 /* Backup */
 .checks { display: flex; flex-direction: column; justify-content: flex-end; gap: var(--space-8); }
 .restore-body { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-12); padding: var(--space-12); }
-.restore-blocked { align-self: center; font-weight: 600; color: var(--danger); }
+/* As tall as the controls of the row, which sit on its bottom, so that all centers meet. */
+.restore-text { display: flex; align-items: center; min-height: 32px; }
+.restore-blocked { font-weight: 600; color: var(--danger); }
 .server-file { align-items: flex-end; }
 .server-file > .field { flex: 1; }
 .server-path { padding-bottom: var(--space-4); overflow-wrap: anywhere; white-space: normal; }
