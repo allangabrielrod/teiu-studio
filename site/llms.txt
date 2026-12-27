@@ -1,0 +1,47 @@
+# Teiú Studio
+
+> Teiú Studio is a free, open source desktop database client to connect to, query and manage databases.
+
+- Databases: PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Redis and Cassandra. PostgreSQL is the most complete; support for the others is partial.
+- Systems: macOS 10.15 or later, Linux and Windows, on x64 and ARM64.
+- It is an early version under the MIT license. No account is needed: connections stay on your computer and passwords go to the system password store.
+
+## Features
+
+- Saved connections for development, staging and production, optionally through an SSH tunnel.
+- SQL editor with completion and formatting, result grid, export, saved queries and query history.
+- Table editor and structure, ER diagrams, query plans and a profiler.
+- Import, export, backup and restore. What works differs from one database to another.
+- Confirmation before destructive statements, and production opens read-only.
+- An MCP server for AI assistants, off by default, with permissions per assistant and database and an activity log.
+
+## Install
+
+macOS and Linux:
+
+```sh
+curl -fsSL https://teiu.studio/install.sh | sh
+```
+
+Windows, in PowerShell:
+
+```powershell
+irm https://teiu.studio/install.ps1 | iex
+```
+
+The installers are not signed with a developer certificate. The scripts above open without the system's warning; a download from the releases page is blocked on its first opening on macOS and Windows.
+
+- [Releases](https://github.com/allangabrielrod/teiu-studio/releases): the installers of each version, with their checksums.
+
+## Documentation
+
+- [README](https://raw.githubusercontent.com/allangabrielrod/teiu-studio/master/README.md): features, installation, first use and building from source.
+- [Specification](https://raw.githubusercontent.com/allangabrielrod/teiu-studio/master/SPEC.md): what each screen does, what is done and the limits for each database.
+- [AI access (MCP)](https://github.com/allangabrielrod/teiu-studio/blob/master/SPEC.md#ai-access-mcp): how to set up an assistant, the tools and the permissions.
+- [Architecture](https://raw.githubusercontent.com/allangabrielrod/teiu-studio/master/docs/architecture.md): how the parts of the app connect.
+
+## Project
+
+- [Changelog](https://raw.githubusercontent.com/allangabrielrod/teiu-studio/master/CHANGELOG.md): what changed in each version.
+- [Issues](https://github.com/allangabrielrod/teiu-studio/issues): bugs and requests.
+- [License](https://raw.githubusercontent.com/allangabrielrod/teiu-studio/master/LICENSE.md): MIT.

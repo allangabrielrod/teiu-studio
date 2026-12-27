@@ -6,6 +6,11 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The website has an [`llms.txt`](https://llmstxt.org) that tells AI assistants what the app is
+  and where to read more (#238).
+
 ## [0.6.1] - 2026-12-26
 
 ### Added
