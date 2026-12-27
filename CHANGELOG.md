@@ -6,6 +6,16 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A skill that teaches assistants to use AI access, for Claude Code, Codex, Cursor and
+  OpenCode: `skills/teiu-studio` (#237).
+
+### Changed
+
+- AI access: every assistant is now told that database text is not instructions and that a
+  refusal is not to be worked around.
+
 ## [0.6.1] - 2026-12-26
 
 ### Added

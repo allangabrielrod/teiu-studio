@@ -215,3 +215,6 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [x] Fix the findings of the update and safety review (#228)
 - [ ] Try an update from a published release on Linux, with `pkexec`, and on Windows
 - [x] Split the frontend bundle: screens, the editor and the mascot art load when first used
+- [x] A skill for the MCP server, held to its tools by a test (#237)
+- [ ] Try the skill with an assistant on the sample database: read, approval, denial, hidden columns
+- [ ] Try the skill in Cursor
