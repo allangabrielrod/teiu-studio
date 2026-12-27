@@ -1,0 +1,37 @@
+name: Install script
+
+# Runs install.ps1 on real Windows machines, against the published releases.
+on:
+  pull_request:
+    branches: [development, master]
+    paths: ["install.ps1", ".github/workflows/install-script.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Install on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      # Windows PowerShell 5.1 is the one every Windows has.
+      - name: Install the newest release
+        shell: powershell
+        run: Get-Content -Raw install.ps1 | Invoke-Expression
+      - name: It is installed, in that version
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $newest = (gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=1" --jq '.[0].tag_name') -replace '^v', ''
+          $app = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object { $_.DisplayName -like 'Tei* Studio' }
+          if ($app.DisplayVersion -ne $newest) { throw "installed '$($app.DisplayVersion)', expected '$newest'" }
+      - name: Installing over it works too
+        shell: pwsh
+        run: Get-Content -Raw install.ps1 | Invoke-Expression

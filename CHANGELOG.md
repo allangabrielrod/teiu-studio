@@ -6,6 +6,14 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Install on Windows with `irm https://teiu.studio/install.ps1 | iex` (#232).
+
+### Changed
+
+- The website shows the install command of your system.
+
 ## [0.6.0] - 2026-12-26
 
 ### Added
