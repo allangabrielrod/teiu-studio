@@ -6,6 +6,10 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The scroll bar of results and table data starts below the header, instead of going behind it.
+
 ## [0.6.1] - 2026-12-26
 
 ### Added
