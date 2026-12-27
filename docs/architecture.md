@@ -449,9 +449,12 @@ only writer of `mcp.json` (`mcp_commands.rs`); changing where a connection leads
 it, removes what assistants were given on it.
 
 A call goes through `mcp::service`: server on, token known, connection given, tool allowed,
-checks of the request, approval when the tool is Ask (after which the permissions are read
+checks of the request, approval when the tool is Ask or the statement may remove data and the
+limit is not Allow (after which the permissions are read
 again), then a session with the row and time limits, and the activity log. The session is
-opened as read-only, except for `run_write`, `import` and `restore` after their approval.
+opened as read-only, except for `run_write`, `import` and `restore`, after their approval when
+one is due. On production, which opens without write access, those need
+`Grant::production_writes`; a connection marked read-only never writes.
 
 | File in `src-tauri/src/mcp/` | |
 |---|---|
@@ -488,7 +491,7 @@ the request's nonce. Any failure is a refusal.
 3. Add it to `config::Tool` and to `server::tools` with its schema.
 4. Apply the hidden columns to everything it returns, or name it in
    `Tool::refuses_hidden_columns`, and apply the limits of the grant. A tool that writes data is
-   named in `Tool::changes_data`: it is always asked about, unavailable on production and
+   named in `Tool::changes_data`: it is off on production until confirmed, unavailable on
    read-only connections, and says what is destructive for `Limits::destructive`.
 5. Add tests in `tests/mcp.rs` that try to get past each rule, on every engine.
 

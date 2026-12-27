@@ -1805,8 +1805,9 @@ per database; each tool is **Off**, Ask or Allow.
 | Move data | `export`, `import`* |
 | Backup and restore | `list_backups`, `backup`, `restore`* |
 
-\* Changes data: never more than Ask, and unavailable on production and on read-only
-connections.
+\* Changes data: **Allow** runs it without asking. On production it is **Off** until the user
+types the connection's name, and a connection moved to production does not keep what it had.
+Read-only connections take no writes.
 
 A tool that an engine cannot do, or that a connection does not allow, is not listed for it:
 
@@ -1844,10 +1845,10 @@ What each tool that writes or reads files does:
 | None | nothing |
 | Schema | `describe_schema`, `er_diagram` |
 | Read | Schema, plus `sample_rows`, `run_read`, `saved_queries`, `explain`, `list_backups` |
-| Write | Read, plus `run_write` and `save_query` as Ask; not offered on production |
+| Write | Read, plus `run_write` and `save_query` as Ask |
 
-Limits per assistant and database (default first): `DELETE`, `DROP` and `TRUNCATE` blocked or
-ask; 100, 500 or 1000 rows per result; timeout of 30, 10 or 60 s. Hidden columns (for example
+Limits per assistant and database (default first): `DELETE`, `DROP` and `TRUNCATE` blocked,
+ask or allow; 100, 500 or 1000 rows per result; timeout of 30, 10 or 60 s. Hidden columns (for example
 `*.password_hash`) are never sent, exports included.
 
 With hidden columns the app runs the query and filters the result, and refuses, before
@@ -1882,8 +1883,12 @@ request, with **Deny** and **Allow once**. No answer in 60 seconds means deny, a
 `Escape`; `Enter` presses nothing. The request is shown whole, in the order it is written, with
 control, bidirectional and other invisible characters written as their code points. Requests
 are shown one at a time, the oldest first, and **Allow once** is off for the first second of
-each, so a click meant for something else approves nothing. A tool that changes data is
-asked about every time. An activity log keeps time,
+each, so a click meant for something else approves nothing. A tool set to **Ask** is asked
+about every time, and so is a statement that may remove data unless the limit is **Allow**.
+With both on **Allow** nothing is asked: an assistant can then delete or drop without
+confirmation, including when text it read in the database led it to.
+On production, choosing **Allow**, or the first tool that writes, takes typing the
+connection's name. An activity log keeps time,
 assistant, database, request and result. **Revoke on all databases** removes an assistant's
 access. Passwords and connection settings are never exposed.
 

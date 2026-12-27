@@ -85,7 +85,7 @@ impl Tool {
         }
     }
 
-    /// Whether it changes data: never more than Ask, and unavailable on production.
+    /// Whether it changes data: on production it is given only once confirmed.
     pub fn changes_data(self) -> bool {
         matches!(self, Self::RunWrite | Self::Import | Self::Restore)
     }
@@ -130,6 +130,8 @@ pub enum Destructive {
     #[default]
     Block,
     Ask,
+    /// Runs like any other statement, as the tool's own level says.
+    Allow,
 }
 
 pub const ROW_LIMITS: [u16; 3] = [100, 500, 1000];
@@ -166,6 +168,10 @@ pub struct Grant {
     pub allowed: bool,
     pub tools: BTreeMap<Tool, Access>,
     pub limits: Limits,
+    /// The user typed the connection's name to let this assistant change data
+    /// on production. Without it a tool that writes is off there, so a
+    /// connection moved to production does not keep what it had.
+    pub production_writes: bool,
 }
 
 impl Grant {
@@ -174,14 +180,15 @@ impl Grant {
         if !self.allowed || !tool.applies_to(engine) {
             return Access::Off;
         }
-        let access = self.tools.get(&tool).copied().unwrap_or_default();
-        if !tool.changes_data() {
-            access
-        } else if environment == Environment::Production {
-            Access::Off
-        } else {
-            access.min(Access::Ask)
+        if self.withholds(tool, environment) {
+            return Access::Off;
         }
+        self.tools.get(&tool).copied().unwrap_or_default()
+    }
+
+    /// Whether the tool would change production without that being confirmed.
+    fn withholds(&self, tool: Tool, environment: Environment) -> bool {
+        tool.changes_data() && environment == Environment::Production && !self.production_writes
     }
 
     /// The grant as it may be saved for a connection, or why it may not.
@@ -203,14 +210,22 @@ impl Grant {
         hidden.sort();
         hidden.dedup();
         self.limits.hidden_columns = hidden;
-        for (&tool, access) in &mut self.tools {
-            if !tool.applies_to(engine)
-                || tool.changes_data() && environment == Environment::Production
-            {
-                *access = Access::Off;
-            } else if tool.changes_data() {
-                *access = (*access).min(Access::Ask);
-            }
+        self.production_writes &= environment == Environment::Production;
+        // Removing without asking is confirmed together with writing.
+        if environment == Environment::Production
+            && !self.production_writes
+            && self.limits.destructive == Destructive::Allow
+        {
+            self.limits.destructive = Destructive::Ask;
+        }
+        let withheld: Vec<Tool> = self
+            .tools
+            .keys()
+            .copied()
+            .filter(|&tool| !tool.applies_to(engine) || self.withholds(tool, environment))
+            .collect();
+        for tool in withheld {
+            self.tools.insert(tool, Access::Off);
         }
         Ok(self)
     }
@@ -240,16 +255,9 @@ pub enum Preset {
     Write,
 }
 
-/// The tools a preset sets on a connection of this engine and environment.
-pub fn preset(
-    preset: Preset,
-    engine: Engine,
-    environment: Environment,
-) -> Result<BTreeMap<Tool, Access>> {
+/// The tools a preset sets on a connection of this engine.
+pub fn preset(preset: Preset, engine: Engine) -> BTreeMap<Tool, Access> {
     use Tool::*;
-    if preset == Preset::Write && environment == Environment::Production {
-        return Err(DbError::other("Write is not offered on production"));
-    }
     let schema: &[Tool] = &[DescribeSchema, ErDiagram];
     let read: &[Tool] = &[SampleRows, RunRead, SavedQueries, Explain, ListBackups];
     let write: &[Tool] = &[RunWrite, SaveQuery];
@@ -259,7 +267,7 @@ pub fn preset(
         Preset::Read => ([schema, read].concat(), &[]),
         Preset::Write => ([schema, read].concat(), write),
     };
-    Ok(TOOLS
+    TOOLS
         .into_iter()
         .map(|tool| {
             let access = if !tool.applies_to(engine) {
@@ -273,7 +281,7 @@ pub fn preset(
             };
             (tool, access)
         })
-        .collect())
+        .collect()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -413,6 +421,7 @@ mod tests {
             allowed: true,
             tools: BTreeMap::from([(tool, access)]),
             limits: Limits::default(),
+            production_writes: false,
         }
     }
 
@@ -479,7 +488,7 @@ mod tests {
     }
 
     #[test]
-    fn never_allows_a_write_tool_without_asking() {
+    fn allows_a_write_tool_without_asking() {
         // Arrange
         let grant = grant(Tool::RunWrite, Access::Allow);
 
@@ -487,11 +496,11 @@ mod tests {
         let access = grant.access(Tool::RunWrite, Engine::Postgres, Environment::Development);
 
         // Assert
-        assert_eq!(access, Access::Ask);
+        assert_eq!(access, Access::Allow);
     }
 
     #[test]
-    fn gives_no_write_tool_on_production() {
+    fn gives_no_write_tool_on_production_before_it_is_confirmed() {
         // Arrange
         let grant = grant(Tool::Restore, Access::Ask);
 
@@ -503,7 +512,50 @@ mod tests {
     }
 
     #[test]
-    fn saves_a_write_tool_asked_for_on_production_as_off() {
+    fn gives_a_write_tool_on_production_once_confirmed() {
+        // Arrange
+        let grant = Grant {
+            production_writes: true,
+            ..grant(Tool::RunWrite, Access::Allow)
+        };
+
+        // Act
+        let access = grant.access(Tool::RunWrite, Engine::Postgres, Environment::Production);
+
+        // Assert
+        assert_eq!(access, Access::Allow);
+    }
+
+    #[test]
+    fn forgets_the_production_confirmation_outside_production() {
+        // Arrange
+        let grant = Grant {
+            production_writes: true,
+            ..grant(Tool::RunWrite, Access::Allow)
+        };
+
+        // Act
+        let saved = grant.checked(Engine::Postgres, Environment::Development);
+
+        // Assert
+        assert!(!saved.unwrap().production_writes);
+    }
+
+    #[test]
+    fn asks_about_removing_data_on_production_until_it_is_confirmed() {
+        // Arrange
+        let mut grant = Grant::default();
+        grant.limits.destructive = Destructive::Allow;
+
+        // Act
+        let saved = grant.checked(Engine::Postgres, Environment::Production);
+
+        // Assert
+        assert_eq!(saved.unwrap().limits.destructive, Destructive::Ask);
+    }
+
+    #[test]
+    fn saves_an_unconfirmed_write_tool_on_production_as_off() {
         // Arrange
         let grant = grant(Tool::Import, Access::Ask);
 
@@ -556,18 +608,9 @@ mod tests {
     }
 
     #[test]
-    fn offers_no_write_preset_on_production() {
-        // Act
-        let tools = preset(Preset::Write, Engine::Postgres, Environment::Production);
-
-        // Assert
-        assert!(tools.is_err());
-    }
-
-    #[test]
     fn sets_the_write_tools_of_the_write_preset_to_ask() {
         // Act
-        let tools = preset(Preset::Write, Engine::Mysql, Environment::Staging).unwrap();
+        let tools = preset(Preset::Write, Engine::Mysql);
 
         // Assert
         assert_eq!(tools[&Tool::RunWrite], Access::Ask);
@@ -576,7 +619,7 @@ mod tests {
     #[test]
     fn leaves_the_diagram_off_for_redis() {
         // Act
-        let tools = preset(Preset::Read, Engine::Redis, Environment::Development).unwrap();
+        let tools = preset(Preset::Read, Engine::Redis);
 
         // Assert
         assert_eq!(tools[&Tool::ErDiagram], Access::Off);

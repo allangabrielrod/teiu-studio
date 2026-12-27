@@ -110,12 +110,35 @@ describe("AI access", () => {
     expect(mcp.setGrant).toHaveBeenCalledWith("a", "c", expect.objectContaining({ tools: { run_read: "allow" } }));
   });
 
-  it("does not offer a write preset on production", async () => {
+  const onProduction = { ...connection, environment: "production" as const };
+  const pickAllow = () => click(button("Allow", group("Run write query")));
+
+  it("saves nothing on production before the name is typed", async () => {
+    // Arrange
+    await render(onProduction);
+
     // Act
-    await render({ ...connection, environment: "production" });
+    await pickAllow();
 
     // Assert
-    expect(button("Write", group("Preset for shop")).disabled).toBe(true);
+    expect(mcp.setGrant).not.toHaveBeenCalled();
+  });
+
+  it("lets an assistant write to production once the name is typed", async () => {
+    // Arrange
+    await render(onProduction);
+    await pickAllow();
+    const input = document.querySelector<HTMLInputElement>("form input[value='']")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "shop");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+    // Act
+    await click(button("Allow", input.closest("form")!));
+
+    // Assert
+    expect(mcp.setGrant).toHaveBeenCalledWith("a", "c", expect.objectContaining({ productionWrites: true, tools: { run_write: "allow" } }));
   });
 
   it("advises a user that cannot write where only the app guards reads", async () => {

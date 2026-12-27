@@ -31,7 +31,18 @@ fn all(hidden: &[&str], destructive: Destructive) -> Grant {
             hidden_columns: hidden.iter().map(|h| (*h).to_owned()).collect(),
             ..Limits::default()
         },
+        production_writes: false,
     }
+}
+
+/// Every tool allowed to run without asking, on production too.
+fn unattended(destructive: Destructive) -> Grant {
+    let mut grant = all(&[], destructive);
+    for access in grant.tools.values_mut() {
+        *access = Access::Allow;
+    }
+    grant.production_writes = true;
+    grant
 }
 
 /// Something to do while the user is looking at a request.
@@ -281,6 +292,61 @@ macro_rules! sql_tools {
             }
 
             #[tokio::test]
+            async fn writes_to_production_without_asking_once_confirmed() {
+                need!($engine);
+                // Arrange
+                let table = table("prod").await;
+                let mut server = profile(Engine::$engine);
+                server.environment = Environment::Production;
+                let app = App::with(server, unattended(Destructive::Block), false).await;
+                let sql = format!("INSERT INTO {} (id, name) VALUES (2, 'bia')", table.name);
+
+                // Act
+                let written = app.write(&sql).await;
+
+                // Assert
+                assert_eq!(
+                    (written.map(|w| w["done"] == true), app.asked(), table.contents().await.len()),
+                    (Ok(true), Vec::new(), 2)
+                );
+            }
+
+            #[tokio::test]
+            async fn removes_data_without_asking_when_both_are_allowed() {
+                need!($engine);
+                // Arrange
+                let table = table("free").await;
+                let app = App::with(profile(Engine::$engine), unattended(Destructive::Allow), false).await;
+
+                // Act
+                let written = app.write(&format!("TRUNCATE TABLE {}", table.name)).await;
+
+                // Assert
+                assert_eq!(
+                    (written.map(|w| w["done"] == true), app.asked(), table.contents().await.len()),
+                    (Ok(true), Vec::new(), 0)
+                );
+            }
+
+            #[tokio::test]
+            async fn asks_before_removing_data_even_from_a_tool_that_runs_on_its_own() {
+                need!($engine);
+                // Arrange
+                let table = table("asked").await;
+                let app = App::with(profile(Engine::$engine), unattended(Destructive::Ask), false).await;
+                let sql = format!("DELETE FROM {}", table.name);
+
+                // Act
+                let written = app.write(&sql).await;
+
+                // Assert
+                assert_eq!(
+                    (written.is_err(), app.asked(), table.contents().await),
+                    (true, vec![sql], table.unchanged())
+                );
+            }
+
+            #[tokio::test]
             async fn blocks_everything_that_could_remove_data() {
                 need!($engine);
                 // Arrange
@@ -477,7 +543,7 @@ async fn explains_a_read_without_naming_a_machine() {
 }
 
 #[tokio::test]
-async fn offers_no_tool_that_changes_data_on_production_or_read_only_connections() {
+async fn offers_no_tool_that_changes_data_on_unconfirmed_production_or_read_only_connections() {
     // Arrange
     let mut production = profile(Engine::Postgres);
     production.environment = Environment::Production;
@@ -486,8 +552,12 @@ async fn offers_no_tool_that_changes_data_on_production_or_read_only_connections
 
     // Act
     let mut offered = Vec::new();
-    for server in [production, read_only] {
-        let app = App::with(server, all(&[], Destructive::Ask), true).await;
+    let cases = [
+        (production, all(&[], Destructive::Ask)),
+        (read_only, unattended(Destructive::Allow)),
+    ];
+    for (server, grant) in cases {
+        let app = App::with(server, grant, true).await;
         let listed = app.call_list().await;
         for tool in ["run_write", "import", "restore"] {
             if listed.contains(tool) || app.call(tool, json!({})).await.is_ok() {

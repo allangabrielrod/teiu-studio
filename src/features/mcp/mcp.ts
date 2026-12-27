@@ -13,6 +13,7 @@ export const toolGroups: [string, [McpTool, string][]][] = [
 /** What an assistant has on a connection it was never given. */
 export const noGrant: McpGrant = {
   allowed: false,
+  productionWrites: false,
   tools: {},
   limits: { destructive: "block", rows: 100, timeoutSeconds: 30, hiddenColumns: [] },
 };
@@ -20,17 +21,42 @@ export const noGrant: McpGrant = {
 /** The access a tool has on a connection, as the backend would give it were the connection allowed. */
 export function accessOf(grant: McpGrant, info: McpToolInfo, engine: Engine, environment: Environment): McpAccess {
   if (!info.engines.includes(engine)) return "off";
-  const access = grant.tools[info.tool] ?? "off";
-  if (!info.changesData) return access;
-  if (environment === "production") return "off";
-  return access === "allow" ? "ask" : access;
+  if (info.changesData && environment === "production" && !grant.productionWrites) return "off";
+  return grant.tools[info.tool] ?? "off";
 }
 
 /** Whether the interface may offer this level of a tool on a connection. */
-export function offers(access: McpAccess, info: McpToolInfo, engine: Engine, environment: Environment) {
-  if (access === "off") return true;
-  if (!info.available || !info.engines.includes(engine)) return false;
-  return !info.changesData || (environment !== "production" && access === "ask");
+export function offers(access: McpAccess, info: McpToolInfo, engine: Engine) {
+  return access === "off" || (info.available && info.engines.includes(engine));
+}
+
+/** The grant as it really stands: what production withholds until confirmed is not carried into an edit. */
+export function standing(grant: McpGrant, tools: McpToolInfo[], environment: Environment): McpGrant {
+  if (environment !== "production" || grant.productionWrites) return grant;
+  const withheld = tools.filter((tool) => tool.changesData).map((tool) => [tool.tool, "off"] as const);
+  const { destructive } = grant.limits;
+  return {
+    ...grant,
+    tools: { ...grant.tools, ...Object.fromEntries(withheld) },
+    limits: { ...grant.limits, destructive: destructive === "allow" ? "ask" : destructive },
+  };
+}
+
+const rank: Record<McpAccess, number> = { off: 0, ask: 1, allow: 2 };
+
+/**
+ * Whether going from one grant to another lets an assistant do more to production:
+ * write for the first time, write without asking, or remove without asking.
+ */
+export function needsConfirmation(before: McpGrant, after: McpGrant, tools: McpToolInfo[], environment: Environment) {
+  if (environment !== "production") return false;
+  if (after.limits.destructive === "allow" && before.limits.destructive !== "allow") return true;
+  return tools.some((tool) => {
+    if (!tool.changesData) return false;
+    const to = after.tools[tool.tool] ?? "off";
+    if (rank[to] <= rank[before.tools[tool.tool] ?? "off"]) return false;
+    return to === "allow" || !before.productionWrites;
+  });
 }
 
 interface McpStore {

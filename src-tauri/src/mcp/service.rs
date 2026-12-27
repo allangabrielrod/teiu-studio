@@ -107,7 +107,7 @@ const NOT_AVAILABLE: &str = "No connection with that id is available to you. \
 const OFF: &str = "The MCP server is off. It is turned on in Teiú Studio, under AI access.";
 const UNKNOWN: &str = "This assistant is not known to Teiú Studio. Add it under AI access and \
     copy its configuration again.";
-const READ_ONLY: &str = "This connection is read-only or on production, so nothing is changed";
+const READ_ONLY: &str = "This connection is read-only, so nothing is changed";
 const WITH_HIDDEN: &str = "is not available while this connection has hidden columns, since what \
     it gives cannot be cleaned of them";
 const BLOCKED: &str = "This could delete, drop or truncate data, which is blocked for this \
@@ -323,8 +323,10 @@ impl Service {
             )
             .await?;
 
-        // What changes data is always asked about, whatever the grant says.
-        if access == Access::Ask || tool.changes_data() {
+        // A statement that removes data is asked about unless the limit allows it,
+        // even by a tool that otherwise runs on its own.
+        let removes = call.destructive && grant.limits.destructive != Destructive::Allow;
+        if access == Access::Ask || removes {
             self.approve(
                 &assistant,
                 &profile,
@@ -369,6 +371,7 @@ impl Service {
             }
         };
         let mut rows = None;
+        let mut destructive = false;
         let (action, statement) = match tool {
             Tool::RunRead | Tool::Explain => {
                 let args: ReadArgs = parsed(arguments)?;
@@ -408,7 +411,8 @@ impl Service {
                 }
                 let write = engine.check_write(&args, hidden).map_err(refused)?;
                 noted.request = redact_for(profile.engine, &write.statement);
-                blocked(write.destructive)?;
+                destructive = write.destructive;
+                blocked(destructive)?;
                 rows = write.rows;
                 (Action::Write(args), write.statement)
             }
@@ -454,7 +458,8 @@ impl Service {
                     plan.summary
                 );
                 noted.request = redact_for(profile.engine, &statement);
-                blocked(plan.destructive)?;
+                destructive = plan.destructive;
+                blocked(destructive)?;
                 rows = plan.rows;
                 (Action::Import(plan), statement)
             }
@@ -473,7 +478,8 @@ impl Service {
                 let plan = RestorePlan::new(&self.dir, profile, args).map_err(refused)?;
                 let statement = plan.statement();
                 noted.request.clone_from(&statement);
-                blocked(plan.replace)?;
+                destructive = plan.replace;
+                blocked(destructive)?;
                 (Action::Restore(plan), statement)
             }
         };
@@ -481,6 +487,7 @@ impl Service {
             action,
             statement,
             rows,
+            destructive,
         })
     }
 
@@ -697,13 +704,21 @@ impl Service {
                 .await
                 .map_err(|_| unreachable());
         }
-        // Only for what the user approved; never on these.
-        if profile.opens_read_only() {
+        // The grant was checked before this; a read-only connection never writes.
+        if profile.read_only {
             return Err(refused(READ_ONLY));
         }
-        open_session(profile.clone(), secrets, &self.dir)
+        let session = open_session(profile.clone(), secrets, &self.dir)
             .await
-            .map_err(|_| unreachable())
+            .map_err(|_| unreachable())?;
+        // Production opens without write access, which the grant confirmed.
+        if profile.opens_read_only() {
+            session
+                .set_writable(true)
+                .await
+                .map_err(|_| unreachable())?;
+        }
+        Ok(session)
     }
 }
 
@@ -743,6 +758,8 @@ struct Call {
     statement: String,
     /// Rows it would change, when that is known.
     rows: Option<u64>,
+    /// Whether it deletes, drops or truncates, or might.
+    destructive: bool,
 }
 
 enum Action {
@@ -777,7 +794,7 @@ fn access(grant: &Grant, tool: Tool, profile: &Profile) -> std::result::Result<A
             "{name} is off for this assistant on this connection"
         )));
     }
-    if tool.changes_data() && profile.opens_read_only() {
+    if tool.changes_data() && profile.read_only {
         return Err(refused(READ_ONLY));
     }
     if tool.refuses_hidden_columns() && !grant.limits.hidden_columns.is_empty() {
