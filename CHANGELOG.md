@@ -6,6 +6,8 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-26
+
 ### Added
 
 - Install on Windows with `irm https://teiu.studio/install.ps1 | iex` (#232).
