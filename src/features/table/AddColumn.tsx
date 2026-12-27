@@ -5,6 +5,7 @@ import { api, toDbError, type ColumnDefinition, type DbError } from "../../ipc";
 import { Code } from "../code/Code";
 import { tableRef, type OpenTable } from "./store";
 import { errorDetail, errorMessage } from "../../app/errors";
+import { useUnsaved } from "../update/unsaved";
 
 interface Props {
   table: OpenTable;
@@ -23,6 +24,7 @@ export function AddColumn({ table, onClose, onAdded }: Props) {
   const [error, setError] = useState<DbError | null>(null);
   const [applying, setApplying] = useState(false);
   const edits = useRef(0);
+  useUnsaved(!!column.name || !!column.dataType || !!column.default);
 
   // A Cassandra column is added empty: it has no default and cannot be required.
   const cassandra = engineOf(active).id === "cassandra";

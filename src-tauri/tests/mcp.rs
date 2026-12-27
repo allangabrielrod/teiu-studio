@@ -143,6 +143,7 @@ fn grant(hidden: &[&str]) -> Grant {
             hidden_columns: hidden.iter().map(|h| (*h).to_owned()).collect(),
             ..Limits::default()
         },
+        production_writes: false,
     }
 }
 

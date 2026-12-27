@@ -33,7 +33,7 @@ Teiú Studio supports **PostgreSQL** and, in part, **MySQL**, **SQL Server**, **
 - Users, groups and table privileges on PostgreSQL, MySQL, SQL Server and Oracle
 - Backup and restore, also scheduled, with `pg_dump` and `pg_restore`, and a PostgreSQL SQL dump
 - Confirmation before destructive statements, and production read-only until you enable writing
-- AI access over MCP: each assistant gets only the databases and tools you allow, with approval on request and an activity log ([details](SPEC.md#ai-access-mcp))
+- AI access over MCP: each assistant gets only the databases and tools you allow, asking you or not as you choose, with an activity log ([details](SPEC.md#ai-access-mcp))
 - Fifteen themes, in English, Português, Español or 简体中文
 
 See [TASKS.md](TASKS.md) for what is next.
@@ -47,6 +47,12 @@ curl -fsSL https://teiu.studio/install.sh | sh
 ```
 
 On Linux it installs the `.deb` or `.rpm` with `sudo`, or else the AppImage. A download made this way is not quarantined by macOS, so the app opens without the warning described below.
+
+On Windows, in PowerShell, this does the same for your user, without the SmartScreen warning:
+
+```powershell
+irm https://teiu.studio/install.ps1 | iex
+```
 
 Or download the installer for your system from the [releases](https://github.com/allangabrielrod/teiu-studio/releases) page: `arm64` for Apple silicon and other ARM computers, `x64` for the rest.
 

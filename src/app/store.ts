@@ -228,9 +228,10 @@ export const useApp = create<State>()((set, get) => {
     toast: "",
 
     async load() {
-      // Before anything is shown, so no tab is typed into and then replaced.
+      // Before anything is shown, so no tab is typed into and then replaced. Only at the
+      // start: this also runs when the connections change.
       try {
-        const session = await api.takeSession();
+        const session = get().loaded ? null : await api.takeSession();
         if (session?.tabs.length) {
           tabSeq = Math.max(...session.tabs.map((t) => t.id), tabSeq);
           set((s) => {

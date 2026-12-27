@@ -4,6 +4,7 @@ import { create } from "zustand";
 import { api, toDbError, type DbError, type UpdateInfo, type UpdateProgress } from "../../ipc";
 import { useApp } from "../../app/store";
 import { usePreferences } from "../settings/preferences";
+import { dropTabs, keepTabs, saveTabs } from "./tabs";
 
 export type Status = "idle" | "checking" | "current" | "available" | "downloading" | "ready" | "onQuit" | "installing" | "error";
 export interface Failure {
@@ -50,17 +51,10 @@ interface State {
   dismiss(): void;
 }
 
-/** Stops saving the tabs as they change. */
-let stopKeeping: (() => void) | null = null;
-
-const session = () => {
-  const { tabs, tabId } = useApp.getState();
-  return { tabs, tabId };
-};
-
-function stopKeepingTabs() {
-  stopKeeping?.();
-  stopKeeping = null;
+/** Nothing is left to install on quit, nor tabs to bring back after it. */
+async function disarm() {
+  await api.forgetUpdateOnQuit().catch(() => {});
+  await dropTabs();
 }
 
 export const useUpdate = create<State>()((set, get) => ({
@@ -125,15 +119,13 @@ export const useUpdate = create<State>()((set, get) => ({
 
   async installOnQuit() {
     try {
-      await api.saveSession(session());
+      await saveTabs();
       await api.installUpdateOnQuit();
     } catch (error) {
+      await disarm();
       return set({ status: "error", failure: { during: "install", error: toDbError(error) } });
     }
-    stopKeepingTabs();
-    stopKeeping = useApp.subscribe((s, before) => {
-      if (s.tabs !== before.tabs || s.tabId !== before.tabId) void api.saveSession(session()).catch(() => {});
-    });
+    keepTabs();
     set({ status: "onQuit", dialog: false });
   },
 
@@ -142,17 +134,18 @@ export const useUpdate = create<State>()((set, get) => ({
     set({ status: "installing", failure: null });
     try {
       // Without the tabs on disk, there is no restart.
-      await api.saveSession(session());
+      await saveTabs();
       await api.installUpdateAndRestart();
     } catch (failed) {
       const error = toDbError(failed);
       // Closing the password prompt leaves things as they were.
       if (error.kind === "cancelled") {
+        // Tabs left on disk would come back later, over newer ones.
+        if (before !== "onQuit") await dropTabs();
         set({ status: before === "onQuit" ? "onQuit" : "ready" });
         return useApp.getState().notify(error.message);
       }
-      stopKeepingTabs();
-      await api.clearSession().catch(() => {});
+      await disarm();
       set({ status: "error", failure: { during: "install", error } });
     }
   },

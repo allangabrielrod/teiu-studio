@@ -6,6 +6,7 @@ import type { Cell, Column } from "../../ipc";
 import { Code } from "../code/Code";
 import * as doc from "./jsonDoc";
 import { JsonTree } from "./JsonTree";
+import { useUnsaved } from "../update/unsaved";
 
 interface Props {
   column: Column;
@@ -31,6 +32,8 @@ export function JsonPanel({ column, where, engine, value, original, clipped, onS
   const panel = useRef<HTMLElement>(null);
   // `null` is SQL NULL, which is not the JSON document `null`.
   const [draft, setDraft] = useState(() => initialDraft(value));
+  const opened = useRef(draft);
+  useUnsaved(draft !== opened.current);
   const error = typeof draft === "string" ? doc.jsonError(draft) : null;
   const root = typeof draft === "string" && error === null ? doc.parseJson(draft) : null;
   const [mode, setMode] = useState<"tree" | "text">(() => (root && root.type !== "scalar" ? "tree" : "text"));

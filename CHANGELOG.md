@@ -6,6 +6,40 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-26
+
+### Added
+
+- Install on Windows with `irm https://teiu.studio/install.ps1 | iex` (#232).
+
+### Changed
+
+- The install scripts and the website offer the newest full release, as the app does.
+- AI access: tools that change data can be set to **Allow**, and `DELETE`, `DROP` and
+  `TRUNCATE` to run without asking. Production can be written to too, after you type the
+  connection's name. The defaults are unchanged: off, and destructive statements blocked
+  (#229).
+- The website shows the install command of your system.
+
+### Fixed
+
+- Updating (#228): declining the password prompt no longer brings old tabs back over newer ones,
+  and an update that failed or was skipped is not installed on quit.
+- Before a restart to update, the app also warns of open transactions, changed MongoDB
+  documents, Redis key imports and exports, and forms being filled in. **Restart now** in
+  Settings gives the same warnings.
+- Typing stays fast after **Install when I quit**.
+- `DROP DOMAIN`, `DROP OPERATOR`, dropping a MySQL partition, MariaDB's `CREATE OR REPLACE
+  TABLE` and MySQL's `PREPARE` of a destructive command ask for confirmation.
+- Saved queries are no longer lost when the app and an assistant save at the same time.
+
+### Security
+
+- The tabs kept for the restart of an update are encrypted.
+- An update has to be signed for the version it is offered as, and on Linux a `.deb` or `.rpm`
+  cannot be changed between its verification and its installation.
+- A query with a password is not saved when its connection was deleted.
+
 ## [0.6.0] - 2026-12-26
 
 ### Added

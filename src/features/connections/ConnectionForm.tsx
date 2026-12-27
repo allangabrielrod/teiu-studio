@@ -6,6 +6,7 @@ import { cassandraHost, engineOf, engines, joinCassandraHost, switchEngine } fro
 import { ConnectionError } from "./ConnectionError";
 import { sshDraft, tunnelSettings, typedSecret, type SshDraft } from "./tunnel";
 import { Art } from "../../theme/Art";
+import { useUnsaved } from "../update/unsaved";
 
 const signIns: [SshMethod, string][] = [["key", "Private key"], ["agent", "SSH agent"], ["password", "Password"]];
 const connectBy: [OracleOptions["connectBy"], string, string][] = [["service", "Service name", "Service name"], ["sid", "SID", "SID"], ["tns", "TNS", "TNS name or descriptor"]];
@@ -36,6 +37,10 @@ export function ConnectionForm({ id }: { id: string | null }) {
   const [busy, setBusy] = useState("");
   /** Raised by Cancel, so a late answer is ignored. */
   const attempt = useRef(0);
+
+  const typed = JSON.stringify([profile, port, sshOn, ssh, password, passphrase, sshPassword, connectionString, savedString]);
+  const opened = useRef(typed);
+  useUnsaved(typed !== opened.current);
 
   const engine = engineOf(profile);
   const sqlServer = engine.id === "sqlserver";

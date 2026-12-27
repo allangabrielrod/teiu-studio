@@ -70,6 +70,23 @@ fn forgets_the_passwords_of_every_saved_connection() {
 }
 
 #[test]
+fn forgets_the_key_of_tabs_that_waited_for_an_update() {
+    // Arrange
+    let temporary = Temporary::new();
+    temporary.write("app/update-session.age", "x");
+    let forgotten = RefCell::new(Vec::new());
+
+    // Act
+    purge(&temporary.app(), &[temporary.app()], |id| {
+        forgotten.borrow_mut().push(id.to_string());
+        Ok(())
+    });
+
+    // Assert
+    assert_eq!(*forgotten.borrow(), ["update-session"]);
+}
+
+#[test]
 fn keeps_the_list_of_connections_when_a_password_stays() {
     // Arrange
     let temporary = Temporary::new();

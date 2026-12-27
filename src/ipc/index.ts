@@ -718,6 +718,10 @@ export const api = {
   },
   cancelUpdateDownload: () => invoke<void>("cancel_update_download"),
   installUpdateOnQuit: () => invoke<void>("install_update_on_quit"),
+  /** Takes back `installUpdateOnQuit`. */
+  forgetUpdateOnQuit: () => invoke<void>("forget_update_on_quit"),
+  /** Whether ending the app now would roll back or cut short work on a server. */
+  uncommittedWork: () => invoke<boolean>("uncommitted_work"),
   /** Returns only if it fails: the app restarts. */
   installUpdateAndRestart: () => invoke<void>("install_update_and_restart"),
   saveSession: (session: Session) => invoke<void>("save_session", { session }),
@@ -959,7 +963,7 @@ export type McpPreset = "none" | "schema" | "read" | "write";
 
 export interface McpLimits {
   /** What happens to DELETE, DROP and TRUNCATE. */
-  destructive: "block" | "ask";
+  destructive: "block" | "ask" | "allow";
   rows: 100 | 500 | 1000;
   timeoutSeconds: 10 | 30 | 60;
   /** `table.column` or `*.column`. */
@@ -969,6 +973,8 @@ export interface McpLimits {
 /** What one assistant may do on one connection. */
 export interface McpGrant {
   allowed: boolean;
+  /** The connection's name was typed to let it change production. */
+  productionWrites: boolean;
   /** A tool that is absent is off. */
   tools: Partial<Record<McpTool, McpAccess>>;
   limits: McpLimits;

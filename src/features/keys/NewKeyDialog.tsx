@@ -6,6 +6,7 @@ import { api, toDbError, type DbError } from "../../ipc";
 import { Code } from "../code/Code";
 import { isReady, newCommands, newProblem, newValue, type NewKey, type NewType, type Row } from "./edit";
 import { labels } from "./ValueEditor";
+import { useUnsaved } from "../update/unsaved";
 
 const TYPES: NewType[] = ["string", "hash", "list", "set", "zset"];
 const blankRow = (id: number): Row => ({ id, a: "", b: "" });
@@ -23,6 +24,7 @@ export function NewKeyDialog({ id, taken, onCreated, onClose }: Props) {
   const [form, setForm] = useState<NewKey>({ name: "", type: "string", ttl: "", text: "", rows: [blankRow(0)] });
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<DbError | null>(null);
+  useUnsaved(!!form.name || !!form.text || form.rows.some((r) => !!r.a || !!r.b));
   const set = (next: Partial<NewKey>) => {
     setFailure(null);
     setForm({ ...form, ...next });

@@ -30,10 +30,10 @@ as_root() {
   fi
 }
 
-# The releases are marked as pre-releases, which /releases/latest skips.
+# The newest full release, which is also where the app looks for updates.
 newest_version() {
-  download "https://api.github.com/repos/$repo/releases?per_page=1" "$tmp/releases.json"
-  sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p' "$tmp/releases.json" | head -n 1
+  download "https://api.github.com/repos/$repo/releases/latest" "$tmp/release.json"
+  sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p' "$tmp/release.json" | head -n 1
 }
 
 verify() {

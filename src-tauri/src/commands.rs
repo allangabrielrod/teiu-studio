@@ -28,6 +28,7 @@ use crate::guard::{self, Risk, RiskKind};
 use crate::history::{Entry, History};
 use crate::import::{self, Format, ImportData, Imported};
 use crate::mcp_commands::McpState;
+use crate::redact;
 use crate::saved::{Library, SavedQueries, SavedQuery};
 use crate::ssh::{self, SshAccess};
 use crate::store::{self, Store};
@@ -93,6 +94,18 @@ impl AppState {
             sessions.remove(id);
         }
         idle
+    }
+
+    /// Whether closing every session now could lose work: an open transaction, or
+    /// a session that is busy or does not answer.
+    async fn may_lose_work(&self) -> bool {
+        let sessions: Vec<_> = self.sessions.lock().await.values().cloned().collect();
+        let asked = sessions.iter().map(|session| async move {
+            tokio::time::timeout(Duration::from_secs(2), session.can_close())
+                .await
+                .unwrap_or(false)
+        });
+        futures_util::future::join_all(asked).await.contains(&false)
     }
 
     pub(crate) async fn session(&self, id: &str) -> Result<Arc<dyn Session>> {
@@ -424,6 +437,12 @@ pub async fn disconnect_if_idle(state: State<'_, AppState>, id: String) -> Resul
     Ok(state.close_if_idle(&id).await)
 }
 
+/// Whether ending the app now would roll back or cut short work on a server.
+#[tauri::command]
+pub async fn uncommitted_work(state: State<'_, AppState>) -> Result<bool> {
+    Ok(state.may_lose_work().await)
+}
+
 #[tauri::command]
 pub async fn tree_children(
     state: State<'_, AppState>,
@@ -588,6 +607,11 @@ impl AppState {
         let Some(sent) = sent else {
             return;
         };
+        let engine = self.store.get(id).map(|p| p.engine).ok();
+        // Its connection was deleted while it ran, so what to mask is not known.
+        if engine.is_none() && redact::may_hold_secret(None, &sent.sql) {
+            return;
+        }
         let entry = Entry {
             id: String::new(),
             connection_id: id.to_owned(),
@@ -595,7 +619,7 @@ impl AppState {
             sql: sent.sql,
             started_at: sent.started_at,
             duration_ms: sent.clock.elapsed().as_millis() as u64,
-            engine: self.store.get(id).map(|p| p.engine).unwrap_or_default(),
+            engine: engine.unwrap_or_default(),
         };
         // The script has already run: failing to remember it must not hide its outcome.
         let _ = self.history.record_run(entry, outcome);
@@ -706,14 +730,14 @@ pub fn save_query(
     mut query: SavedQuery,
 ) -> Result<SavedQuery> {
     // A deleted connection keeps the name it was saved with.
-    let mut engine = Engine::default();
+    let mut engine = None;
     if let Ok(profile) = state.store.get(&query.connection_id) {
         query.connection_name = profile.name;
-        engine = profile.engine;
+        engine = Some(profile.engine);
     }
     // A MongoDB find stays one when its connection is gone, and is masked as one.
     if query.sql.starts_with("find ") {
-        engine = Engine::MongoDb;
+        engine = Some(Engine::MongoDb);
     }
     saved.save_for(engine, query)
 }
@@ -1660,6 +1684,53 @@ mod tests {
 
         // Assert
         assert!(state.session("a").await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn an_open_transaction_may_be_lost() {
+        // Arrange
+        let session = session_with_table().await;
+        session.execute("BEGIN", 1, &mut |_| {}).await.unwrap();
+        let state = connected(session).await;
+
+        // Act
+        let lost = state.may_lose_work().await;
+
+        // Assert
+        assert!(lost);
+    }
+
+    #[tokio::test]
+    async fn an_idle_session_has_nothing_to_lose() {
+        // Arrange
+        let state = connected(session_with_table().await).await;
+
+        // Act
+        let lost = state.may_lose_work().await;
+
+        // Assert
+        assert!(!lost);
+    }
+
+    #[test]
+    fn a_password_run_on_a_deleted_connection_is_not_recorded() {
+        // Arrange
+        let dir = std::env::temp_dir().join(format!("teiu-gone-{}", uuid::Uuid::new_v4()));
+        let known_hosts = dir.join("known_hosts");
+        let state = AppState::new(
+            Store::new(dir.clone()),
+            History::new(dir.clone()),
+            known_hosts,
+        );
+        let sent = Some(Sent::now("ALTER USER bob IDENTIFIED BY s3cret"));
+
+        // Act
+        state.remember("gone", "shop".into(), sent, &Ok(()));
+
+        // Assert
+        let entries = state.history.list().unwrap();
+        let _ = std::fs::remove_dir_all(dir);
+        assert!(entries.is_empty());
     }
 
     #[tokio::test]

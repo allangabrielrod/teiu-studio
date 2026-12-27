@@ -270,7 +270,7 @@ pub fn mcp_preset(
     preset: Preset,
 ) -> Result<BTreeMap<Tool, Access>> {
     let profile = app.store.get(&connection_id)?;
-    config::preset(preset, profile.engine, profile.environment)
+    Ok(config::preset(preset, profile.engine))
 }
 
 /// The newest first.
@@ -400,7 +400,7 @@ mod tests {
     }
 
     #[test]
-    fn saves_a_write_tool_allowed_without_asking_as_ask() {
+    fn keeps_a_write_tool_allowed_without_asking() {
         // Arrange
         let (_folder, state, id) = state();
 
@@ -416,7 +416,7 @@ mod tests {
             .unwrap();
 
         // Assert
-        assert_eq!(saved.tools[&Tool::RunWrite], Access::Ask);
+        assert_eq!(saved.tools[&Tool::RunWrite], Access::Allow);
     }
 
     #[test]

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const checkUpdate = vi.fn();
 const downloadUpdate = vi.fn();
@@ -7,14 +7,16 @@ const installUpdateOnQuit = vi.fn(async () => {});
 const installUpdateAndRestart = vi.fn(async () => {});
 const saveSession = vi.fn(async (_session: unknown) => {});
 const clearSession = vi.fn(async () => {});
+const forgetUpdateOnQuit = vi.fn(async () => {});
 vi.mock("../../ipc", () => ({
-  api: { checkUpdate, downloadUpdate, cancelUpdateDownload, installUpdateOnQuit, installUpdateAndRestart, saveSession, clearSession },
+  api: { checkUpdate, downloadUpdate, cancelUpdateDownload, installUpdateOnQuit, installUpdateAndRestart, saveSession, clearSession, forgetUpdateOnQuit },
   toDbError: (e: unknown) => (typeof e === "object" ? e : { kind: "other", message: String(e) }),
 }));
 const storage = new Map<string, string>();
 vi.stubGlobal("localStorage", { getItem: (k: string) => storage.get(k) ?? null, setItem: (k: string, v: string) => storage.set(k, v) });
 
 const { useUpdate } = await import("./store");
+const { PAUSE, dropTabs } = await import("./tabs");
 const { useApp } = await import("../../app/store");
 const { defaults, usePreferences } = await import("../settings/preferences");
 
@@ -266,6 +268,52 @@ describe("installing", () => {
     expect(clearSession).toHaveBeenCalled();
   });
 
+  it("removes the saved tabs when the password prompt is closed", async () => {
+    // Arrange
+    installUpdateAndRestart.mockRejectedValueOnce({ kind: "cancelled", message: "cancelled" });
+
+    // Act
+    await state().restart();
+
+    // Assert
+    expect(clearSession).toHaveBeenCalled();
+  });
+
+  it("keeps the saved tabs when the prompt is closed but the update waits for the quit", async () => {
+    // Arrange
+    useUpdate.setState({ status: "onQuit" });
+    installUpdateAndRestart.mockRejectedValueOnce({ kind: "cancelled", message: "cancelled" });
+
+    // Act
+    await state().restart();
+
+    // Assert
+    expect(clearSession).not.toHaveBeenCalled();
+  });
+
+  it("no longer installs on quit once a restart failed", async () => {
+    // Arrange
+    useUpdate.setState({ status: "onQuit" });
+    saveSession.mockRejectedValueOnce("disk full");
+
+    // Act
+    await state().restart();
+
+    // Assert
+    expect(forgetUpdateOnQuit).toHaveBeenCalled();
+  });
+
+  it("removes the saved tabs when it cannot wait for the quit", async () => {
+    // Arrange
+    installUpdateOnQuit.mockRejectedValueOnce("broken");
+
+    // Act
+    await state().installOnQuit();
+
+    // Assert
+    expect(clearSession).toHaveBeenCalled();
+  });
+
   it("can wait until the app is quit", async () => {
     // Act
     await state().installOnQuit();
@@ -273,15 +321,59 @@ describe("installing", () => {
     // Assert
     expect(state().status).toBe("onQuit");
   });
+});
 
-  it("keeps saving the tabs while it waits", async () => {
-    // Arrange
+describe("the tabs while the update waits for the quit", () => {
+  const typing = (sql: string) => useApp.getState().setSql(1, sql);
+
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    useUpdate.setState({ status: "ready", info: found });
     await state().installOnQuit();
+    saveSession.mockClear();
+  });
+  afterEach(async () => {
+    await dropTabs();
+    vi.useRealTimers();
+  });
+
+  it("are saved once typing pauses", async () => {
+    // Arrange
+    typing("select 1");
 
     // Act
-    useApp.getState().setSql(1, "select 1");
+    await vi.advanceTimersByTimeAsync(PAUSE);
 
     // Assert
     expect(saveSession).toHaveBeenLastCalledWith(expect.objectContaining({ tabs: [expect.objectContaining({ sql: "select 1" })] }));
+  });
+
+  it("are saved once for many keys", async () => {
+    // Arrange
+    for (const sql of ["s", "se", "sel"]) typing(sql);
+
+    // Act
+    await vi.advanceTimersByTimeAsync(PAUSE);
+
+    // Assert
+    expect(saveSession).toHaveBeenCalledTimes(1);
+  });
+
+  it("are not written over by an older save that is slow", async () => {
+    // Arrange
+    let finish = () => {};
+    saveSession.mockImplementationOnce(() => new Promise<void>((done) => (finish = done)));
+    typing("old");
+    await vi.advanceTimersByTimeAsync(PAUSE);
+    typing("new");
+    await vi.advanceTimersByTimeAsync(PAUSE);
+    const during = saveSession.mock.calls.length;
+
+    // Act
+    finish();
+    await vi.advanceTimersByTimeAsync(0);
+
+    // Assert
+    expect([during, saveSession.mock.calls.length]).toEqual([1, 2]);
   });
 });
