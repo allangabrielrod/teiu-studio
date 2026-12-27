@@ -818,6 +818,7 @@ export const extra: Record<string, [string, string, string]> = {
   "The row changed or no longer exists since it was loaded": ["A linha mudou ou deixou de existir desde que foi carregada", "La fila cambió o dejó de existir desde que se cargó", "该行自加载后已更改或不存在"],
   "The server did not confirm the write: it may or may not have been applied": ["O servidor não confirmou a escrita: ela pode ou não ter sido aplicada", "El servidor no confirmó la escritura: puede haberse aplicado o no", "服务器未确认写入：它可能已应用，也可能未应用"],
   "The server did not trace the statement": ["O servidor não rastreou a instrução", "El servidor no trazó la instrucción", "服务器未跟踪该语句"],
+  "The stored passwords could not be read": ["Não foi possível ler as senhas armazenadas", "No se pudieron leer las contraseñas almacenadas", "无法读取已存储的密码"],
   "The table no longer exists": ["A tabela não existe mais", "La tabla ya no existe", "该表已不存在"],
   "The value of {0} is not a CQL {1}": ["O valor de {0} não é um {1} CQL", "El valor de {0} no es un {1} de CQL", "{0} 的值不是 CQL 的 {1}"],
   "{0} of {1} changes were applied before this one, and they stay": ["{0} de {1} alterações foram aplicadas antes desta, e permanecem", "{0} de {1} cambios se aplicaron antes de este, y se quedan", "此项之前已应用 {0}/{1} 项更改，这些更改仍然保留"],

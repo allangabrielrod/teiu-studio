@@ -7,6 +7,10 @@ use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 use crate::drivers::{DbError, Profile, Result};
 use crate::json_file;
 
+mod vault;
+
+use vault::{Items, Vault};
+
 const SERVICE: &str = "studio.teiu.app";
 
 pub struct Store {
@@ -119,27 +123,50 @@ impl Secrets {
     }
 }
 
+/// The system's password store, an item per account.
+struct System;
+
+impl Items for System {
+    fn read(&self, account: &str) -> Result<Option<String>> {
+        match entry(account)?.get_password() {
+            Ok(secret) => Ok(Some(secret)),
+            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(e) => Err(DbError::other(e)),
+        }
+    }
+
+    fn write(&self, account: &str, value: &str) -> Result<()> {
+        entry(account)?.set_password(value).map_err(DbError::other)
+    }
+
+    fn delete(&self, account: &str) -> Result<()> {
+        match entry(account)?.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(e) => Err(DbError::other(e)),
+        }
+    }
+}
+
+/// On macOS every secret is kept in one item. Elsewhere each has its own: Windows limits
+/// the size of an item.
+static VAULT: LazyLock<Option<Vault<System>>> = LazyLock::new(|| {
+    let lock_file = crate::mcp::config::app_dir().map(|dir| dir.join("vault.lock"));
+    cfg!(target_os = "macos").then(|| Vault::new(System, lock_file))
+});
+
 pub fn password(id: &str) -> Result<String> {
-    SECRETS.get(id, || match entry(id)?.get_password() {
-        Ok(password) => Ok(password),
-        Err(keyring::Error::NoEntry) => Ok(String::new()),
-        Err(e) => Err(DbError::other(e)),
+    SECRETS.get(id, || match &*VAULT {
+        Some(vault) => vault.get(id),
+        None => Ok(System.read(id)?.unwrap_or_default()),
     })
 }
 
 /// An empty password removes the stored one.
 pub fn set_password(id: &str, password: &str) -> Result<()> {
-    SECRETS.set(id, password, || {
-        let entry = entry(id)?;
-        let result = if password.is_empty() {
-            match entry.delete_credential() {
-                Err(keyring::Error::NoEntry) => Ok(()),
-                other => other,
-            }
-        } else {
-            entry.set_password(password)
-        };
-        result.map_err(DbError::other)
+    SECRETS.set(id, password, || match &*VAULT {
+        Some(vault) => vault.set(id, password),
+        None if password.is_empty() => System.delete(id),
+        None => System.write(id, password),
     })
 }
 

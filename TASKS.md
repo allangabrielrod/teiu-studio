@@ -218,3 +218,5 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [x] Keep the grids' scroll bar out from behind the sticky header
 - [ ] Look at the grids' scroll bar in the native window, on macOS, Windows and Linux
 - [x] AI access: unlimited rows per result and query timeout
+- [x] macOS: keep every secret in one Keychain item
+- [ ] Count the Keychain prompts on macOS after an update from a build with the single item
