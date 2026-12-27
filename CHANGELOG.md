@@ -6,6 +6,11 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- AI access: **Rows per result** and **Query timeout** can be **Unlimited**. An answer is
+  still cut at 1 MiB.
+
 ### Fixed
 
 - The scroll bar of results and table data starts below the header, instead of going behind it.

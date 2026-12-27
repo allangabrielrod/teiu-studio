@@ -1848,7 +1848,8 @@ What each tool that writes or reads files does:
 | Write | Read, plus `run_write` and `save_query` as Ask |
 
 Limits per assistant and database (default first): `DELETE`, `DROP` and `TRUNCATE` blocked,
-ask or allow; 100, 500 or 1000 rows per result; timeout of 30, 10 or 60 s. Hidden columns (for example
+ask or allow; 100, 500, 1000 or unlimited rows per result; timeout of 30, 10, 60 s or unlimited. An answer is cut
+at 1 MiB whatever the row limit, and Redis keeps its own 30 s for a reply. Hidden columns (for example
 `*.password_hash`) are never sent, exports included.
 
 With hidden columns the app runs the query and filters the result, and refuses, before

@@ -217,3 +217,4 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [x] Split the frontend bundle: screens, the editor and the mascot art load when first used
 - [x] Keep the grids' scroll bar out from behind the sticky header
 - [ ] Look at the grids' scroll bar in the native window, on macOS, Windows and Linux
+- [x] AI access: unlimited rows per result and query timeout

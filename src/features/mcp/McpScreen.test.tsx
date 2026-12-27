@@ -169,6 +169,19 @@ describe("AI access", () => {
     expect(container.textContent).toContain("Not covered: views and functions");
   });
 
+  it.each(["Rows per result", "Query timeout"])("saves no limit when %s is unlimited", async (rule) => {
+    // Arrange
+    await render();
+    await click(button("Limits"));
+
+    // Act
+    await click(button("Unlimited", group(rule)));
+
+    // Assert
+    const key = rule === "Rows per result" ? "rows" : "timeoutSeconds";
+    expect(mcp.setGrant.mock.lastCall![2].limits[key]).toBeNull();
+  });
+
   it("shows the configuration of a new token once confirmed", async () => {
     // Arrange
     mcp.rotateToken.mockResolvedValue({ assistant, config: token });

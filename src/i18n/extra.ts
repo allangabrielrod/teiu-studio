@@ -826,6 +826,7 @@ export const extra: Record<string, [string, string, string]> = {
   "The row limit must be 100, 500 or 1000": ["O limite de linhas deve ser 100, 500 ou 1000", "El límite de filas debe ser 100, 500 o 1000", "行数上限必须是 100、500 或 1000"],
   "The timeout must be 10, 30 or 60 seconds": ["O tempo limite deve ser de 10, 30 ou 60 segundos", "El tiempo límite debe ser de 10, 30 o 60 segundos", "超时时间必须是 10、30 或 60 秒"],
   "There is already an assistant with this name": ["Já existe um assistente com este nome", "Ya hay un asistente con este nombre", "已存在同名的助手"],
+  "Unlimited": ["Sem limite", "Sin límite", "无限制"],
   "Unknown assistant": ["Assistente desconhecido", "Asistente desconocido", "未知的助手"],
   "Write a hidden column as table.column or *.column, not {0}": ["Escreva uma coluna oculta como tabela.coluna ou *.coluna, e não {0}", "Escribe una columna oculta como tabla.columna o *.columna, no {0}", "隐藏列请写成 表.列 或 *.列，而不是 {0}"],
   "Write is not offered on production": ["Escrita não é oferecida em produção", "La escritura no se ofrece en producción", "生产环境不提供写入权限"],
