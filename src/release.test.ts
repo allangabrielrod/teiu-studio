@@ -32,6 +32,14 @@ it("publishes the site with the newest full release", () => {
   expect(asked).toBe("repos/$GITHUB_REPOSITORY/releases/latest");
 });
 
+it("installs the newest full release on Windows", () => {
+  // Act
+  const asked = readFileSync("install.ps1", "utf8").match(/Invoke-RestMethod "([^"]+)"/)?.[1];
+
+  // Assert
+  expect(asked).toBe("https://api.github.com/repos/$repo/releases/latest");
+});
+
 describe("install.sh", () => {
   let folder: string;
   beforeEach(() => {

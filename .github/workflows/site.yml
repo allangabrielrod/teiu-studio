@@ -1,10 +1,10 @@
 name: Site
 
-# Publishes site/ and install.sh to https://teiu.studio, with the downloads of the newest release.
+# Publishes site/ and the install scripts to https://teiu.studio, with the downloads of the newest release.
 on:
   push:
     branches: [master]
-    paths: ["site/**", "install.sh", ".github/workflows/site.yml"]
+    paths: ["site/**", "install.sh", "install.ps1", ".github/workflows/site.yml"]
   release:
     types: [published]
   workflow_dispatch:

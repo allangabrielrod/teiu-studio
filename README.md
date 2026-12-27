@@ -48,6 +48,12 @@ curl -fsSL https://teiu.studio/install.sh | sh
 
 On Linux it installs the `.deb` or `.rpm` with `sudo`, or else the AppImage. A download made this way is not quarantined by macOS, so the app opens without the warning described below.
 
+On Windows, in PowerShell, this does the same for your user, without the SmartScreen warning:
+
+```powershell
+irm https://teiu.studio/install.ps1 | iex
+```
+
 Or download the installer for your system from the [releases](https://github.com/allangabrielrod/teiu-studio/releases) page: `arm64` for Apple silicon and other ARM computers, `x64` for the rest.
 
 | System | Files |

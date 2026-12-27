@@ -6,13 +6,18 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Install on Windows with `irm https://teiu.studio/install.ps1 | iex` (#232).
+
 ### Changed
 
-- The install script and the website offer the newest full release, as the app does.
+- The install scripts and the website offer the newest full release, as the app does.
 - AI access: tools that change data can be set to **Allow**, and `DELETE`, `DROP` and
   `TRUNCATE` to run without asking. Production can be written to too, after you type the
   connection's name. The defaults are unchanged: off, and destructive statements blocked
   (#229).
+- The website shows the install command of your system.
 
 ### Fixed
 
