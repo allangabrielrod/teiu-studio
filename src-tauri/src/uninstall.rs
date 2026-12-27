@@ -12,6 +12,7 @@ use std::time::Duration;
 use serde::Deserialize;
 
 use crate::drivers::Result;
+use crate::updates::session;
 use crate::{json_file, store};
 
 const APP: &str = "studio.teiu.app";
@@ -59,6 +60,10 @@ fn purge(config: &Path, folders: &[PathBuf], forget: impl Fn(&str) -> Result<()>
             }
         }
         Err(_) => forgotten = false,
+    }
+    // Tabs that waited for an update have a key of their own.
+    if config.join(session::FILE).exists() {
+        forgotten &= forget(session::ACCOUNT).is_ok();
     }
     // The list of connections names the passwords still stored, so it stays
     // when one of them could not be removed.

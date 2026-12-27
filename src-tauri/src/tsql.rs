@@ -536,7 +536,8 @@ fn dropped(tokens: &[Token], at: usize) -> Option<String> {
     name_at(tokens, at)
 }
 
-fn mentions_destructive(text: &str) -> bool {
+/// Whether a text names a command that destroys data.
+pub(crate) fn mentions_destructive(text: &str) -> bool {
     text.split(|c: char| !c.is_ascii_alphabetic()).any(|word| {
         ["delete", "update", "drop", "truncate"]
             .iter()

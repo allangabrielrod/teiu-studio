@@ -13,9 +13,9 @@ export function TitleBar({ title }: { title: string }) {
       {/* macOS draws its own window buttons over the bar; elsewhere we draw the same ones. */}
       {!isMac && (
         <span className="lights">
-          <button style={{ background: "#FF5F57" }} title={t("Close")} aria-label={t("Close")} onClick={() => getCurrentWindow().close()} />
-          <button style={{ background: "#FEBC2E" }} title={t("Minimize")} aria-label={t("Minimize")} onClick={() => getCurrentWindow().minimize()} />
-          <button style={{ background: "#28C840" }} title={t("Maximize")} aria-label={t("Maximize")} onClick={() => getCurrentWindow().toggleMaximize()} />
+          <button className="close" title={t("Close")} aria-label={t("Close")} onClick={() => getCurrentWindow().close()} />
+          <button className="minimize" title={t("Minimize")} aria-label={t("Minimize")} onClick={() => getCurrentWindow().minimize()} />
+          <button className="maximize" title={t("Maximize")} aria-label={t("Maximize")} onClick={() => getCurrentWindow().toggleMaximize()} />
         </span>
       )}
       <span className="tt">

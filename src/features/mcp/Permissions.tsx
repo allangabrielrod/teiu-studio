@@ -1,8 +1,9 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { engineOf } from "../../app/engines";
 import { useApp, useT } from "../../app/store";
-import { mcp, type McpAccess, type McpAssistant, type McpLimits, type McpOverview, type McpPreset, type Profile } from "../../ipc";
-import { accessOf, noGrant, offers, toolGroups, useMcp } from "./mcp";
+import { mcp, type McpAccess, type McpAssistant, type McpGrant, type McpLimits, type McpOverview, type McpPreset, type Profile } from "../../ipc";
+import { ConfirmProduction } from "./Dialogs";
+import { accessOf, needsConfirmation, noGrant, offers, standing, toolGroups, useMcp } from "./mcp";
 
 export const environments = { development: "Development", staging: "Staging", production: "Production" };
 
@@ -11,13 +12,12 @@ const levels: [McpAccess, string][] = [["off", "Off"], ["ask", "Ask"], ["allow",
 
 type Presets = Partial<Record<McpPreset, Partial<Record<string, McpAccess>>>>;
 
-/** What each preset sets on this connection. Write is not asked for on production. */
+/** What each preset sets on this connection. */
 function usePresets(connection: Profile) {
   const [loaded, setLoaded] = useState<{ of: Profile; presets: Presets }>();
   useEffect(() => {
     let current = true;
-    const offered = presetNames.map(([p]) => p).filter((p) => p !== "write" || connection.environment !== "production");
-    Promise.all(offered.map(async (p) => [p, await mcp.preset(connection.id, p)] as const)).then(
+    Promise.all(presetNames.map(async ([p]) => [p, await mcp.preset(connection.id, p)] as const)).then(
       (entries) => current && setLoaded({ of: connection, presets: Object.fromEntries(entries) }),
       (error) => current && useApp.getState().notifyError(error),
     );
@@ -41,8 +41,16 @@ export function Permissions({ overview, assistant, connection, actions }: Props)
   const presets = usePresets(connection);
   const engine = engineOf(connection);
   const { environment } = connection;
-  const grant = assistant.grants[connection.id] ?? noGrant;
-  const save = (edit: Parameters<ReturnType<typeof useMcp.getState>["saveGrant"]>[2]) => useMcp.getState().saveGrant(assistant.id, connection.id, edit);
+  const grant = standing(assistant.grants[connection.id] ?? noGrant, overview.tools, environment);
+  const [confirming, setConfirming] = useState<McpGrant | null>(null);
+  const store = (edit: (grant: McpGrant) => McpGrant) => useMcp.getState().saveGrant(assistant.id, connection.id, edit);
+  // What would let the assistant do more to production waits for the typed name.
+  const save = (edit: (grant: McpGrant) => McpGrant) => {
+    const after = edit(grant);
+    if (!needsConfirmation(grant, after, overview.tools, environment)) return store((g) => edit(standing(g, overview.tools, environment)));
+    setConfirming(after);
+    return Promise.resolve(false);
+  };
   const info = new Map(overview.tools.map((tool) => [tool.tool, tool]));
   const current = overview.tools.map((tool) => [tool.tool, accessOf(grant, tool, engine.id, environment)] as const);
   const later = overview.tools.some((tool) => !tool.available && tool.engines.includes(engine.id));
@@ -100,7 +108,7 @@ export function Permissions({ overview, assistant, connection, actions }: Props)
                           <code className="mono mu">{tool}</code>
                           <div className="seg" role="group" aria-label={t(name)}>
                             {levels.map(([level, label]) => (
-                              <button key={level} aria-pressed={access === level} disabled={!offers(level, about, engine.id, environment)} onClick={() => void save((g) => ({ ...g, tools: { ...g.tools, [tool]: level } }))}>
+                              <button key={level} aria-pressed={access === level} disabled={!offers(level, about, engine.id)} onClick={() => void save((g) => ({ ...g, tools: { ...g.tools, [tool]: level } }))}>
                                 {t(label)}
                               </button>
                             ))}
@@ -117,8 +125,8 @@ export function Permissions({ overview, assistant, connection, actions }: Props)
           <Limits
             key={`${assistant.id} ${connection.id}`}
             limits={grant.limits}
-            // Asking to delete means nothing where no tool that changes data can run.
-            canAsk={environment !== "production" && overview.tools.some((tool) => tool.changesData && tool.available)}
+            // Deleting means nothing where no tool that changes data exists.
+            canRemove={overview.tools.some((tool) => tool.changesData && tool.available)}
             save={(edit) => save((g) => ({ ...g, limits: edit(g.limits) }))}
           />
         )}
@@ -132,20 +140,33 @@ export function Permissions({ overview, assistant, connection, actions }: Props)
         </span>
         {actions}
       </div>
+      {confirming && (
+        <ConfirmProduction
+          assistant={assistant.name}
+          connection={connection.name}
+          writes={overview.tools.some((tool) => tool.changesData && confirming.tools[tool.tool] === "allow")}
+          removes={confirming.limits.destructive === "allow"}
+          onClose={() => setConfirming(null)}
+          onConfirm={() => {
+            void store(() => ({ ...confirming, productionWrites: true }));
+            setConfirming(null);
+          }}
+        />
+      )}
     </section>
   );
 }
 
-function Limits({ limits, canAsk, save }: { limits: McpLimits; canAsk: boolean; save(edit: (limits: McpLimits) => McpLimits): Promise<boolean> }) {
+function Limits({ limits, canRemove, save }: { limits: McpLimits; canRemove: boolean; save(edit: (limits: McpLimits) => McpLimits): Promise<boolean> }) {
   const t = useT();
   const [column, setColumn] = useState("");
 
-  const rule = <K extends "destructive" | "rows" | "timeoutSeconds">(name: string, key: K, options: [McpLimits[K], string][], disabled?: McpLimits[K]) => (
+  const rule = <K extends "destructive" | "rows" | "timeoutSeconds">(name: string, key: K, options: [McpLimits[K], string][], disabled: McpLimits[K][] = []) => (
     <div className="rule">
       <b>{name}</b>
       <div className="seg" role="group" aria-label={name}>
         {options.map(([value, label]) => (
-          <button key={label} aria-pressed={limits[key] === value} disabled={value === disabled} onClick={() => void save((l) => ({ ...l, [key]: value }))}>
+          <button key={label} aria-pressed={limits[key] === value} disabled={disabled.includes(value)} onClick={() => void save((l) => ({ ...l, [key]: value }))}>
             {label}
           </button>
         ))}
@@ -161,7 +182,7 @@ function Limits({ limits, canAsk, save }: { limits: McpLimits; canAsk: boolean; 
 
   return (
     <div style={{ maxWidth: 560 }}>
-      {rule(t("DELETE, DROP and TRUNCATE"), "destructive", [["block", t("Block")], ["ask", t("Ask")]], canAsk ? undefined : "ask")}
+      {rule(t("DELETE, DROP and TRUNCATE"), "destructive", [["block", t("Block")], ["ask", t("Ask")], ["allow", t("Allow")]], canRemove ? [] : ["ask", "allow"])}
       {rule(t("Rows per result"), "rows", [[100, "100"], [500, "500"], [1000, "1000"]])}
       {rule(t("Query timeout"), "timeoutSeconds", [[10, "10 s"], [30, "30 s"], [60, "60 s"]])}
       <div className="rule" style={{ borderBottom: 0, flexWrap: "wrap" }}>

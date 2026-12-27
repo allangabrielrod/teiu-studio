@@ -1,4 +1,5 @@
-/** The top of Settings › Updates: the installed version and the same states, inline. */
+/** The top of Settings › Updates: the installed version and the same states, inline.
+ * Restarting goes through the dialog, which says what would be lost. */
 import { version } from "../../../package.json";
 import { shortDate } from "../../app/dates";
 import { useApp, useT } from "../../app/store";
@@ -11,7 +12,7 @@ export function UpdateCard() {
   const t = useT();
   const theme = useApp((s) => s.theme);
   const language = useApp((s) => s.language);
-  const { status, info, failure, lastCheck, check, skip, download, cancel, installOnQuit, restart, retry } = useUpdate();
+  const { status, info, failure, lastCheck, check, skip, download, cancel, installOnQuit, show, retry } = useUpdate();
   const today = lastCheck !== null && new Date(lastCheck).toDateString() === new Date().toDateString();
   const checked = lastCheck === null ? t("Never checked") : today ? t("Last checked today") : t("Last checked {0}", shortDate(lastCheck, language));
 
@@ -53,7 +54,7 @@ export function UpdateCard() {
           <b>{t("Ready to install {0}", info.version)}</b>
           <div className="mu">{t("The signature was verified. Teiú Studio will close and open again.")}</div>
           <div className="upacts">
-            <button className="btn pri" onClick={() => void restart()}>{t("Restart now")}</button>
+            <button className="btn pri" onClick={() => show(true)}>{t("Restart now")}</button>
             <button className="btn" onClick={() => void installOnQuit()}>{t("Install when I quit")}</button>
           </div>
         </>
@@ -62,7 +63,7 @@ export function UpdateCard() {
         <>
           <div role="status">{t("The update will be installed when you quit.")}</div>
           <div className="upacts">
-            <button className="btn" onClick={() => void restart()}>{t("Restart now")}</button>
+            <button className="btn" onClick={() => show(true)}>{t("Restart now")}</button>
           </div>
         </>
       )}

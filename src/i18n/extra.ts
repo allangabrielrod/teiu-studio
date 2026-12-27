@@ -1234,4 +1234,9 @@ export const extra: Record<string, [string, string, string]> = {
   "Installing still waits for you": ["A instalação ainda depende de você", "La instalación sigue esperando por ti", "安装仍需你确认"],
   "Privacy": ["Privacidade", "Privacidad", "隐私"],
   "The check reads one file from GitHub and sends nothing about your databases": ["A verificação lê um arquivo do GitHub e não envia nada sobre seus bancos", "La comprobación lee un archivo de GitHub y no envía nada sobre tus bases", "检查只读取 GitHub 上的一个文件，不发送任何数据库信息"],
+  "Let {0} change {1}?": ["Permitir que {0} altere {1}?", "¿Permitir que {0} modifique {1}?", "允许 {0} 修改 {1}？"],
+  "It will change production data without asking you.": ["Vai alterar dados de produção sem perguntar a você.", "Modificará datos de producción sin preguntarte.", "它将在不询问你的情况下修改生产数据。"],
+  "It will be able to change production data.": ["Vai poder alterar dados de produção.", "Podrá modificar datos de producción.", "它将可以修改生产数据。"],
+  "It will also delete, drop and truncate without asking. Without a backup, this cannot be undone.": ["Também vai apagar, excluir e truncar sem perguntar. Sem um backup, não há como desfazer.", "También borrará, eliminará y truncará sin preguntar. Sin una copia de seguridad, no se puede deshacer.", "它还会在不询问的情况下删除和清空数据。没有备份则无法撤销。"],
+  "Type {0} to confirm.": ["Digite {0} para confirmar.", "Escribe {0} para confirmar.", "输入 {0} 以确认。"],
 };

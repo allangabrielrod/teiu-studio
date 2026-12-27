@@ -158,6 +158,32 @@ fn redis(script: &str) -> String {
     lines.join("\n")
 }
 
+/// Whether `sql` may hold a password. When its engine is not known, because its
+/// connection is gone, it is read as every engine would.
+pub fn may_hold_secret(engine: Option<Engine>, sql: &str) -> bool {
+    if let Some(engine) = engine {
+        return redact_for(engine, sql) != sql;
+    }
+    const SQL: [Engine; 6] = [
+        Engine::Postgres,
+        Engine::Mysql,
+        Engine::SqlServer,
+        Engine::Oracle,
+        Engine::Cassandra,
+        Engine::MongoDb,
+    ];
+    // Redis would hide every script that is not made of its commands, so only
+    // those that take a password are looked for.
+    let redis = sql.lines().any(|line| {
+        let name = line.split_whitespace().next().unwrap_or_default();
+        ["AUTH", "HELLO", "ACL", "CONFIG", "MIGRATE"]
+            .iter()
+            .any(|command| name.eq_ignore_ascii_case(command))
+            && redis_line(line) != line
+    });
+    redis || SQL.iter().any(|&engine| redact_for(engine, sql) != sql)
+}
+
 /// As [`redact_for`], for a PostgreSQL script.
 pub fn redact(sql: &str) -> String {
     redact_for(Engine::Postgres, sql)

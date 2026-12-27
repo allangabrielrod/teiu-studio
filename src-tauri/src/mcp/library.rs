@@ -234,7 +234,7 @@ pub fn draft(profile: &Profile, args: SaveArgs) -> Result<(SavedQuery, String), 
 
 pub fn save(dir: &Path, engine: Engine, query: SavedQuery) -> Result<Value, String> {
     SavedQueries::new(dir.to_path_buf())
-        .save_for(engine, query)
+        .save_for(Some(engine), query)
         // The app's own words, which hold nothing of the query.
         .map(|saved| json!({ "saved": saved.name }))
         .map_err(|error| error.message)

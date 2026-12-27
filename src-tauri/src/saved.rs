@@ -1,6 +1,7 @@
 //! The saved queries and their folders, kept only on this computer. Never log a
 //! query: its text may hold sensitive values.
 
+use std::fs::{File, OpenOptions};
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -8,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::drivers::{DbError, Engine, ErrorKind, Result};
 use crate::json_file;
-use crate::redact::redact_for;
+use crate::redact::may_hold_secret;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -36,7 +37,16 @@ pub struct Library {
 pub struct SavedQueries {
     queries: PathBuf,
     folders: PathBuf,
+    /// Held by whoever changes the two files. The assistants' server is another
+    /// process, which a mutex does not reach.
+    lock_file: PathBuf,
     lock: Mutex<()>,
+}
+
+/// The right to use the files, given back when dropped.
+struct Locked<'a> {
+    _file: File,
+    _guard: MutexGuard<'a, ()>,
 }
 
 impl SavedQueries {
@@ -44,16 +54,34 @@ impl SavedQueries {
         Self {
             queries: dir.join("saved_queries.json"),
             folders: dir.join("saved_folders.json"),
+            lock_file: dir.join("saved.lock"),
             lock: Mutex::new(()),
         }
     }
 
-    fn locked(&self) -> MutexGuard<'_, ()> {
-        self.lock.lock().unwrap_or_else(PoisonError::into_inner)
+    fn locked(&self) -> Result<Locked<'_>> {
+        let guard = self.lock.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(dir) = self.lock_file.parent() {
+            std::fs::create_dir_all(dir).map_err(DbError::other)?;
+        }
+        let file = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(&self.lock_file)
+            .map_err(DbError::other)?;
+        match file.lock() {
+            // Some network folders have no locks: the app still works there.
+            Err(e) if e.kind() != std::io::ErrorKind::Unsupported => Err(DbError::other(e)),
+            _ => Ok(Locked {
+                _file: file,
+                _guard: guard,
+            }),
+        }
     }
 
     pub fn list(&self) -> Result<Library> {
-        let _guard = self.locked();
+        let _guard = self.locked()?;
         Ok(Library {
             queries: json_file::read(&self.queries)?,
             folders: json_file::read(&self.folders)?,
@@ -65,17 +93,18 @@ impl SavedQueries {
     /// masking it, as the history does, would save a query that no longer works.
     #[cfg(test)]
     fn save(&self, query: SavedQuery) -> Result<SavedQuery> {
-        self.save_for(Engine::Postgres, query)
+        self.save_for(Some(Engine::Postgres), query)
     }
 
-    /// As [`SavedQueries::save`], for a query written for `engine`.
-    pub fn save_for(&self, engine: Engine, mut query: SavedQuery) -> Result<SavedQuery> {
+    /// As [`SavedQueries::save`], for a query written for `engine`, or for one that
+    /// is no longer known.
+    pub fn save_for(&self, engine: Option<Engine>, mut query: SavedQuery) -> Result<SavedQuery> {
         query.name = query.name.trim().to_owned();
         query.folder = query.folder.trim().to_owned();
         if query.name.is_empty() {
             return Err(DbError::new(ErrorKind::Other, "Give the query a name"));
         }
-        if redact_for(engine, &query.sql) != query.sql {
+        if may_hold_secret(engine, &query.sql) {
             return Err(DbError::new(
                 ErrorKind::Other,
                 "This query may contain a password or secret, so it was not saved.",
@@ -84,7 +113,7 @@ impl SavedQueries {
         if query.id.is_empty() {
             query.id = uuid::Uuid::new_v4().to_string();
         }
-        let _guard = self.locked();
+        let _guard = self.locked()?;
         let mut queries: Vec<SavedQuery> = json_file::read(&self.queries)?;
         self.add_folder(&query.folder)?;
         match queries.iter_mut().find(|q| q.id == query.id) {
@@ -100,7 +129,7 @@ impl SavedQueries {
 
     /// A folder that already exists, or a blank name, changes nothing.
     pub fn create_folder(&self, name: &str) -> Result<()> {
-        let _guard = self.locked();
+        let _guard = self.locked()?;
         self.add_folder(name.trim())
     }
 
@@ -115,7 +144,7 @@ impl SavedQueries {
 
     /// An id that is not there changes nothing.
     pub fn delete(&self, id: &str) -> Result<()> {
-        let _guard = self.locked();
+        let _guard = self.locked()?;
         let mut queries: Vec<SavedQuery> = json_file::read(&self.queries)?;
         queries.retain(|q| q.id != id);
         json_file::write(&self.queries, &queries)
@@ -131,7 +160,7 @@ impl SavedQueries {
         if to == from {
             return Ok(());
         }
-        let _guard = self.locked();
+        let _guard = self.locked()?;
         let mut folders: Vec<String> = json_file::read(&self.folders)?;
         if folders.iter().any(|f| f == to) {
             return Err(DbError::new(
@@ -152,7 +181,7 @@ impl SavedQueries {
 
     /// The folder's queries are kept, in no folder.
     pub fn delete_folder(&self, name: &str) -> Result<()> {
-        let _guard = self.locked();
+        let _guard = self.locked()?;
         self.move_queries(name, "")?;
         let mut folders: Vec<String> = json_file::read(&self.folders)?;
         folders.retain(|f| f != name);
@@ -168,7 +197,7 @@ impl SavedQueries {
     }
 
     pub fn mark_run(&self, id: &str, at: u64) -> Result<()> {
-        let _guard = self.locked();
+        let _guard = self.locked()?;
         let mut queries: Vec<SavedQuery> = json_file::read(&self.queries)?;
         let Some(query) = queries.iter_mut().find(|q| q.id == id) else {
             return Ok(());
@@ -279,6 +308,65 @@ mod tests {
 
         // Assert
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn refuses_an_oracle_password_when_the_engine_is_not_known() {
+        // Arrange
+        let temp = Temp::new();
+        let sql = "CREATE USER bob IDENTIFIED BY s3cret";
+
+        // Act
+        let result = temp.saved().save_for(None, query(sql));
+
+        // Assert
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn refuses_a_redis_password_when_the_engine_is_not_known() {
+        // Arrange
+        let temp = Temp::new();
+
+        // Act
+        let result = temp.saved().save_for(None, query("PING\nAUTH s3cret"));
+
+        // Assert
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn saves_a_harmless_query_when_the_engine_is_not_known() {
+        // Arrange
+        let temp = Temp::new();
+
+        // Act
+        let result = temp.saved().save_for(None, query("SELECT * FROM orders"));
+
+        // Assert
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn keeps_every_query_when_two_processes_save_at_once() {
+        // Arrange
+        let temp = Temp::new();
+        // Each has a mutex of its own, as two processes have.
+        let writers = [temp.saved(), temp.saved()];
+
+        // Act
+        std::thread::scope(|scope| {
+            for saved in &writers {
+                scope.spawn(move || {
+                    for _ in 0..50 {
+                        saved.save(query("SELECT 1")).unwrap();
+                    }
+                });
+            }
+        });
+
+        // Assert
+        assert_eq!(temp.saved().list().unwrap().queries.len(), 100);
     }
 
     #[test]

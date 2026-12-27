@@ -37,6 +37,18 @@ describe("after an update", () => {
     expect(useApp.getState().tabId).toBeGreaterThan(3);
   });
 
+  it("does not replace the tabs again when the connections are read later", async () => {
+    // Arrange
+    await useApp.getState().load();
+    useApp.getState().setSql(3, "select 'newer'");
+
+    // Act
+    await useApp.getState().load();
+
+    // Assert
+    expect(useApp.getState().tabs[0].sql).toBe("select 'newer'");
+  });
+
   it("starts with the empty tab when nothing was kept", async () => {
     // Arrange
     takeSession.mockResolvedValue(null);

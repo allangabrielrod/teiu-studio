@@ -5,6 +5,7 @@ import { Modal } from "../../app/Modal";
 import { useT } from "../../app/store";
 import { api, toDbError, type CollectionRef, type CollectionStructure, type DbError, type Profile } from "../../ipc";
 import { usePreferences } from "../settings/preferences";
+import { useUnsaved } from "../update/unsaved";
 
 export function Structure({ profile, collection, canWrite, readOnly }: { profile: Profile; collection: CollectionRef; canWrite: boolean; readOnly?: string }) {
   const t = useT();
@@ -16,6 +17,7 @@ export function Structure({ profile, collection, canWrite, readOnly }: { profile
   const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false);
   const latest = useRef(0);
+  useUnsaved(keys.trim() !== "");
   const production = profile.environment === "production";
 
   const load = useCallback(async () => {
