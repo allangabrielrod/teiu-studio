@@ -20,7 +20,7 @@ export function Steps({ plan, hint }: { plan: Plan; hint?: string }) {
             aria-pressed={i === selected}
             onClick={() => setSelected(i)}
             className="step"
-            style={{ marginLeft: x.depth * 28 }}
+            style={{ marginInlineStart: x.depth * 28 }}
           >
             <span className="step-head">
               <span className="step-name" title={x.info}>

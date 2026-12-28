@@ -444,7 +444,8 @@ replay; a change there needs the value added to the round trip in `tests/cassand
 `teiu-studio mcp` is a process of its own, started by the assistant: `main.rs` hands it to
 `mcp::run_stdio` before Tauri starts, so no window opens. It speaks MCP on standard input and
 output through `rmcp`, the official SDK. It reads `connections.json` and `mcp.json` on every
-call, reads passwords from the system's password store and connects by itself. The app is the
+call, reads passwords from the system's password store and connects by itself. On macOS they are
+all in one Keychain item (`store/vault.rs`), which both processes change under `vault.lock`. The app is the
 only writer of `mcp.json` (`mcp_commands.rs`); changing where a connection leads, or deleting
 it, removes what assistants were given on it.
 

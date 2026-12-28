@@ -141,10 +141,10 @@ pub const TIMEOUTS: [u16; 3] = [30, 10, 60];
 #[serde(rename_all = "camelCase", default)]
 pub struct Limits {
     pub destructive: Destructive,
-    /// Rows of one result: 100, 500 or 1000.
-    pub rows: u16,
-    /// 30, 10 or 60.
-    pub timeout_seconds: u16,
+    /// Rows of one result: 100, 500 or 1000. `None` sets no limit.
+    pub rows: Option<u16>,
+    /// 30, 10 or 60. `None` sets no limit.
+    pub timeout_seconds: Option<u16>,
     /// `table.column` or `*.column`.
     pub hidden_columns: Vec<String>,
 }
@@ -153,8 +153,8 @@ impl Default for Limits {
     fn default() -> Self {
         Self {
             destructive: Destructive::Block,
-            rows: ROW_LIMITS[0],
-            timeout_seconds: TIMEOUTS[0],
+            rows: Some(ROW_LIMITS[0]),
+            timeout_seconds: Some(TIMEOUTS[0]),
             hidden_columns: Vec::new(),
         }
     }
@@ -193,10 +193,18 @@ impl Grant {
 
     /// The grant as it may be saved for a connection, or why it may not.
     pub fn checked(mut self, engine: Engine, environment: Environment) -> Result<Self> {
-        if !ROW_LIMITS.contains(&self.limits.rows) {
+        if self
+            .limits
+            .rows
+            .is_some_and(|rows| !ROW_LIMITS.contains(&rows))
+        {
             return Err(DbError::other("The row limit must be 100, 500 or 1000"));
         }
-        if !TIMEOUTS.contains(&self.limits.timeout_seconds) {
+        if self
+            .limits
+            .timeout_seconds
+            .is_some_and(|seconds| !TIMEOUTS.contains(&seconds))
+        {
             return Err(DbError::other("The timeout must be 10, 30 or 60 seconds"));
         }
         let mut hidden = Vec::new();
@@ -572,13 +580,39 @@ mod tests {
     fn refuses_a_row_limit_that_is_not_offered() {
         // Arrange
         let mut grant = Grant::default();
-        grant.limits.rows = 5000;
+        grant.limits.rows = Some(5000);
 
         // Act
         let saved = grant.checked(Engine::Postgres, Environment::Development);
 
         // Assert
         assert!(saved.is_err());
+    }
+
+    #[test]
+    fn saves_a_grant_without_a_row_limit() {
+        // Arrange
+        let mut grant = Grant::default();
+        grant.limits.rows = None;
+
+        // Act
+        let saved = grant.checked(Engine::Postgres, Environment::Development);
+
+        // Assert
+        assert_eq!(saved.unwrap().limits.rows, None);
+    }
+
+    #[test]
+    fn saves_a_grant_without_a_time_limit() {
+        // Arrange
+        let mut grant = Grant::default();
+        grant.limits.timeout_seconds = None;
+
+        // Act
+        let saved = grant.checked(Engine::Postgres, Environment::Development);
+
+        // Assert
+        assert_eq!(saved.unwrap().limits.timeout_seconds, None);
     }
 
     #[test]

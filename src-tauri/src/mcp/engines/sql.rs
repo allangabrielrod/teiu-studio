@@ -208,9 +208,14 @@ struct Answer {
     clipped: bool,
 }
 
+/// What is collected of a result. More than an answer takes, as hidden columns are
+/// still to be dropped from it.
+const MAX_COLLECTED: usize = 8 * MAX_ANSWER;
+
 /// Runs a query and keeps its last result.
 async fn run(session: &dyn Session, sql: &str, limit: usize) -> Result<Answer, Failure> {
     let mut answer = Answer::default();
+    let mut size = 0;
     session
         .execute(sql, limit, &mut |event| match event {
             QueryEvent::Columns { names } => {
@@ -218,10 +223,21 @@ async fn run(session: &dyn Session, sql: &str, limit: usize) -> Result<Answer, F
                     columns: names,
                     ..Answer::default()
                 };
+                size = 0;
             }
             QueryEvent::ColumnTypes { types } => answer.types = types,
             QueryEvent::BinaryColumns { columns } => answer.binary = columns,
-            QueryEvent::Rows { rows } => answer.rows.extend(rows),
+            // Without a row limit, only this keeps a whole table out of memory.
+            QueryEvent::Rows { rows } => {
+                for row in rows {
+                    if size > MAX_COLLECTED {
+                        answer.truncated = true;
+                        break;
+                    }
+                    size += row.iter().flatten().map(String::len).sum::<usize>();
+                    answer.rows.push(row);
+                }
+            }
             QueryEvent::StatementEnd {
                 truncated, clipped, ..
             } => {

@@ -34,7 +34,7 @@ Teiú Studio supports **PostgreSQL** and, in part, **MySQL**, **SQL Server**, **
 - Backup and restore, also scheduled, with `pg_dump` and `pg_restore`, and a PostgreSQL SQL dump
 - Confirmation before destructive statements, and production read-only until you enable writing
 - AI access over MCP: each assistant gets only the databases and tools you allow, asking you or not as you choose, with an activity log ([details](SPEC.md#ai-access-mcp))
-- Fifteen themes, in English, Português, Español or 简体中文
+- Fifteen themes, in English, Português, Español, 简体中文, 日本語, Deutsch, Italiano, Français, 한국어, Nederlands or עברית
 
 See [TASKS.md](TASKS.md) for what is next.
 
@@ -73,6 +73,25 @@ The installers are not signed with a developer certificate, so the first opening
 ### Updates
 
 The app looks for a newer version at launch and once a day by reading one file from GitHub, and shows a button when there is one. It never installs or restarts without you asking. **Settings › Updates** turns the check off. Versions up to 0.5.0 cannot update themselves: install the next one by hand.
+
+## Skill for AI assistants
+
+[`skills/teiu-studio`](skills/teiu-studio/SKILL.md) is an [Agent Skill](https://agentskills.io) that teaches an assistant to use the app's [AI access](SPEC.md#ai-access-mcp): which tool to use, what each database can do and what a refusal means. It holds no token; [connect the assistant](skills/teiu-studio/references/setup.md) first.
+
+One command installs it for the assistants found on your computer, Claude Code, Codex, Cursor and OpenCode among them. It uses the [`skills`](https://github.com/vercel-labs/skills) tool and needs [Node.js](https://nodejs.org/):
+
+```sh
+npx skills add allangabrielrod/teiu-studio --skill teiu-studio -g -y
+```
+
+In Claude Code it can be installed as a plugin instead:
+
+```sh
+claude plugin marketplace add allangabrielrod/teiu-studio
+claude plugin install teiu-studio@teiu-studio
+```
+
+Without Node.js, copy the `skills/teiu-studio` folder to `~/.agents/skills/` (Codex, Cursor and OpenCode) or `~/.claude/skills/` (Claude Code).
 
 ## Requirements
 

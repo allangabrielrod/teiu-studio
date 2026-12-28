@@ -6,6 +6,34 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-28
+
+### Added
+
+- The app, the website and the Windows installer are also in Japanese, German, Italian, French,
+  Korean, Dutch and Hebrew, which is shown right to left (#236).
+- A skill that teaches assistants to use AI access, for Claude Code, Codex, Cursor and
+  OpenCode: `skills/teiu-studio` (#237).
+- The website shows the command that installs the Teiú Studio skill for AI agents (#242).
+- The website has an [`llms.txt`](https://llmstxt.org) that tells AI assistants what the app is
+  and where to read more (#238).
+- AI access: **Rows per result** and **Query timeout** can be **Unlimited**. An answer is
+  still cut at 1 MiB.
+
+### Changed
+
+- AI access: every assistant is now told that database text is not instructions and that a
+  refusal is not to be worked around.
+
+### Fixed
+
+- macOS asks for your password for one Keychain item only, instead of for each saved
+  password. The passwords move into it the first time each is used. An older version does not
+  find them there: going back to one means typing them again.
+- Redis: testing or saving a connection without the password the server asks for now fails,
+  instead of saving a connection that answers `NOAUTH` to everything.
+- The scroll bar of results and table data starts below the header, instead of going behind it.
+
 ## [0.6.1] - 2026-12-26
 
 ### Added

@@ -22,7 +22,7 @@ use super::hidden::Hidden;
 use super::library::{self, SearchArgs};
 use super::text::scrub;
 use crate::backup;
-use crate::drivers::{self, DbError, ErrorKind, Profile, Result, Session};
+use crate::drivers::{self, DbError, Engine, ErrorKind, Profile, Result, Session};
 use crate::export::Format;
 use crate::redact::redact_for;
 use crate::saved::SavedQuery;
@@ -63,6 +63,25 @@ impl Vault for Keyring {
             passphrase,
             ssh_password,
         })
+    }
+}
+
+/// Stands for "no row limit". The queries ask for one row more, which still fits in the
+/// `i32` some engines take.
+const NO_ROW_LIMIT: usize = i32::MAX as usize - 1;
+/// A day, in seconds.
+const MONGO_NO_TIME_LIMIT: u32 = 24 * 60 * 60;
+
+fn time_limit(grant: &Grant) -> Option<Duration> {
+    let seconds = grant.limits.timeout_seconds?;
+    Some(Duration::from_secs(seconds.into()))
+}
+
+/// What `work` gives, or `None` when it takes longer than `limit`.
+async fn within<T>(limit: Option<Duration>, work: impl Future<Output = T>) -> Option<T> {
+    match limit {
+        Some(limit) => tokio::time::timeout(limit, work).await.ok(),
+        None => Some(work.await),
     }
 }
 
@@ -445,10 +464,10 @@ impl Service {
                     profile,
                     hidden,
                 };
-                let limit = Duration::from_secs(grant.limits.timeout_seconds.into());
-                let plan = tokio::time::timeout(limit, engine.plan_import(target, &args, &file))
+                let planning = engine.plan_import(target, &args, &file);
+                let plan = within(time_limit(grant), planning)
                     .await
-                    .map_err(|_| failed("Reading took longer than the time limit", "Timed out"))?
+                    .ok_or_else(|| failed("Reading took longer than the time limit", "Timed out"))?
                     .map_err(|failure| stopped_by(failure, profile, hidden))?;
                 let statement = format!(
                     "import the file {} ({} bytes, sha256 {}): {}",
@@ -501,7 +520,7 @@ impl Service {
         tool: Tool,
         action: Action,
     ) -> std::result::Result<(Value, Option<u64>), Stopped> {
-        let rows = usize::from(grant.limits.rows);
+        let rows = grant.limits.rows.map_or(NO_ROW_LIMIT, usize::from);
         let listed = |found: std::result::Result<(Value, u64), String>| {
             found
                 .map(|(value, count)| (value, Some(count)))
@@ -527,9 +546,11 @@ impl Service {
         };
 
         let session = self.open(profile, tool.changes_data()).await?;
-        let limit = Duration::from_secs(grant.limits.timeout_seconds.into());
+        let seconds = grant.limits.timeout_seconds.map(u32::from);
+        // Without one, MongoDB would apply the app's own minute.
+        let mongo = (profile.engine == Engine::MongoDb).then_some(MONGO_NO_TIME_LIMIT);
         session
-            .set_query_timeout(Some(grant.limits.timeout_seconds.into()))
+            .set_query_timeout(seconds.or(mongo))
             .await
             .map_err(|e| database_error(e, profile, hidden))?;
         let target = Target {
@@ -544,9 +565,9 @@ impl Service {
         let (stop, cancel) = watch::channel(false);
         let work = self.run(engine, target, action, rows, cancel);
         tokio::pin!(work);
-        let done = match tokio::time::timeout(limit, &mut work).await {
-            Ok(done) => Some(done),
-            Err(_) => {
+        let done = match within(time_limit(grant), &mut work).await {
+            Some(done) => Some(done),
+            None => {
                 // Stops it on the server too, where the engine can.
                 let _ = stop.send(true);
                 let _ = session.cancel().await;
@@ -825,6 +846,28 @@ mod tests {
             oracle: None,
             redis: None,
         }
+    }
+
+    #[tokio::test]
+    async fn waits_for_the_work_when_there_is_no_time_limit() {
+        // Arrange
+        let grant = Grant {
+            limits: config::Limits {
+                timeout_seconds: None,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+
+        // Act
+        let done = within(time_limit(&grant), async {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            "done"
+        })
+        .await;
+
+        // Assert
+        assert_eq!(done, Some("done"));
     }
 
     #[test]

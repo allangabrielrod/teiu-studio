@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 const shown = import.meta.glob<string>(
-  ["/src/**/*.{ts,tsx}", "/src/i18n/locales/*.json", "/index.html", "!/src/**/*.test.{ts,tsx}"],
+  ["/src/**/*.{ts,tsx}", "/src/i18n/locales/*.json", "/src/i18n/app/*.json", "/index.html", "!/src/**/*.test.{ts,tsx}"],
   { query: "?raw", import: "default", eager: true },
 );
 const configured = import.meta.glob<string>(["/src-tauri/tauri.conf.json", "/src-tauri/tauri.macos.conf.json", "/src-tauri/Info.plist"], { query: "?raw", import: "default", eager: true });

@@ -183,8 +183,8 @@ function Limits({ limits, canRemove, save }: { limits: McpLimits; canRemove: boo
   return (
     <div style={{ maxWidth: 560 }}>
       {rule(t("DELETE, DROP and TRUNCATE"), "destructive", [["block", t("Block")], ["ask", t("Ask")], ["allow", t("Allow")]], canRemove ? [] : ["ask", "allow"])}
-      {rule(t("Rows per result"), "rows", [[100, "100"], [500, "500"], [1000, "1000"]])}
-      {rule(t("Query timeout"), "timeoutSeconds", [[10, "10 s"], [30, "30 s"], [60, "60 s"]])}
+      {rule(t("Rows per result"), "rows", [[100, "100"], [500, "500"], [1000, "1000"], [null, t("Unlimited")]])}
+      {rule(t("Query timeout"), "timeoutSeconds", [[10, "10 s"], [30, "30 s"], [60, "60 s"], [null, t("Unlimited")]])}
       <div className="rule" style={{ borderBottom: 0, flexWrap: "wrap" }}>
         <div>
           <b>{t("Hidden columns")}</b>

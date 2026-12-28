@@ -219,7 +219,7 @@ function Item({ item, ...level }: Level & { item: TreeNode }) {
   if (query && !self && !found) return null;
   return (
     <>
-      <div className={`node ${shown || selected || (current && onScreen) ? "on" : ""}`} style={{ paddingLeft: depth * 12 }} onContextMenu={object ? (e) => onMenu(connectionId, e, object) : undefined}>
+      <div className={`node ${shown || selected || (current && onScreen) ? "on" : ""}`} style={{ paddingInlineStart: depth * 12 }} onContextMenu={object ? (e) => onMenu(connectionId, e, object) : undefined}>
         <button className="tw" tabIndex={item.expandable ? 0 : -1} aria-expanded={item.expandable ? expanded : undefined} aria-label={label} onClick={toggle}>
           {item.expandable ? (expanded ? "▾" : "▸") : ""}
         </button>
