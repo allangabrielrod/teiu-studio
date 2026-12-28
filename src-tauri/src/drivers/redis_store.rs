@@ -876,8 +876,26 @@ impl RedisSession {
             others: Default::default(),
             writable: AtomicBool::new(writable),
         };
+        session.check_signed_in().await?;
         session.check_mode().await?;
         Ok(session)
+    }
+
+    /// Connecting says nothing to a server that wants a password and got none: it
+    /// refuses only the commands that follow.
+    async fn check_signed_in(&self) -> Result<()> {
+        let mut router = self.lock().await?;
+        let link = &mut router.links[0].1;
+        match discover::<Value>(link, &command("PING")).await {
+            // A user that may not `PING` has signed in all the same.
+            Err(error) if error.code() == Some("NOAUTH") => {
+                let mut error = db_error(error, &self.server.password);
+                error.kind = ErrorKind::Connection;
+                error.hint = Some("Check the user and the password.".to_owned());
+                Err(error)
+            }
+            _ => Ok(()),
+        }
     }
 
     /// Refuses a server that is not what the profile says.
