@@ -398,7 +398,7 @@ section.sec{padding-top:52px}
 sc-if{display:contents}
 sc-if[hidden]{display:none}
 html:not(.ready) body{visibility:hidden}
-.herocmd{display:flex;flex-direction:column;align-items:center;gap:10px;width:100%;max-width:520px}
+.herocmd{display:flex;flex-direction:column;align-items:center;gap:10px;width:100%;max-width:560px}
 .herocmd .cmd{width:100%}
 .site .cmd.big1{margin:0;padding:8px 8px 8px 16px;border-color:#5F7266;text-align:left}
 .cmd.big1 code{font-size:14px;line-height:22px}

@@ -11,6 +11,7 @@ export const languages = [
   { id: "ko", name: "한국어" },
   { id: "nl", name: "Nederlands" },
   { id: "he", name: "עברית" },
+  { id: "ru", name: "Русский" },
 ] as const;
 
 export type Language = (typeof languages)[number]["id"];

@@ -231,3 +231,5 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [ ] Check the installer pages in each new language on Windows
 - [x] Website: the command that installs the skill for AI agents (#242)
 - [ ] Publish the website only once `skills/teiu-studio` is on `master`
+- [x] Russian in the app, website and installer (#248)
+- [ ] Have a native speaker review the Russian translation, and check its installer pages on Windows

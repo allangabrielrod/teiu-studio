@@ -6,6 +6,10 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The app, the website and the Windows installer are also in Russian (#248).
+
 ## [0.7.0] - 2026-12-28
 
 ### Added

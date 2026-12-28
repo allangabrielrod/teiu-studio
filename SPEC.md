@@ -167,7 +167,7 @@ desktop may keep showing the default.
 
 ## Languages
 
-**Done.** English (en-US, source and default), Português (Brasil), Español, 简体中文, 日本語, Deutsch, Italiano, Français, 한국어, Nederlands and עברית.
+**Done.** English (en-US, source and default), Português (Brasil), Español, 简体中文, 日本語, Deutsch, Italiano, Français, 한국어, Nederlands, עברית and Русский.
 Hebrew is shown right to left; SQL, code and results stay left to right.
 
 - Catalogs are keyed by the English text, with `{0}` for inserted values.
@@ -1704,7 +1704,7 @@ Shortcuts, Editor, Connections and safety, Updates and About are done. Backups h
 | Section | Setting | Values |
 |---|---|---|
 | Themes | theme | the fifteen above, grouped as Standard and High contrast, **Teiu** |
-| Language | language | **English**, Português, Español, 简体中文, 日本語, Deutsch, Italiano, Français, 한국어, Nederlands, עברית |
+| Language | language | **English**, Português, Español, 简体中文, 日本語, Deutsch, Italiano, Français, 한국어, Nederlands, עברית, Русский |
 | Editor | font family | **Fira Code**, JetBrains Mono, Source Code Pro, IBM Plex Mono, an installed font, a typed name |
 | | font size | 10 to 24 px, **13** |
 | | line height | compact, **normal**, relaxed (1.4, 1.7, 2) |
