@@ -27,7 +27,7 @@ export function HistoryTable({ entries, withConnection = false }: { entries: His
             <th>{t("query")}</th>
             {withConnection && <th>{t("connection")}</th>}
             <th>{t("when")}</th>
-            <th>{t("time")}</th>
+            <th>{t("duration")}</th>
             <th />
           </tr>
         </thead>
