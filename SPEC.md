@@ -1848,7 +1848,8 @@ What each tool that writes or reads files does:
 | Write | Read, plus `run_write` and `save_query` as Ask |
 
 Limits per assistant and database (default first): `DELETE`, `DROP` and `TRUNCATE` blocked,
-ask or allow; 100, 500 or 1000 rows per result; timeout of 30, 10 or 60 s. Hidden columns (for example
+ask or allow; 100, 500, 1000 or unlimited rows per result; timeout of 30, 10, 60 s or unlimited. An answer is cut
+at 1 MiB whatever the row limit, and Redis keeps its own 30 s for a reply. Hidden columns (for example
 `*.password_hash`) are never sent, exports included.
 
 With hidden columns the app runs the query and filters the result, and refuses, before
@@ -1979,6 +1980,9 @@ found on the computer are listed; and Tab in the JSON editor still moves the foc
 
 - Connections are a JSON file in the app's data folder, without passwords.
 - Passwords, connection strings, SSH passwords and SSH key passphrases live only in the macOS Keychain, Windows Credential Manager or the Linux keyring.
+  On macOS they are all in one Keychain item (service `studio.teiu.app`, account `vault`), so
+  the system asks for its password once per installed version; the items of earlier versions
+  move into it when first read.
   They are never written to files, logs or error messages, and never sent back to the
   interface.
 - Only the Rust side talks to databases; the interface calls it through `src/ipc`.

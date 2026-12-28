@@ -164,6 +164,9 @@ fn change(args: &WriteArgs) -> Result<&ChangeArgs, String> {
     }
 }
 
+/// The most documents read at a time.
+const PAGE: usize = 1000;
+
 /// The documents of a find, cleaned, and how many there are in all.
 async fn found(
     target: &Target<'_>,
@@ -174,26 +177,38 @@ async fn found(
         database: find.database.clone(),
         name: find.collection.clone(),
     };
-    let page = store(target)?
-        .find(&collection, &find_query(find), find.skip, rows as u32)
-        .await?;
+    // Read in pages: without a row limit, a whole collection would not fit in memory.
+    let store = store(target)?;
+    let query = find_query(find);
     let mut size = 0;
     let mut truncated = false;
     let mut shown_documents = Vec::new();
     let mut withheld = 0;
-    for document in page.documents {
-        let Some(text) = shown(&document.text, target.hidden) else {
-            withheld += 1;
-            continue;
-        };
-        size += text.len();
-        if size > MAX_ANSWER {
-            truncated = true;
-            break;
+    let mut read = 0;
+    let total = 'pages: loop {
+        let wanted = (rows - read).min(PAGE);
+        let page = store
+            .find(&collection, &query, find.skip + read as u64, wanted as u32)
+            .await?;
+        let found = page.documents.len();
+        read += found;
+        for document in page.documents {
+            let Some(text) = shown(&document.text, target.hidden) else {
+                withheld += 1;
+                continue;
+            };
+            size += text.len();
+            if size > MAX_ANSWER {
+                truncated = true;
+                break 'pages page.total;
+            }
+            shown_documents.push(text);
         }
-        shown_documents.push(text);
-    }
-    Ok((shown_documents, page.total, withheld, truncated))
+        if found < wanted || read == rows {
+            break page.total;
+        }
+    };
+    Ok((shown_documents, total, withheld, truncated))
 }
 
 #[async_trait]

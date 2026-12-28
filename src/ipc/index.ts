@@ -964,8 +964,9 @@ export type McpPreset = "none" | "schema" | "read" | "write";
 export interface McpLimits {
   /** What happens to DELETE, DROP and TRUNCATE. */
   destructive: "block" | "ask" | "allow";
-  rows: 100 | 500 | 1000;
-  timeoutSeconds: 10 | 30 | 60;
+  /** `null` sets no limit. */
+  rows: 100 | 500 | 1000 | null;
+  timeoutSeconds: 10 | 30 | 60 | null;
   /** `table.column` or `*.column`. */
   hiddenColumns: string[];
 }
