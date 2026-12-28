@@ -6,8 +6,18 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-28
+
+### Added
+
+- The app, the website and the Windows installer are also in Russian (#248).
+
 ### Fixed
 
+- The translations of every language were proofread: grammar, terms that changed from one screen
+  to the next, names of options that messages gave in English, and Hebrew text that showed
+  scrambled next to file names and symbols.
+- The query history no longer has two columns with the same title in some languages.
 - The top of the website was pushed to the left in Hebrew.
 - After an update of the website, browsers no longer run it with an older cached script or
   style sheet.
