@@ -50,6 +50,14 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 
 /* Virtualized result grid */
 .grid { flex: 1; min-height: 0; overflow: auto; font: 12.5px 'Fira Code', monospace; }
+/* A sticky header covers the system's overlay scrollbar, so the grids draw their own
+   and start it below the header: 30px in the results, 29px in the tables. */
+.grid::-webkit-scrollbar { width: 10px; height: 10px; }
+.grid::-webkit-scrollbar-thumb { background: var(--border-strong); background-clip: padding-box; border: 2px solid transparent; border-radius: 99px; }
+.grid::-webkit-scrollbar-thumb:hover { background-color: var(--muted); }
+.grid::-webkit-scrollbar-corner { background: transparent; }
+.grid::-webkit-scrollbar-track:vertical { margin-top: 30px; }
+.data.grid::-webkit-scrollbar-track:vertical { margin-top: 29px; }
 .grid-row { display: flex; height: 30px; border-bottom: 1px solid var(--border); }
 .grid-row.even { background: var(--bg); }
 .grid-head { position: sticky; top: 0; z-index: 1; background: var(--surface); font: 700 11px Arimo, Arial, sans-serif; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }

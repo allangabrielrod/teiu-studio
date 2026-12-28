@@ -218,3 +218,9 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [x] A skill for the MCP server, held to its tools by a test (#237)
 - [ ] Try the skill with an assistant on the sample database: read, approval, denial, hidden columns
 - [ ] Try the skill in Cursor
+- [x] Keep the grids' scroll bar out from behind the sticky header
+- [ ] Look at the grids' scroll bar in the native window, on macOS, Windows and Linux
+- [x] AI access: unlimited rows per result and query timeout
+- [x] macOS: keep every secret in one Keychain item
+- [ ] Count the Keychain prompts on macOS after an update from a build with the single item
+- [x] Redis: refuse a connection that did not sign in

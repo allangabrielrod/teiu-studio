@@ -432,6 +432,26 @@ async fn read_only_session(engine: Engine) -> (PathBuf, Arc<dyn Session>) {
     (dir, session)
 }
 
+fn unlimited() -> Grant {
+    let mut grant = grant(&[]);
+    grant.limits.rows = None;
+    grant.limits.timeout_seconds = None;
+    grant
+}
+
+#[tokio::test]
+async fn gives_more_than_a_thousand_rows_without_a_row_limit() {
+    need!(Postgres);
+    // Arrange
+    let fixture = Fixture::new(&profile(Engine::Postgres), unlimited());
+
+    // Act
+    let answer = fixture.read("SELECT generate_series(1, 1500)").await;
+
+    // Assert
+    assert_eq!(answer.unwrap()["rows"].as_array().map(Vec::len), Some(1500));
+}
+
 #[tokio::test]
 async fn postgres_refuses_a_writing_function_on_the_session_itself() {
     need!(Postgres);

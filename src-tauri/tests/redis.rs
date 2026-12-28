@@ -159,6 +159,25 @@ fn refusal<T>(result: Result<T>) -> DbError {
 }
 
 #[tokio::test]
+async fn refuses_to_connect_without_a_password_a_server_asks_for() {
+    needs_server!();
+    // Arrange
+    let profile = Profile {
+        user: String::new(),
+        // Another database would be refused when it is selected.
+        database: "0".into(),
+        ..profile()
+    };
+
+    // Act
+    let session = RedisSession::connect(profile, String::new()).await;
+
+    // Assert
+    let message = refusal(session).message;
+    assert!(message.contains("NOAUTH"), "{message}");
+}
+
+#[tokio::test]
 async fn lists_the_keys_of_a_pattern_with_their_types() {
     needs_server!();
     // Arrange
