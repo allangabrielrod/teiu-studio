@@ -10,6 +10,7 @@ All notable changes are listed here. The format follows
 
 - A skill that teaches assistants to use AI access, for Claude Code, Codex, Cursor and
   OpenCode: `skills/teiu-studio` (#237).
+- The website shows the command that installs the Teiú Studio skill for AI agents (#242).
 - The website has an [`llms.txt`](https://llmstxt.org) that tells AI assistants what the app is
   and where to read more (#238).
 - AI access: **Rows per result** and **Query timeout** can be **Unlimited**. An answer is
