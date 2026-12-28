@@ -8,6 +8,8 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- The app, the website and the Windows installer are also in Japanese, German, Italian, French,
+  Korean, Dutch and Hebrew, which is shown right to left (#236).
 - AI access: **Rows per result** and **Query timeout** can be **Unlimited**. An answer is
   still cut at 1 MiB.
 

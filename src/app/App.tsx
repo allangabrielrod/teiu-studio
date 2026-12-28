@@ -24,6 +24,7 @@ import { showThemeIcon } from "../theme/appIcon";
 import { TitleBar } from "./TitleBar";
 import { UpdateDialog } from "../features/update/UpdateDialog";
 import { useUpdateSchedule } from "../features/update/schedule";
+import { direction } from "../i18n";
 
 export function App() {
   const t = useT();
@@ -38,7 +39,10 @@ export function App() {
   useIdleDisconnect();
   useScheduledBackups(loaded);
   useUpdateSchedule(loaded);
-  useEffect(() => void (document.documentElement.lang = language), [language]);
+  useEffect(() => {
+    document.documentElement.lang = language;
+    document.documentElement.dir = direction(language);
+  }, [language]);
   useEffect(() => void showThemeIcon(theme), [theme]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

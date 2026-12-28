@@ -1,6 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { languages } from "../../i18n";
 
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
 
@@ -38,12 +39,12 @@ describe("Settings", () => {
     expect(pressed).toEqual([expect.stringContaining("t-teiu")]);
   });
 
-  it("offers the four languages", () => {
+  it("offers every language", () => {
     // Act
     const html = render("language");
 
     // Assert
-    expect(buttons(html)).toHaveLength(4);
+    expect(buttons(html)).toHaveLength(languages.length);
   });
 
   it("enables every editor control", () => {

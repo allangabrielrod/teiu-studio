@@ -23,6 +23,7 @@ import { usePreferences } from "./features/settings/preferences";
 import { loadArt, themeCss } from "./theme";
 import "./theme/design.css";
 import "./theme/app.css";
+import "./theme/rtl.css";
 
 const style = document.createElement("style");
 style.textContent = themeCss();

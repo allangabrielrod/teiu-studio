@@ -23,7 +23,7 @@ cd src-tauri && cargo fmt && cargo clippy --all-targets -- -D warnings && cargo 
 - **Language:** code, comments, docs and commit messages are in English. The interface's
   source and default language is en-US.
 - **Interface text** goes through `t()`, keyed by the English string. Add missing translations
-  to `src/i18n/extra.ts`; the files in `src/i18n/locales/` come from the design system.
+  to every file of `src/i18n/app/`; the files in `src/i18n/locales/` come from the design system.
 - **IPC:** only `src/ipc` calls `invoke`. Keep its types in step with `src-tauri/src`.
 - **Secrets:** passwords live only in the system password store. Never write them to files,
   logs or error messages, and never send a stored password to the interface.
