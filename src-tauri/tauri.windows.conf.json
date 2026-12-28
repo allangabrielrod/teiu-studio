@@ -8,7 +8,7 @@
         "uninstallerIcon": "icons/icon.ico",
         "sidebarImage": "windows/sidebar.bmp",
         "headerImage": "windows/header.bmp",
-        "languages": ["English", "PortugueseBR", "SpanishInternational", "SimpChinese"],
+        "languages": ["English", "PortugueseBR", "SpanishInternational", "SimpChinese", "Japanese", "German", "Italian", "French", "Korean", "Dutch", "Hebrew"],
         "displayLanguageSelector": true
       }
     }

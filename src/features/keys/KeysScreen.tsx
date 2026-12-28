@@ -226,6 +226,8 @@ function Keys({ profile, database }: { profile: Profile; database: string }) {
     usePreferences.getState().set("keysListWidth", Math.round(Math.max(LIST_MIN, room > 0 ? Math.min(next, room) : next)));
   };
   const drag = useRef<{ x: number; width: number } | null>(null);
+  // Right to left, the list is on the right and grows towards the left.
+  const side = () => (document.documentElement.dir === "rtl" ? -1 : 1);
   const dragStart = (e: PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
     drag.current = { x: e.clientX, width: list.current!.getBoundingClientRect().width };
@@ -234,7 +236,7 @@ function Keys({ profile, database }: { profile: Profile; database: string }) {
   const dragKey = (e: KeyboardEvent) => {
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
     e.preventDefault();
-    resize(width + (e.key === "ArrowRight" ? 16 : -16));
+    resize(width + (e.key === "ArrowRight" ? 16 : -16) * side());
   };
 
   const request = useKeysRequest((s) => s.request);
@@ -379,7 +381,7 @@ function Keys({ profile, database }: { profile: Profile; database: string }) {
           className="vsplit" role="separator" aria-orientation="vertical" aria-label={t("Resize key list")} aria-valuenow={width} tabIndex={0}
           title={t("Drag to resize. Double-click to reset.")}
           onPointerDown={dragStart}
-          onPointerMove={(e) => drag.current && resize(drag.current.width + e.clientX - drag.current.x)}
+          onPointerMove={(e) => drag.current && resize(drag.current.width + (e.clientX - drag.current.x) * side())}
           onPointerUp={() => (drag.current = null)}
           onDoubleClick={() => resize(defaults.keysListWidth)}
           onKeyDown={dragKey}

@@ -1,0 +1,77 @@
+/* Right to left, for Hebrew: the mirror of what design.css and app.css set on one side.
+   The window buttons stay where the system puts them. */
+[dir="rtl"] .top { padding: 0 10px 0 14px; }
+[dir="rtl"] .rail { border-left: 1px solid var(--border); border-right: 0; }
+[dir="rtl"] .side { border-left: 1px solid var(--border); border-right: 0; }
+[dir="rtl"] .item small { margin-right: auto; margin-left: 0; }
+[dir="rtl"] .sp { margin-right: auto; margin-left: 0; }
+[dir="rtl"] .code .ln { text-align: left; padding-left: 12px; padding-right: 0; }
+[dir="rtl"] th { text-align: right; }
+[dir="rtl"] .toast { left: 16px; right: auto; }
+[dir="rtl"] button.item { text-align: right; }
+[dir="rtl"] .node small { margin-right: auto; margin-left: 0; padding-left: 6px; padding-right: 0; }
+[dir="rtl"] .etab .nm { padding: 0 10px 0 4px; }
+[dir="rtl"] .etab .x { margin-left: 5px; margin-right: 0; }
+[dir="rtl"] .ebar>.btn.sp { margin-right: 0; margin-left: 0; }
+[dir="rtl"] .etab .nm { padding-right: 8px; padding-left: 0; }
+[dir="rtl"] .etab .x { margin-left: 3px; margin-right: 0; }
+[dir="rtl"] .find { text-align: right; }
+[dir="rtl"] .palbox a small { margin-right: auto; margin-left: 0; }
+[dir="rtl"] .more { margin-left: 2px; margin-right: 0; }
+[dir="rtl"] .cmenu { left: 4px; right: auto; }
+[dir="rtl"] .cmenu>* { text-align: right; }
+[dir="rtl"] .etab .nm { padding: 0 8px 0 2px; }
+[dir="rtl"] .etab .x { margin-left: 2px; margin-right: 0; }
+[dir="rtl"] .sl::before { text-align: left; padding-left: 12px; padding-right: 0; }
+[dir="rtl"] .sl>span { padding-left: 12px; padding-right: 0; }
+[dir="rtl"] .ghead { text-align: right; }
+[dir="rtl"] .ghead .sp { margin-right: auto; margin-left: 0; }
+[dir="rtl"] .gl .gno { text-align: left; padding-left: 8px; padding-right: 0; }
+[dir="rtl"] .gl .gtx { padding-left: 8px; padding-right: 0; }
+[dir="rtl"] .gpair>.gl+.gl { border-right: 1px solid var(--border); border-left: 0; }
+[dir="rtl"] .selbar { left: 16px; right: auto; padding: 5px 12px 5px 6px; }
+[dir="rtl"] .selmenu button { text-align: right; }
+[dir="rtl"] .jdrawer { left: 0; right: auto; border-right: 1px solid var(--border-strong); border-left: 0; }
+[dir="rtl"] .jrow { padding-left: 10px; padding-right: 0; }
+[dir="rtl"] .jrow .jact { margin-right: 0; margin-left: 0; }
+[dir="rtl"] .jrow .jact:first-of-type { margin-right: auto; margin-left: 0; }
+[dir="rtl"] .ulist { border-left: 1px solid var(--border); border-right: 0; }
+[dir="rtl"] .urow { text-align: right; }
+[dir="rtl"] .urow .chip { margin-right: auto; margin-left: 0; }
+[dir="rtl"] .uopt code { margin-right: auto; margin-left: 0; }
+[dir="rtl"] .upriv th:first-child, [dir="rtl"] .upriv td:first-child { text-align: right; }
+[dir="rtl"] .udet>.bar:first-child { padding: 8px 16px 8px 10px; }
+[dir="rtl"] .upriv th:first-child, [dir="rtl"] .upriv td:first-child { padding-right: 12px; padding-left: 0; }
+[dir="rtl"] .fwarn { border-right: 3px solid var(--accent); border-left: 0; }
+[dir="rtl"] .upacts .upleft { margin-left: auto; margin-right: 0; }
+[dir="rtl"] .upcard .upacts .upleft { margin-left: 0; margin-right: 0; }
+[dir="rtl"] .upnotes ul, [dir="rtl"] .upwarn { padding-right: 18px; padding-left: 0; }
+[dir="rtl"] .upwarn { padding: 10px 30px 10px 12px; }
+[dir="rtl"] .tab:disabled, [dir="rtl"] button.tab { border-left: 0; border-right: 0; }
+[dir="rtl"] .node button.label { text-align: right; }
+[dir="rtl"] .type-button { text-align: right; }
+[dir="rtl"] .nav { text-align: right; }
+[dir="rtl"] .theme-card { text-align: right; }
+[dir="rtl"] .language-cards button { text-align: right; }
+[dir="rtl"] .tab { border-left: 0; border-right: 0; }
+[dir="rtl"] .row-act { margin-right: 6px; margin-left: 0; }
+[dir="rtl"] .ghead > .mono { text-align: right; }
+[dir="rtl"] .gtx > .chip { margin-right: var(--space-8); margin-left: 0; }
+[dir="rtl"] .star { margin-left: 6px; margin-right: 0; }
+[dir="rtl"] .home-card { text-align: right; }
+[dir="rtl"] .home-row { text-align: right; }
+[dir="rtl"] .command { margin-right: auto; margin-left: 0; }
+[dir="rtl"] .cli { text-align: right; }
+[dir="rtl"] .dbrow { padding-left: 8px; padding-right: 0; }
+[dir="rtl"] .tool .seg { margin-right: auto; margin-left: 0; }
+[dir="rtl"] .err { text-align: right; }
+[dir="rtl"] .acts > .lead { margin-left: auto; margin-right: 0; }
+[dir="rtl"] .code > pre:first-child { padding-right: var(--space-12); padding-left: 0; }
+[dir="rtl"] .step { text-align: right; }
+[dir="rtl"] .medit .mhead button.tab + button.tab { margin-right: 12px; margin-left: 0; }
+[dir="rtl"] .rtools .rctl { margin-right: auto; margin-left: 0; }
+[dir="rtl"] .rerr { border-right: 3px solid var(--danger); border-left: 0; }
+
+/* SQL, code and data read left to right in every language. */
+[dir="rtl"] .grid, [dir="rtl"] .sql, [dir="rtl"] .code, [dir="rtl"] pre, [dir="rtl"] code, [dir="rtl"] .mono, [dir="rtl"] .gl { direction: ltr; }
+[dir="rtl"] .grid th, [dir="rtl"] .code, [dir="rtl"] pre, [dir="rtl"] .gl { text-align: left; }

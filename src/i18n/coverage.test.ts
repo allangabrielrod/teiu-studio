@@ -1,10 +1,7 @@
 /// <reference types="vite/client" />
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
-import es from "./locales/es.json";
-import ptBR from "./locales/pt-BR.json";
-import zhCN from "./locales/zh-CN.json";
-import { extra } from "./extra";
+import { catalogs, languages } from ".";
 
 const interfaceFiles = import.meta.glob<string>(["/src/**/*.{ts,tsx}", "!/src/**/*.test.{ts,tsx}", "!/src/i18n/**"], { query: "?raw", import: "default", eager: true });
 const backendFiles = import.meta.glob<string>([
@@ -129,7 +126,12 @@ const notShown = new Set([
   "Azure SQL",
 ]);
 
-const translated = (key: string) => [ptBR, es, zhCN].every((catalog: Record<string, string>) => key in catalog) || key in extra;
+/** Every language but English, which is the source. */
+const translations = languages.slice(1).map((language) => language.id);
+
+const translated = (key: string) => translations.every((id) => key in catalogs[id]);
+
+const placeholders = (text: string) => (text.match(/\{\d+\}/g) ?? []).sort().join();
 
 const missing = (texts: string[]) => [...new Set(texts)].filter((text) => !notShown.has(text) && !translated(text)).sort();
 
@@ -189,5 +191,24 @@ describe("translations", () => {
 
     // Assert
     expect(found).toEqual([]);
+  });
+
+  it.each(translations)("have every text in %s that another language has", (id) => {
+    // Arrange
+    const keys = new Set(translations.flatMap((other) => Object.keys(catalogs[other])));
+
+    // Act
+    const lacking = [...keys].filter((key) => !(key in catalogs[id]));
+
+    // Assert
+    expect(lacking).toEqual([]);
+  });
+
+  it.each(translations)("keep the placeholders in %s", (id) => {
+    // Act
+    const broken = Object.entries(catalogs[id]).filter(([key, text]) => placeholders(text) !== placeholders(key));
+
+    // Assert
+    expect(broken).toEqual([]);
   });
 });

@@ -225,5 +225,9 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [x] macOS: keep every secret in one Keychain item
 - [ ] Count the Keychain prompts on macOS after an update from a build with the single item
 - [x] Redis: refuse a connection that did not sign in
+- [x] Japanese, German, Italian, French, Korean, Dutch and Hebrew in the app, website and installer (#236)
+- [ ] Have native speakers review the new translations
+- [ ] Check the screens in each new language, and Hebrew right to left, in the native window
+- [ ] Check the installer pages in each new language on Windows
 - [x] Website: the command that installs the skill for AI agents (#242)
 - [ ] Publish the website only once `skills/teiu-studio` is on `master`

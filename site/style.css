@@ -416,6 +416,26 @@ html:not(.ready) body{visibility:hidden}
 .sh h3 span:first-of-type{margin-right:10px}
 .man{flex-wrap:wrap;border-top:1px solid #2B3430;padding-top:8px}
 @media (max-width:900px){.vc .oss.two{grid-template-columns:minmax(0,1fr)}.cmd.big1 code{font-size:12px;white-space:normal;overflow-wrap:anywhere}}
+/* Right to left, for Hebrew. Commands read left to right in every language. */
+[dir="rtl"] code, [dir="rtl"] .cmd { direction: ltr; text-align: left; }
+[dir="rtl"] .brand, [dir="rtl"] footer span, [dir="rtl"] .vc .top .thm { margin-right: 0; margin-left: auto; }
+[dir="rtl"] th, [dir="rtl"] td, [dir="rtl"] .vb .intro h1, [dir="rtl"] .vb .intro p, [dir="rtl"] .pop .it { text-align: right; }
+[dir="rtl"] tbody th, [dir="rtl"] thead th:first-child { left: auto; right: 0; }
+[dir="rtl"] tbody th span { margin-left: 0; margin-right: 10px; }
+[dir="rtl"] .pop { right: auto; left: 0; }
+[dir="rtl"] .pop .it .ck { margin-left: 0; margin-right: auto; }
+[dir="rtl"] .vc a.nvdl { margin-left: 0; margin-right: 8px; }
+[dir="rtl"] .alt span, [dir="rtl"] .fb b { margin-right: 0; margin-left: 6px; }
+[dir="rtl"] .sh h3 span:first-of-type { margin-right: 0; margin-left: 10px; }
+[dir="rtl"] .sc li { padding-left: 0; padding-right: 24px; }
+[dir="rtl"] .sc li::before, [dir="rtl"] .steps li:not(:last-child)::before { left: auto; right: 0; }
+[dir="rtl"] .steps li:not(:last-child)::before { right: 15px; }
+[dir="rtl"] .recb { left: auto; right: 20px; }
+/* The scenery is a picture: it is not mirrored. */
+[dir="rtl"] .floor, [dir="rtl"] .trail, [dir="rtl"] .roamer, [dir="rtl"] .band { direction: ltr; }
+/* Eleven languages do not fit a short window. */
+.pop{max-height:calc(100vh - 90px);overflow-y:auto}
+[dir="rtl"] .qs { direction: ltr; }
 /* The assistant skill. */
 .os.skill{padding:22px}.os.skill:hover{transform:none}
 .skill .cmd.big1 code{white-space:normal;overflow-wrap:anywhere}

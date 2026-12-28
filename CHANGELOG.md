@@ -8,6 +8,8 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- The app, the website and the Windows installer are also in Japanese, German, Italian, French,
+  Korean, Dutch and Hebrew, which is shown right to left (#236).
 - A skill that teaches assistants to use AI access, for Claude Code, Codex, Cursor and
   OpenCode: `skills/teiu-studio` (#237).
 - The website shows the command that installs the Teiú Studio skill for AI agents (#242).
