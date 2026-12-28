@@ -416,3 +416,25 @@ html:not(.ready) body{visibility:hidden}
 .sh h3 span:first-of-type{margin-right:10px}
 .man{flex-wrap:wrap;border-top:1px solid #2B3430;padding-top:8px}
 @media (max-width:900px){.vc .oss.two{grid-template-columns:minmax(0,1fr)}.cmd.big1 code{font-size:12px;white-space:normal;overflow-wrap:anywhere}}
+/* The assistant skill. */
+.os.skill{padding:22px}.os.skill:hover{transform:none}
+.skill .cmd.big1 code{white-space:normal;overflow-wrap:anywhere}
+.skn{margin:10px 0 0;font-size:13px;opacity:.75}
+@media (max-width:760px){.os.skill{padding:16px}.skill .cmd.big1{flex-direction:column;align-items:stretch;padding:12px}}
+/* Spacing of the sections. */
+.site.vc #features .grid,.site.vc #databases .scroll,.site.vc #skill .os,.site.vc #download .oss{margin-top:24px}
+.site.vc .oss{padding-top:0}
+.site.vc .os{padding:24px}.site.vc .os.on{padding:23px}
+.site.vc .os h3{margin:0 0 16px}
+.site.vc .os .cmd{margin:0}
+.site.vc .os p.skn{margin:12px 0 0}
+.site.vc .os .sc{margin:16px 0 0}
+.site.vc .os p.see{margin:16px 0 0}
+.site.vc .os p.man{margin:16px 0 0;padding-top:12px}
+.site.vc .end{margin-top:72px}
+@media (max-width:760px){.site.vc .os{padding:16px}.site.vc .os.on{padding:15px}.site.vc .end{margin-top:52px}}
+
+.site.vc .os p.man{border-top-color:rgba(128,140,130,.3)}
+.site.vc #download .os .cmd code{font-size:12px}
+
+.site.vc .os p.man span{flex-basis:100%;margin:0}.site.vc .os p.man a:first-of-type{padding-left:0}

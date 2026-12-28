@@ -33,6 +33,14 @@ The installers are not signed with a developer certificate. The scripts above op
 
 - [Releases](https://github.com/allangabrielrod/teiu-studio/releases): the installers of each version, with their checksums.
 
+## Skill for AI agents
+
+It teaches an assistant to work with your databases through the MCP server, which has to be turned on in the app first. It needs Node.js.
+
+```sh
+npx skills add allangabrielrod/teiu-studio --skill teiu-studio -g -y
+```
+
 ## Documentation
 
 - [README](https://raw.githubusercontent.com/allangabrielrod/teiu-studio/master/README.md): features, installation, first use and building from source.
