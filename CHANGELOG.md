@@ -6,6 +6,10 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The top of the website was pushed to the left in Hebrew.
+
 ## [0.7.0] - 2026-12-28
 
 ### Added

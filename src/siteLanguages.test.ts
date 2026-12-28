@@ -16,4 +16,15 @@ describe("the website", () => {
     // Assert
     expect(short).toEqual([]);
   });
+
+  it("centres its full-width blocks right to left too", () => {
+    // Arrange
+    const styles: string = readFileSync("site/style.css", "utf8");
+
+    // Act
+    const leftOnly = styles.match(/margin-left:calc\(50% - 50vw\)/g);
+
+    // Assert
+    expect(leftOnly).toBeNull();
+  });
 });
