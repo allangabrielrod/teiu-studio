@@ -1,0 +1,6 @@
+{
+  "name": "teiu-studio",
+  "description": "Skills for Teiú Studio.",
+  "owner": { "name": "Allan Gabriel" },
+  "plugins": [{ "name": "teiu-studio", "source": "./", "description": "A skill that teaches assistants to use the Teiú Studio MCP server." }]
+}

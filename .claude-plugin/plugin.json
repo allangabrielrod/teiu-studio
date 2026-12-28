@@ -1,0 +1,8 @@
+{
+  "name": "teiu-studio",
+  "description": "A skill that teaches assistants to use the Teiú Studio MCP server.",
+  "author": { "name": "Allan Gabriel" },
+  "homepage": "https://teiu.studio",
+  "repository": "https://github.com/allangabrielrod/teiu-studio",
+  "license": "MIT"
+}
