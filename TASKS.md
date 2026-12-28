@@ -202,6 +202,7 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 
 - [x] Install script for macOS and Linux (`install.sh`)
 - [x] Landing page at teiu.studio (`site/`), published by the site workflow
+- [x] `llms.txt` on the website, held to the page by a test (#238)
 - [x] Release workflow on version tags, creating a draft GitHub release
 - [x] x64 and ARM64 builds for macOS, Linux and Windows, built by the release workflow
 - [ ] Cover the same targets in the CI build
@@ -215,6 +216,9 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [x] Fix the findings of the update and safety review (#228)
 - [ ] Try an update from a published release on Linux, with `pkexec`, and on Windows
 - [x] Split the frontend bundle: screens, the editor and the mascot art load when first used
+- [x] A skill for the MCP server, held to its tools by a test (#237)
+- [ ] Try the skill with an assistant on the sample database: read, approval, denial, hidden columns
+- [ ] Try the skill in Cursor
 - [x] Keep the grids' scroll bar out from behind the sticky header
 - [ ] Look at the grids' scroll bar in the native window, on macOS, Windows and Linux
 - [x] AI access: unlimited rows per result and query timeout
@@ -225,3 +229,5 @@ Progress of Teiú Studio. `[x]` done, `[ ]` to do.
 - [ ] Have native speakers review the new translations
 - [ ] Check the screens in each new language, and Hebrew right to left, in the native window
 - [ ] Check the installer pages in each new language on Windows
+- [x] Website: the command that installs the skill for AI agents (#242)
+- [ ] Publish the website only once `skills/teiu-studio` is on `master`
