@@ -10,6 +10,8 @@ All notable changes are listed here. The format follows
 
 - A skill that teaches assistants to use AI access, for Claude Code, Codex, Cursor and
   OpenCode: `skills/teiu-studio` (#237).
+- The website has an [`llms.txt`](https://llmstxt.org) that tells AI assistants what the app is
+  and where to read more (#238).
 - AI access: **Rows per result** and **Query timeout** can be **Unlimited**. An answer is
   still cut at 1 MiB.
 
